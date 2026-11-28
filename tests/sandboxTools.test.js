@@ -126,6 +126,29 @@ test("edit_file replaces exactly one occurrence and keeps CRLF files intact", as
   assert.equal(fs.readFileSync(path.join(root, "src/crlf.js"), "utf8"), "const a = 1;\r\nconst b = 3;\r\n");
 });
 
+// Pipeline CI, 2026-11-28: a reset in a root container left src/math.js unwritable, and every second attempt lost its fix.
+test("edit_file gives a file it may not write back to this process once, then writes it; without a way to, it fails", async (t) => {
+  const { root, ctx } = workspace(t);
+  const target = path.join(root, "src/math.js");
+  fs.chmodSync(target, 0o444);
+  t.after(() => fs.existsSync(target) && fs.chmodSync(target, 0o644));
+  const reclaimed = [];
+  ctx.reclaimPaths = async (paths) => {
+    reclaimed.push(paths);
+    fs.chmodSync(target, 0o644);
+    return true;
+  };
+  assert.equal((await run(ctx, "edit_file", { path: "src/math.js", oldText: "return a - b;", newText: "return a + b;" })).status, "COMPLETED");
+  assert.deepEqual(reclaimed, [["src", "src/math.js"]]);
+  assert.match(fs.readFileSync(target, "utf8"), /return a \+ b;/);
+
+  fs.chmodSync(target, 0o444);
+  ctx.reclaimPaths = async () => false;
+  const refused = await run(ctx, "edit_file", { path: "src/math.js", oldText: "return a + b;", newText: "return a * b;" });
+  assert.notEqual(refused.status, "COMPLETED");
+  assert.match(fs.readFileSync(target, "utf8"), /return a \+ b;/);
+});
+
 test("protected paths and existing tests are denied; new test files are allowed", async (t) => {
   const { root, ctx } = workspace(t);
   const pkg = await run(ctx, "edit_file", { path: "package.json", oldText: "node --test", newText: "echo ok" });
@@ -606,10 +629,14 @@ test("answer_finding is offered only with findings, and marks a finding fixed on
   ctx.reproduction.shown = true;
   assert.match((await answer({ feedback: 2, verdict: "fixed", reason: "real" })).output, /names the test/);
   assert.match((await answer({ feedback: 2, verdict: "fixed", reason: "real", test: "a test nobody wrote" })).output, /No new or changed test file/);
-  assert.equal((await answer({ feedback: 2, verdict: "fixed", reason: "real", test: "reports the header as the header" })).status, "COMPLETED");
+  assert.match((await answer({ feedback: 2, verdict: "fixed", reason: "real", test: "reports the header as the header" })).output, /gives the command that runs only the test/);
+  // A command for the whole file passes on any of its tests' failures, so it must name this test.
+  assert.match((await answer({ feedback: 2, verdict: "fixed", reason: "real", test: "reports the header as the header", command: "node --test tests/rows.test.js" })).output, /with the test's name in it/);
+  const command = 'node --test --test-name-pattern "reports the header as the header" tests/rows.test.js';
+  assert.equal((await answer({ feedback: 2, verdict: "fixed", reason: "real", test: "reports the header as the header", command })).status, "COMPLETED");
   assert.equal((await answer({ feedback: 3, verdict: "not_changed", reason: "src/math.js:2 already rejects it", test: "ignored" })).status, "COMPLETED");
   assert.deepEqual(findings.map((finding) => finding.answer), [
-    { verdict: "fixed", reason: "real", test: "reports the header as the header" },
+    { verdict: "fixed", reason: "real", test: "reports the header as the header", command },
     { verdict: "not_changed", reason: "src/math.js:2 already rejects it" },
   ]);
 });

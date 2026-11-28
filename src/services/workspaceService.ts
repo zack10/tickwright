@@ -737,6 +737,19 @@ export const WORKSPACE_RESET_COMMANDS = [
   [...SAFE_GIT_ARGS, "reset", "--hard", "--quiet"],
   [...SAFE_GIT_ARGS, "clean", "-fd", "--quiet"],
 ];
+/**
+ * Gives workspace paths back to this process's user. Our containers write as root, so on a
+ * Linux host not running as root a file git rewrote (a reset between attempts) could not be
+ * edited: every second attempt lost its source change in the pipeline CI job (2026-11-28).
+ * Returns false when there is nothing to give back (running as root, or no POSIX users).
+ */
+export const reclaimPaths = async (id: string, paths: string[]) => {
+  const uid = process.getuid?.();
+  const gid = process.getgid?.();
+  if (!uid || gid === undefined || !paths.length) return false;
+  await runDocker(id, ["chown", `${uid}:${gid}`, "--", ...paths.map((file) => path.posix.join(SANDBOX_ROOT, file))]);
+  return true;
+};
 export const resetWorkspace = async (id: string) => {
   for (const command of WORKSPACE_RESET_COMMANDS) await runDocker(id, command);
 };
@@ -770,6 +783,45 @@ export const gitDiff = async (id: string) => {
 };
 export const changedFiles = async (id: string) =>
   (await changes(id)).map((change) => change.file);
+
+/** A `git diff` split per file, each with the path it has after the change. */
+export const splitDiff = (diff: string) =>
+  diff
+    .split(/^(?=diff --git )/m)
+    .filter((part) => part.startsWith("diff --git "))
+    .map((text) => ({ file: /^diff --git a\/.+ b\/(.+)$/m.exec(text)?.[1] ?? "", text }));
+
+/**
+ * Runs `work` on the checked-out commit with only the files `keep` accepts
+ * of the change applied, then puts the whole change back, and throws if it
+ * did not come back byte for byte: what is reviewed and published must be
+ * the change that was verified. The diffs wait under .git, outside the change.
+ */
+export const withPartialChange = async <T>(id: string, keep: (file: string) => boolean, work: () => Promise<T>) => {
+  const full = await gitDiff(id);
+  const partial = splitDiff(full).filter((part) => keep(part.file)).map((part) => part.text).join("");
+  const saved = { full: path.join(workspacePath(id), ".git", "tickwright-full.diff"), partial: path.join(workspacePath(id), ".git", "tickwright-partial.diff") };
+  await fs.writeFile(saved.full, full, "utf8");
+  await fs.writeFile(saved.partial, partial, "utf8");
+  const restore = async () => {
+    await resetWorkspace(id);
+    if (full) await runDocker(id, [...SAFE_GIT_ARGS, "apply", "--binary", ".git/tickwright-full.diff"]);
+    if ((await gitDiff(id)) !== full) throw new Error("The change did not come back exactly after running tests without it; nothing from this workspace may be published");
+    await fs.rm(saved.full, { force: true });
+    await fs.rm(saved.partial, { force: true });
+  };
+  await resetWorkspace(id);
+  let result: T;
+  try {
+    if (partial) await runDocker(id, [...SAFE_GIT_ARGS, "apply", "--binary", ".git/tickwright-partial.diff"]);
+    result = await work();
+  } catch (error) {
+    await restore();
+    throw error;
+  }
+  await restore();
+  return result;
+};
 
 /** A changed file and how: A added, M modified, D deleted, T type changed. */
 export interface FileChange {

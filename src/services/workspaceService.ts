@@ -165,6 +165,13 @@ const workspaceMounts = (root: string, writableGit: boolean) => [
     : ["-v", `${path.join(root, ".git")}:${SANDBOX_ROOT}/.git:ro`]),
 ];
 
+/** A failed docker run: its message holds the ends of both streams; `output` all of them, secrets masked. */
+export class DockerRunError extends Error {
+  constructor(message: string, readonly output: string) {
+    super(message);
+  }
+}
+
 /**
  * execFile's error message is the command line plus stderr only; failures
  * need the exit status and stdout too (npm prints test failures there).
@@ -183,8 +190,11 @@ const dockerFailure = (error: unknown, secrets: string[] = []) => {
   const status = failure.killed
     ? `killed by ${failure.signal ?? "timeout"}`
     : `exit code ${failure.code ?? "unknown"}`;
-  return new Error(
+  // The whole output too: PR #40's round kept only Spring's condition report and Maven's summary, not the exception (row 87).
+  const all = (text = "") => secrets.filter(Boolean).reduce((masked, secret) => masked.split(secret).join("***"), text);
+  return new DockerRunError(
     `docker run failed (${status})\nstderr:\n${tail(failure.stderr)}\nstdout:\n${tail(failure.stdout)}`,
+    `docker run failed (${status})\nstdout:\n${all(failure.stdout)}\nstderr:\n${all(failure.stderr)}`,
   );
 };
 
@@ -968,6 +978,8 @@ export const verifyWorkspace = async (
     return mask(`${result.stdout}\n${result.stderr}`, Object.values(secrets)).slice(-100_000);
   };
   const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
+  // The whole output of the check that blocked the change, for the attempt's artifacts (row 87).
+  let failure: { script: string; output: string } | undefined;
   for (const { name, command } of checks.run)
     try {
       results.push({ script: name, passed: true, output: await run(name, command) });
@@ -982,11 +994,12 @@ export const verifyWorkspace = async (
         results.push({ script: name, passed: true, flaky: true, output: `First run failed:\n${output.slice(-50_000)}\n\nSecond run passed:\n${again}` });
       } catch (retryError) {
         results.push({ script: name, passed: false, output: message(retryError) });
+        failure = { script: name, output: retryError instanceof DockerRunError ? retryError.output : message(retryError) };
         failed = true;
         break;
       }
     }
-  return { passed: !failed, checksRun: checks.run.length, results };
+  return { passed: !failed, checksRun: checks.run.length, results, ...(failure ? { failure } : {}) };
 };
 /** The reviewer's unresolved objections to a change, for whoever decides on it; "" when there are none. */
 export const describeReviewObjections = (verification: unknown) => {

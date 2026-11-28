@@ -22,6 +22,8 @@ export interface RepositoryPolicy {
   checkTimeoutSeconds?: number;
   /** Largest file edit_file may write, in bytes; default GENERATED_CODE_MAX_FILE_BYTES (500,000). */
   maxFileBytes?: number;
+  /** Most bytes of a failed check's report files kept per attempt; default DEFAULT_MAX_REPORT_BYTES (20 MB), 0 keeps none. */
+  maxReportBytes?: number;
   /** Follow-up rounds per pull request before the agent hands back; default DEFAULT_MAX_FOLLOW_UP_ROUNDS (20), 0 turns them off. */
   maxFollowUpRounds?: number;
   /** A listed review bot's findings start a round by themselves; default off, so a person starts every round. */

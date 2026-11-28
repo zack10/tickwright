@@ -76,6 +76,8 @@ export const verificationConfigSchema = z
         image: image.optional(),
         setup: command.nullable().optional(),
         checks: z.record(z.string().regex(/^[a-zA-Z0-9:_-]+$/), command).optional(),
+        // e.g. { "test": ["target/surefire-reports"] }: kept with a failed attempt, since the workspace is deleted (row 87).
+        reports: z.record(z.string().regex(/^[a-zA-Z0-9:_-]+$/), z.array(z.string().min(1).max(500)).min(1).max(20)).optional(),
         env: env.optional(),
         testFilePatterns: z.array(z.string().min(1).max(200).refine(isRegExp, "invalid regular expression")).optional(),
         protectedPaths: z.array(z.string().min(1).max(500)).optional(),
@@ -152,6 +154,7 @@ export const resolveToolchain = (read: ReadRepoFile, rawConfig: unknown): Toolch
     ...(build ? { build } : {}),
     setup: configured.setup !== undefined ? configured.setup : fromProject ? devcontainer.setup : null,
     checks: configured.checks ?? {},
+    ...(configured.reports ? { reports: configured.reports } : {}),
     env: { ...(devcontainer?.env ?? {}), ...(configured.env ?? {}) },
     testFilePatterns: configured.testFilePatterns ?? DEFAULT_TEST_FILE_PATTERNS,
     protectedPaths: configured.protectedPaths ?? DEFAULT_PROTECTED_PATHS,

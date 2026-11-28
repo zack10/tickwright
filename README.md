@@ -239,7 +239,7 @@ sequenceDiagram
     G->>L: review the diff
     G->>API: store DIFF artifact → AWAITING_PUBLISH_APPROVAL
     API->>T: comment with the changed files, checks and any reviewer objections
-    Human->>T: reply /approve or /reject <reason> (or POST /approvals/publish {snapshotHash = diff hash})
+    Human->>T: reply /approve, /reject <what should change> (back to planning), or /reject (or POST /approvals/publish {snapshotHash = diff hash})
     API->>D: fresh clone, git apply approved diff, push branch
     API->>GH: open draft pull request
     API->>T: comment with PR link

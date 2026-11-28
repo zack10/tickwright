@@ -24,16 +24,16 @@ test("only an approver's /approve approves", () => {
   assert.equal(replyAction(reply("/approved"), approvers, "PLAN").kind, "hint", "a command is a whole word; a near miss gets a hint");
 });
 
-test("a rejection with feedback revises a plan or a follow-up round's change; a bare one, or one on a first change, stops", () => {
+test("a rejection with feedback revises a plan or a change, a first change too; a bare one stops", () => {
   assert.deepEqual(replyAction(reply("/reject handle the header too"), approvers, "PLAN"), { kind: "revise", feedback: "handle the header too" });
-  assert.deepEqual(replyAction(reply("/reject the test must fail without the fix"), approvers, "PUBLISH", true), {
+  assert.deepEqual(replyAction(reply("/reject the test must fail without the fix"), approvers, "PUBLISH"), {
     kind: "revise",
     feedback: "the test must fail without the fix",
   });
-  assert.deepEqual(replyAction(reply("/reject"), approvers, "PUBLISH", true), { kind: "reject", reason: undefined });
-  // A first change has no pull request yet for a new round to work on.
-  assert.deepEqual(replyAction(reply("/reject not now"), approvers, "PUBLISH"), { kind: "reject", reason: "not now" });
+  assert.deepEqual(replyAction(reply("/reject"), approvers, "PUBLISH"), { kind: "reject", reason: undefined });
   assert.match(formatPublishComment(["a"], "", true), /`\/reject <what should change>` and a new round makes the change again/);
+  // Row 79: a first change is sent back to planning with the feedback.
+  assert.match(formatPublishComment(["a"], ""), /`\/reject <what should change>` and I'll revise the plan with your feedback and make the change again, or `\/reject` alone to stop/);
 });
 
 test("on a plan other text is feedback; on a change it gets a hint", () => {

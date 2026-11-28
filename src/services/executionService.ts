@@ -470,7 +470,8 @@ export const decideApproval = async (
  * the root as a request, and everything the round addressed waits again with
  * its answers cleared, so the next poll starts a round with all of it. Before,
  * a rejected round kept a review bot's findings marked handled, so they were
- * never fixed or answered (dynamic-csv PR #38, 2026-11-26).
+ * never fixed or answered (dynamic-csv PR #38, 2026-11-26). A first change
+ * goes back to planning with the feedback instead.
  */
 export const requestChangeRevision = async (
   executionId: string,
@@ -483,9 +484,6 @@ export const requestChangeRevision = async (
     if (!execution) throw AppError.notFound("Execution not found");
     if (execution.status !== "AWAITING_PUBLISH_APPROVAL")
       throw AppError.conflict("Execution is not awaiting publish approval");
-    // shortcut: a first change has no pull request for a new round to work on, so it can only be rejected; send it back to planning with the feedback when that is built (roadmap, step 10).
-    if (!execution.parentExecutionId)
-      throw AppError.badRequest("Only a follow-up round's change can be revised; reject it to stop");
     const approval = await tx.approval.findFirst({
       where: { executionId, type: "PUBLISH", status: "PENDING" },
       orderBy: { requestedAt: "desc" },
@@ -499,6 +497,27 @@ export const requestChangeRevision = async (
       where: { id: approval.id, status: "PENDING" },
       data: { status: "REJECTED", actor, comment: feedback, decidedAt: new Date() },
     });
+    // A first change has no pull request for a round to work on: it goes back to planning with the
+    // feedback, as a plan does, and the person approves the new plan before the run (row 79).
+    if (!execution.parentExecutionId) {
+      const versions = await tx.plan.count({ where: { executionId } });
+      const revised = versions < config.planMaxVersions;
+      const moved = await tx.execution.updateMany({
+        where: { id: executionId, status: "AWAITING_PUBLISH_APPROVAL" },
+        data: revised
+          ? { status: "PLANNING", leaseUntil: null }
+          : { status: "BLOCKED", lastError: `The plan was revised ${versions} times without a change being published (PLAN_MAX_VERSIONS)`, completedAt: new Date() },
+      });
+      if (decidedCount.count !== 1 || moved.count !== 1)
+        throw AppError.conflict("Approval was already decided");
+      await tx.plan.updateMany({ where: { executionId, status: "APPROVED" }, data: { status: "SUPERSEDED" } });
+      if (revised)
+        await tx.outboxEvent.create({
+          data: { topic: "execution.plan", aggregateId: executionId, payload: { executionId, correlationId: execution.correlationId } },
+        });
+      await event(tx, executionId, "CHANGE_REVISION_REQUESTED", { actor, feedback, replanned: revised }, execution.correlationId);
+      return { revised, replanned: true };
+    }
     // CANCELED, as a rejection was before: it pushed nothing, and maxFollowUpRounds does not count it.
     const moved = await tx.execution.updateMany({
       where: { id: executionId, status: "AWAITING_PUBLISH_APPROVAL" },
@@ -522,5 +541,5 @@ export const requestChangeRevision = async (
       },
     });
     await event(tx, executionId, "CHANGE_REVISION_REQUESTED", { actor, feedback, released: released.count }, execution.correlationId);
-    return { revised: true };
+    return { revised: true, replanned: false };
   });

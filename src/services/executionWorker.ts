@@ -133,6 +133,8 @@ const plan = async (executionId: string) => {
       where: { id: executionId, status: "INGESTED" },
       data: { status: "PLANNING" },
     });
+  // A new plan means a new run: a change rejected with feedback must not resume its finished graph (row 79).
+  await discardExecutionRun(executionId);
   let outcome: Awaited<ReturnType<typeof planExecution>>;
   try {
     outcome = await planExecution(executionId);

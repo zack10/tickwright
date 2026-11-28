@@ -206,7 +206,7 @@ test("a ticket goes from the tracker to a completed draft PR through every stage
   const { registerSourceControlAdapter } = require("../../dist/integrations/sourceControl");
   const { sealIntegrationConfig } = require("../../dist/services/integrationConfigService");
   const { syncIntegrationConnection } = require("../../dist/services/ingestionService");
-  const { decideApproval } = require("../../dist/services/executionService");
+  const { decideApproval, requestChangeRevision } = require("../../dist/services/executionService");
   const { startExecutionWorkers, stopExecutionWorkers } = require("../../dist/services/executionWorker");
   const { startOutbox, stopOutbox } = require("../../dist/services/outboxService");
   const { recordPullRequestOutcomes } = require("../../dist/services/pullRequestOutcomes");
@@ -347,6 +347,16 @@ test("a ticket goes from the tracker to a completed draft PR through every stage
   await approve(execution, "PLAN");
 
   execution = await waitFor(["AWAITING_PUBLISH_APPROVAL"], 10);
+  // Row 79: the first change rejected with feedback goes back to planning, and a fresh run makes it again.
+  const rejected = await prisma.approval.findFirstOrThrow({ where: { executionId: execution.id, type: "PUBLISH", status: "PENDING" } });
+  assert.deepEqual(await requestChangeRevision(execution.id, rejected.snapshotHash, "trello:zack", "Name the test after the ticket."), { revised: true, replanned: true });
+  execution = await waitFor(["AWAITING_PLAN_APPROVAL"], 3);
+  assert.ok(model.prompts.some((text) => text.includes("The change made from this plan was rejected by trello:zack: Name the test after the ticket.")), "the planner reads the feedback");
+  await approve(execution, "PLAN");
+  execution = await waitFor(["AWAITING_PUBLISH_APPROVAL"], 10);
+  const starts = await prisma.executionEvent.findMany({ where: { executionId: execution.id, type: "GRAPH_ATTEMPT_STARTED" }, orderBy: { sequence: "asc" } });
+  assert.deepEqual(starts.map((event) => event.payload.attemptNumber), [1, 1], "the second run starts fresh, not from the first run's checkpoint");
+  assert.equal(published.length, 0, "the rejected change was never published");
   await approve(execution, "PUBLISH");
   execution = await waitFor(["COMPLETED"], 3);
 
@@ -360,13 +370,15 @@ test("a ticket goes from the tracker to a completed draft PR through every stage
   assert.match(ticketComments.at(-1), /Draft pull request created: https:\/\/code-host\.invalid/);
   assert.equal(await statusOf(), "COMPLETED");
 
-  // Every stage ran, in order: baseline checks, the agent's loop, policy, verification in Docker, review.
+  // Every stage ran, in order: baseline checks, the agent's loop, policy, verification in Docker, review;
+  // twice from the plan on, since the first change was rejected with feedback (row 79).
   const events = (await prisma.executionEvent.findMany({ where: { executionId: execution.id }, orderBy: { sequence: "asc" } })).map((event) => event.type);
-  const stages = ["GRAPH_TICKET_TRIAGED", "PLAN_WRITTEN", "GRAPH_BASELINE_CHECKED", "GRAPH_AGENT_FINISHED", "GRAPH_POLICY_PASSED", "GRAPH_VERIFICATION_PASSED", "GRAPH_DIFF_REVIEW_PASSED", "GRAPH_DIFF_ARTIFACT_CREATED"];
+  const run = ["PLAN_WRITTEN", "GRAPH_BASELINE_CHECKED", "GRAPH_AGENT_FINISHED", "GRAPH_POLICY_PASSED", "GRAPH_VERIFICATION_PASSED", "GRAPH_DIFF_REVIEW_PASSED", "GRAPH_DIFF_ARTIFACT_CREATED"];
+  const stages = ["GRAPH_TICKET_TRIAGED", ...run, "CHANGE_REVISION_REQUESTED", ...run];
   assert.deepEqual(events.filter((type) => stages.includes(type)), stages, `events: ${events.join(", ")}`);
   // The new test failed before the fix and passed after it, in the sandbox.
   const checks = await prisma.toolCall.findMany({ where: { attempt: { planTask: { plan: { executionId: execution.id } } }, name: "run_check" }, orderBy: { createdAt: "asc" } });
-  assert.deepEqual(checks.map((call) => /test check: (passed|failed)/i.exec(JSON.stringify(call.output))?.[1]?.toLowerCase()), ["failed", "passed"]);
+  assert.deepEqual(checks.map((call) => /test check: (passed|failed)/i.exec(JSON.stringify(call.output))?.[1]?.toLowerCase()), ["failed", "passed", "failed", "passed"], "each run starts from the unchanged code");
 
   // A follow-up round: a listed reviewer asks for changes on the open PR; someone not listed tries to plant instructions.
   const root = execution;

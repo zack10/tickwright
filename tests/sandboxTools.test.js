@@ -385,6 +385,17 @@ test("the reviewer can only read and give a verdict; the implementer cannot give
   assert.match((await run(ctx, "verdict", { ...allYes, issues: [], summary: "x" })).output, /Unknown tool/);
 });
 
+// Row 84: the BOM ticket's plan said the code already worked; its tests-only change could only pass with sourceChanged "no".
+test("sourceChanged \"not needed\" approves only a change that the plan and the diff keep to test files", async (t) => {
+  const yes = { answer: "yes", evidence: "BoundedCsv.java:41" };
+  const verdict = { sourceChanged: { answer: "not needed", evidence: "the plan: BoundedCsv already skips the BOM" }, newCodeCalled: { answer: "none added", evidence: "e" }, testsCallExistingCode: yes, exampleWorks: yes, casesCovered: yes, issues: [], summary: "s" };
+  const allowed = await executeTool(workspace(t, { testsOnlyChange: true }).ctx, "verdict", verdict, REVIEW_TOOLS);
+  assert.equal(allowed.verdict.approved, true);
+  const refused = await executeTool(workspace(t).ctx, "verdict", verdict, REVIEW_TOOLS);
+  assert.equal(refused.verdict.approved, false, "the reviewer's word alone does not do");
+  assert.match(refused.verdict.issues[0], /"not needed", which holds only when the approved plan and the diff change test files alone: the plan: BoundedCsv/);
+});
+
 test("a run that times out does not open the gate and says the test hangs", async (t) => {
   const { ctx } = workspace(t, {
     reproduction: { shown: false, newTest: false },

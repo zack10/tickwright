@@ -299,7 +299,7 @@ test("the prompts in use name no language, package manager or file type", () => 
   }
   assert.deepEqual(
     rendered.map((prompt) => prompt.version),
-    ["plan.v5", "implement.v2", "analyze.v2", "review.v6", "agent.v7", "discover.v4", "triage.v1", "reviewer.v10", "planner.v4", "requirements.v1"],
+    ["plan.v5", "implement.v2", "analyze.v2", "review.v6", "agent.v7", "discover.v4", "triage.v1", "reviewer.v11", "planner.v4", "requirements.v1"],
   );
 });
 
@@ -381,4 +381,17 @@ test("planner.v4 and reviewer.v10 add only the stated-requirements rule, and req
   const listing = renderExecutionPrompt("requirements", { ticket: "TICKET-TEXT" });
   assert.match(listing.user, /TICKET-TEXT/);
   assert.match(listing.system, /never add a requirement of your own/);
+});
+
+// Row 84: a tests-only change the approved plan asked for could only be answered sourceChanged "no".
+test("reviewer.v11 changes only the sourceChanged item, adding the \"not needed\" answer", () => {
+  const vars = { ...current.review, verification: "v", instructions: "i" };
+  const before = renderPromptVersion("reviewer.v10", vars);
+  const after = renderPromptVersion("reviewer.v11", vars);
+  assert.equal(after.user, before.user);
+  assert.deepEqual(lines(before.system).filter((line) => !after.system.includes(line)), [], "every old line is kept, word for word");
+  const added = lines(after.system).filter((line) => !before.system.includes(line));
+  assert.equal(added.length, 1);
+  assert.match(added[0], /^1\. sourceChanged: /);
+  assert.match(added[0], /Answer "not needed" when the approved plan says the code already does what the ticket asks and names only test files to edit/);
 });

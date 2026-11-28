@@ -1062,9 +1062,26 @@ const analyzeFailure = async (state: typeof ExecutionGraphState.State) => {
   return { lastFailure: guidance };
 };
 
+/**
+ * The approved plan names only test files to edit, and the change touches only test files: the
+ * plan said the code already does what the ticket asks (row 84, the BOM ticket). A round's plan is
+ * the first change's (`firstChange`), so a round never qualifies.
+ */
+export const plannedTestsOnly = (internalPlan: string, files: string[], isTest: (file: string) => boolean) => {
+  let planned: unknown;
+  try {
+    planned = (JSON.parse(internalPlan) as { filesToEdit?: unknown }).filesToEdit;
+  } catch {
+    return false;
+  }
+  const onlyTests = (list: unknown[]) => list.length > 0 && list.every((file) => typeof file === "string" && isTest(file));
+  return Array.isArray(planned) && onlyTests(planned) && onlyTests(files);
+};
+
 const reviewWithTools = async (
   state: GraphState,
   input: Record<string, string>,
+  files: string[],
 ): Promise<{ prompt: RenderedPrompt; review: ReviewVerdict }> => {
   if (!state.attemptId) throw new Error("Execution graph is missing attempt");
   const attemptId = state.attemptId;
@@ -1072,9 +1089,11 @@ const reviewWithTools = async (
     where: { id: state.executionId },
     include: { repository: true },
   });
+  const toolchain = requireToolchain(state);
   const ctx = {
-    ...(await executionToolContext(state.executionId, execution.repository, requireToolchain(state))),
+    ...(await executionToolContext(state.executionId, execution.repository, toolchain)),
     requirements: { list: state.requirements, refusals: 0 },
+    testsOnlyChange: plannedTestsOnly(state.internalPlan, files, (file) => isTestFile(toolchain, file)),
   };
   const prompt = renderExecutionPrompt("reviewer", input);
   const review = await runReviewer(ctx, prompt, {
@@ -1146,7 +1165,7 @@ const reviewDiff = async (state: typeof ExecutionGraphState.State) => {
       ...reviewInput,
       verification: describeChecksRun(state.verification),
       instructions: state.repoContext?.instructions ?? "None are configured for this repository.",
-    }));
+    }, files));
   } else {
     prompt = renderExecutionPrompt("review", reviewInput);
     const parsed = parseJsonRecord(await askAgent(state, prompt));

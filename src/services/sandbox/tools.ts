@@ -42,6 +42,8 @@ export interface ToolContext {
   changedTestFiles?: () => Promise<string[]>;
   /** The ticket's stated requirements, for submit_plan and the verdict. */
   requirements?: StatedRequirements;
+  /** The approved plan and the diff change only test files: the verdict may answer sourceChanged "not needed". */
+  testsOnlyChange?: boolean;
   /** A follow-up round's findings from review bots, by their feedback number; answer_finding fills in the answers. */
   findings?: Finding[];
 }
@@ -317,7 +319,8 @@ export const ANSWER_FINDING_TOOL: ToolDefinition = {
 const REVIEW_CHECKS = {
   sourceChanged: {
     question: "Does the diff change the code that produces the wrong behaviour?",
-    other: [] as string[],
+    // The BOM ticket's plan said the code already worked and added a test; "no" was the only other answer (row 84).
+    other: ["not needed"],
   },
   newCodeCalled: {
     question: "Is every name the diff adds used by the existing code the ticket is about?",
@@ -521,11 +524,16 @@ export const PLAN_TOOLS: ToolDefinition[] = [
  * Turns the reviewer's answers into the decision, so a reviewer that finds
  * a problem cannot still approve: any "no" or listed issue rejects.
  */
-const decideReview = (args: z.infer<typeof ARGS.verdict>, stated: string[] = []): ReviewVerdict => {
+const decideReview = (args: z.infer<typeof ARGS.verdict>, stated: string[] = [], testsOnlyChange = false): ReviewVerdict => {
   const { issues, suggestions, summary, missingTests, requirements, ...checks } = args;
   const failedChecks = Object.entries(checks)
     .filter(([, check]) => check.answer === "no")
     .map(([name, check]) => `${REVIEW_CHECKS[name as keyof typeof REVIEW_CHECKS].question} No: ${check.evidence}`);
+  // Checked here, not trusted: a reviewer could otherwise wave through a change that left the faulty code alone.
+  if (checks.sourceChanged.answer === "not needed" && !testsOnlyChange)
+    failedChecks.unshift(
+      `${REVIEW_CHECKS.sourceChanged.question} Answered "not needed", which holds only when the approved plan and the diff change test files alone: ${checks.sourceChanged.evidence}`,
+    );
   // An unanswered requirement fails closed, like a missing verdict.
   const unmetRequirements = stated.flatMap((requirement, index) => {
     const answer = requirements.find((entry) => entry.requirement === index + 1);
@@ -895,7 +903,7 @@ export const executeTool = async (
       case "answer_finding":
         return await answerFinding(ctx, parsed.data as z.infer<typeof ARGS.answer_finding>);
       case "verdict": {
-        const verdict = decideReview(parsed.data as z.infer<typeof ARGS.verdict>, ctx.requirements?.list);
+        const verdict = decideReview(parsed.data as z.infer<typeof ARGS.verdict>, ctx.requirements?.list, ctx.testsOnlyChange);
         // finish ends the loop; the verdict carries the decision.
         return {
           ...completed(`Review ${verdict.approved ? "approved" : "rejected"}.`),

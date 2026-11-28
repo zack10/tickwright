@@ -249,7 +249,21 @@ interface GithubReviewComment {
   original_start_line: number | null;
   diff_hunk: string;
   body: string;
+  in_reply_to_id?: number | null;
 }
+
+// shortcut: reads the first 100 threads of 100 comments; enough for one PR's rounds, page further if a PR ever has more.
+const RESOLVED_THREADS = `query($owner: String!, $repo: String!, $number: Int!) {
+  repository(owner: $owner, name: $repo) { pullRequest(number: $number) { reviewThreads(first: 100) { nodes { isResolved comments(first: 100) { nodes { databaseId } } } } } }
+}`;
+
+/** Ids of the review comments in threads marked resolved; only GraphQL says which threads are. */
+const resolvedCommentIds = async (headers: Record<string, string>, owner: string, repo: string, number: number) => {
+  type Threads = { data?: { repository?: { pullRequest?: { reviewThreads?: { nodes: Array<{ isResolved: boolean; comments: { nodes: Array<{ databaseId: number }> } }> } } } } };
+  const { data } = await axios.post<Threads>("https://api.github.com/graphql", { query: RESOLVED_THREADS, variables: { owner, repo, number } }, { headers, timeout: 15000 });
+  const threads = data.data?.repository?.pullRequest?.reviewThreads?.nodes ?? [];
+  return new Set(threads.filter((thread) => thread.isResolved).flatMap((thread) => thread.comments.nodes.map((comment) => comment.databaseId)));
+};
 
 // shortcut: reads the first 300 reviews and review comments; enough for one PR's rounds, page further if a PR ever has more.
 const getAllPages = async <T>(url: string, headers: Record<string, string>) => {
@@ -269,6 +283,7 @@ export const getReviewFeedback = async (installationId: string, owner: string, r
   // "Comment" reviews also hold single line comments; APPROVED, DISMISSED and PENDING are not feedback.
   const reviews = (await getAllPages<GithubReview>(`${base}/reviews`, headers)).filter((review) => ["CHANGES_REQUESTED", "COMMENTED"].includes(review.state));
   const comments = reviews.length ? await getAllPages<GithubReviewComment>(`${base}/comments`, headers) : [];
+  const resolved = comments.length ? await resolvedCommentIds(headers, owner, repo, number) : new Set<number>();
   const conversation = await getAllPages<GithubIssueComment>(`https://api.github.com/repos/${owner}/${repo}/issues/${number}/comments`, headers);
   const fromReviews: ReviewFeedback[] = reviews.map((review) => ({
     id: String(review.id),
@@ -288,6 +303,8 @@ export const getReviewFeedback = async (installationId: string, owner: string, r
         code: comment.diff_hunk,
         body: comment.body,
         outdated: comment.line === null,
+        reply: Boolean(comment.in_reply_to_id),
+        resolved: resolved.has(comment.id),
       })),
   }));
   const fromConversation: ReviewFeedback[] = conversation.map((comment) => ({

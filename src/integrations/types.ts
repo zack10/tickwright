@@ -75,6 +75,10 @@ export interface ReviewLineComment {
   body: string;
   /** The code changed after the comment was written, so `line` may no longer point at it. */
   outdated: boolean;
+  /** An answer inside an earlier comment's thread, not a new point. */
+  reply?: boolean;
+  /** Its thread was marked resolved on the host. */
+  resolved?: boolean;
 }
 
 /** A review, or a comment on the pull request's conversation, by one person. */

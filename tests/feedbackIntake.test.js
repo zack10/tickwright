@@ -105,6 +105,24 @@ test("a listed review bot's line comments are stored one finding each and start 
   assert.ok(stored[0].writtenAt < stored[1].writtenAt, "a review's findings keep its order");
 });
 
+// Row 88: Devin's second review of dynamic-csv PR #39 held one new comment and three "Resolved" replies in old threads; all four became findings.
+test("a listed review bot's replies in earlier threads and comments in resolved threads are not findings", async (t) => {
+  const stored = stubDatabase(t);
+  const devin = "devin-ai-integration[bot]";
+  const comment = (id, extra = {}) => ({ id, path: "src/Loader.java", line: 92, code: "@@", body: `comment ${id}`, outdated: false, ...extra });
+  await collectReviewFeedback(
+    { id: "e1", repository: { reviewers: ["alice"], reviewBots: [devin] } },
+    {
+      reviewFeedback: async () => [
+        review({ id: "r1", author: devin, authorIsBot: true, requestsChanges: false, body: "1 new issue.", comments: [comment("c1", { reply: true }), comment("c2"), comment("c3", { resolved: true })] }),
+        review({ id: "r2", author: devin, authorIsBot: true, requestsChanges: false, body: "All resolved.", comments: [comment("c4", { reply: true })] }),
+      ],
+    },
+    39,
+  );
+  assert.deepEqual(stored.map((row) => row.externalId), ["r1:c2"], "a review of replies only stores nothing, not even its summary");
+});
+
 test("a repository with no reviewers listed never asks the code host for reviews", async (t) => {
   stubDatabase(t);
   const reviewFeedback = t.mock.fn(async () => [review()]);
@@ -159,8 +177,16 @@ test("without approvers on the tracker connection no ticket reply is read", asyn
   assert.equal(fetchComments.mock.callCount(), 0);
 });
 
-test("GitHub's reviews and conversation comments are read in order, approvals are not, and an outdated line comment is marked", async (t) => {
-  t.mock.method(axios, "post", async () => ({ data: { token: "t" } }));
+test("GitHub's reviews and conversation comments are read in order, approvals are not, and an outdated line comment, a reply and a resolved thread are marked", async (t) => {
+  const graphql = [];
+  t.mock.method(axios, "post", async (url, body) => {
+    if (!url.endsWith("/graphql")) return { data: { token: "t" } };
+    graphql.push(body.variables);
+    return { data: { data: { repository: { pullRequest: { reviewThreads: { nodes: [
+      { isResolved: true, comments: { nodes: [{ databaseId: 12 }, { databaseId: 13 }] } },
+      { isResolved: false, comments: { nodes: [{ databaseId: 11 }] } },
+    ] } } } } } };
+  });
   t.mock.method(axios, "get", async (url) => {
     if (url.endsWith("/reviews"))
       return { data: [
@@ -176,6 +202,7 @@ test("GitHub's reviews and conversation comments are read in order, approvals ar
       return { data: [
         { id: 11, pull_request_review_id: 2, path: "src/math.js", line: 1, original_line: 1, start_line: null, original_start_line: null, diff_hunk: "@@ -1 +1 @@\n-a - b\n+a + b", body: "breaks when b < 0" },
         { id: 12, pull_request_review_id: 2, path: "src/old.js", line: null, original_line: 9, start_line: null, original_start_line: 7, diff_hunk: "@@ old", body: "rename this" },
+        { id: 13, pull_request_review_id: 2, in_reply_to_id: 12, path: "src/old.js", line: null, original_line: 9, start_line: null, original_start_line: null, diff_hunk: "@@ old", body: "done" },
         { pull_request_review_id: 1, path: "src/math.js", line: 1, original_line: 1, start_line: null, original_start_line: null, diff_hunk: "@@", body: "nit" },
         { pull_request_review_id: 4, path: "src/math.js", line: 1, original_line: 1, start_line: null, original_start_line: null, diff_hunk: "@@", body: "single line comment" },
       ] };
@@ -190,9 +217,11 @@ test("GitHub's reviews and conversation comments are read in order, approvals ar
   ]);
   assert.equal(requests[3].comments[0].body, "single line comment");
   assert.deepEqual(requests[0].comments, [
-    { id: "11", path: "src/math.js", line: 1, startLine: undefined, code: "@@ -1 +1 @@\n-a - b\n+a + b", body: "breaks when b < 0", outdated: false },
-    { id: "12", path: "src/old.js", line: 9, startLine: 7, code: "@@ old", body: "rename this", outdated: true },
+    { id: "11", path: "src/math.js", line: 1, startLine: undefined, code: "@@ -1 +1 @@\n-a - b\n+a + b", body: "breaks when b < 0", outdated: false, reply: false, resolved: false },
+    { id: "12", path: "src/old.js", line: 9, startLine: 7, code: "@@ old", body: "rename this", outdated: true, reply: false, resolved: true },
+    { id: "13", path: "src/old.js", line: 9, startLine: undefined, code: "@@ old", body: "done", outdated: true, reply: true, resolved: true },
   ]);
+  assert.deepEqual(graphql, [{ owner: "acme", repo: "widgets", number: 7 }], "one query for the threads");
 });
 
 const { collectCheckFeedback } = require("../dist/services/feedbackIntake");

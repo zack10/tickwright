@@ -85,7 +85,9 @@ const botFindings = (executionId: string, review: ReviewFeedback): FeedbackRow[]
   const base = { executionId, source: "PR_REVIEW" as const, author: review.author, requestsChanges: false, fromBot: true };
   if (!review.comments.length)
     return review.body.trim() ? [{ ...base, externalId: review.id, body: review.body, writtenAt: review.submittedAt }] : [];
-  return review.comments.slice(0, MAX_LINE_COMMENTS).map((comment, index) => ({
+  // Only a new, open point is a finding: PR #39's second Devin review held one, beside three "Resolved" replies (row 88).
+  const open = review.comments.filter((comment) => !comment.reply && !comment.resolved);
+  return open.slice(0, MAX_LINE_COMMENTS).map((comment, index) => ({
     ...base,
     externalId: `${review.id}:${comment.id ?? index}`,
     body: "",

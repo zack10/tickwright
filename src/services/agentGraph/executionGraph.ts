@@ -806,7 +806,8 @@ const agentLoop = async (state: GraphState): Promise<typeof ExecutionGraphState.
       const reproduction =
         describeReproduction(ctx.reproduction, codeChanged) +
         (unmet ? `\nThe last review asked for tests the agent's test files still do not reach:\n${unmet.join("\n")}` : "");
-      const reproductionCommand = ctx.reproduction.command ?? "";
+      // Continuing from kept changes, the command that showed the problem may be the last attempt's.
+      const reproductionCommand = ctx.reproduction.command ?? (state.keepChanges ? state.reproductionCommand : "");
       return { attemptNumber, attemptId: attempt.id, attemptLog, keepChanges, reproduction, reproductionCommand, route: "implemented" as GraphRoute };
     }
     failure = `The agent called finish without changing any files: ${outcome.summary}`;

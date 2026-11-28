@@ -387,6 +387,14 @@ test("the reviewer can only read and give a verdict; the implementer cannot give
   });
   assert.equal(uncovered.verdict.approved, false, "a case the ticket names with no test rejects");
   assert.match(uncovered.verdict.issues[0], /every case the ticket or plan names.*No: `<`/);
+  // Row 85: a rejection only by the checks about tests keeps the change for the next attempt; any other does not.
+  assert.equal(uncovered.verdict.testsOnly, true);
+  const untested = await review("verdict", { ...allYes, testsCallExistingCode: { answer: "no", evidence: "counts an array" }, casesCovered: { answer: "no", evidence: "quoted values" }, issues: ["add a test for quoted values"], summary: "s" });
+  assert.equal(untested.verdict.testsOnly, true, "issues listed with only test checks failing still keep the change");
+  assert.equal(unused.verdict.testsOnly, false, "a code check that says no starts over");
+  assert.equal(withIssue.verdict.testsOnly, false, "issues with every check yes start over");
+  const refused = await review("verdict", { ...allYes, sourceChanged: { answer: "not needed", evidence: "tests only" }, casesCovered: { answer: "no", evidence: "x" }, issues: [], summary: "s" });
+  assert.equal(refused.verdict.testsOnly, false, "a refused \"not needed\" counts against the code");
   const single = await review("verdict", { ...allYes, casesCovered: { answer: "none named", evidence: "one case, one place" }, issues: [], summary: "s" });
   assert.equal(single.verdict.approved, true, "a ticket that names a single case passes the check");
   const { casesCovered: _omitted, ...withoutCases } = allYes;

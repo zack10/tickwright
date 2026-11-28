@@ -951,6 +951,8 @@ export const verifyWorkspace = async (
   report?: ProgressReporter,
   limits?: SandboxLimits | null,
   secrets: Record<string, string> = {},
+  // Every check runs even after one fails: one call for all of a round's finding tests (row 86).
+  keepGoing = false,
 ) => {
   const results: CheckResult[] = checks.unavailable.map((script) => ({
     script,
@@ -996,7 +998,7 @@ export const verifyWorkspace = async (
         results.push({ script: name, passed: false, output: message(retryError) });
         failure = { script: name, output: retryError instanceof DockerRunError ? retryError.output : message(retryError) };
         failed = true;
-        break;
+        if (!keepGoing) break;
       }
     }
   return { passed: !failed, checksRun: checks.run.length, results, ...(failure ? { failure } : {}) };

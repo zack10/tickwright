@@ -172,7 +172,12 @@ export interface ReviewVerdict {
   checks?: Record<string, { answer: string; evidence: string }>;
   /** On a rejection: the cases without a test, for the next attempt's finish. */
   missingTests?: RequestedTest[];
+  /** On a rejection: only the checks about tests said no, so the next attempt keeps the change (row 85). */
+  testsOnly?: boolean;
 }
+
+/** Checks about the tests alone; a "no" to these says nothing against the code. */
+const TEST_CHECKS = new Set(["testsCallExistingCode", "casesCovered"]);
 
 const MAX_LIST_ENTRIES = 500;
 const MAX_READ_BYTES = 5_000_000;
@@ -545,7 +550,10 @@ const decideReview = (args: z.infer<typeof ARGS.verdict>, stated: string[] = [],
   const problems = [...failedChecks, ...unmetRequirements, ...issues.map((issue) => issue.trim()).filter(Boolean)];
   const remarks = suggestions.map((remark) => remark.trim()).filter(Boolean);
   const approved = problems.length === 0;
-  return { approved, issues: problems, suggestions: remarks, summary, checks, ...(approved ? {} : { missingTests }) };
+  const noTo = Object.entries(checks).filter(([, check]) => check.answer === "no").map(([name]) => name);
+  // Only test checks said no; a refused "not needed" (one more failed check) and a failed requirement count against the code.
+  const testsOnly = noTo.length > 0 && noTo.every((name) => TEST_CHECKS.has(name)) && failedChecks.length === noTo.length && !unmetRequirements.length;
+  return { approved, issues: problems, suggestions: remarks, summary, checks, ...(approved ? {} : { missingTests, testsOnly }) };
 };
 
 const completed = (output: string): ToolOutcome => ({ status: "COMPLETED", output });

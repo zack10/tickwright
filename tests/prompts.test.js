@@ -299,7 +299,7 @@ test("the prompts in use name no language, package manager or file type", () => 
   }
   assert.deepEqual(
     rendered.map((prompt) => prompt.version),
-    ["plan.v5", "implement.v2", "analyze.v2", "review.v6", "agent.v7", "discover.v4", "triage.v1", "reviewer.v11", "planner.v4", "requirements.v1"],
+    ["plan.v5", "implement.v2", "analyze.v2", "review.v6", "agent.v7", "discover.v4", "triage.v1", "reviewer.v12", "planner.v4", "requirements.v1"],
   );
 });
 
@@ -394,4 +394,17 @@ test("reviewer.v11 changes only the sourceChanged item, adding the \"not needed\
   assert.equal(added.length, 1);
   assert.match(added[0], /^1\. sourceChanged: /);
   assert.match(added[0], /Answer "not needed" when the approved plan says the code already does what the ticket asks and names only test files to edit/);
+});
+
+// Row 85: PR #42's round fixed both of Devin's findings, each proven, and was rejected for a gap the first change already had.
+test("reviewer.v12 only adds that a follow-up round is judged by what its feedback asks", () => {
+  const vars = { ...current.review, verification: "v", instructions: "i" };
+  const before = renderPromptVersion("reviewer.v11", vars);
+  const after = renderPromptVersion("reviewer.v12", vars);
+  assert.equal(after.user, before.user);
+  assert.deepEqual(lines(before.system).filter((line) => !after.system.includes(line)), [], "every old line is kept, word for word");
+  const added = lines(after.system).filter((line) => !before.system.includes(line));
+  assert.equal(added.length, 1);
+  assert.match(added[0], /^When the ticket is a follow-up round on a pull request/);
+  assert.match(added[0], /not a reason to answer no or to list an issue: name it in suggestions/);
 });

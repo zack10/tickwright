@@ -72,7 +72,12 @@ export const reviewOutcome = (review: ReviewVerdict, canRetry: boolean) => {
   if (review.approved) return { route: "artifact" as const, reviewSuggestions: suggestions, reviewObjections: [] as string[] };
   // A rejection with no issue listed still needs feedback.
   const issues = review.issues.length ? review.issues : [review.summary];
+  // 10c proof: seven attempts rejected only over tests restarted from the unmodified code, and the missing case moved (row 85).
+  const keepChanges = review.testsOnly === true;
+  const lastFailure = keepChanges
+    ? `The reviewer found nothing wrong with the code; only the tests fall short:\n${issues.join("\n")}`
+    : issues.join("\n");
   return canRetry
-    ? { route: "retry" as const, lastFailure: issues.join("\n"), requestedTests: review.missingTests ?? [] }
+    ? { route: "retry" as const, lastFailure, requestedTests: review.missingTests ?? [], keepChanges }
     : { route: "artifact" as const, reviewSuggestions: suggestions, reviewObjections: issues };
 };

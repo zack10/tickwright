@@ -15,7 +15,7 @@ export const EXECUTION_PROMPTS = {
   agent: "agent.v7",
   analyze: "analyze.v2",
   review: "review.v6",
-  reviewer: "reviewer.v10",
+  reviewer: "reviewer.v11",
   discover: "discover.v4",
   fileFormat: "file-format.v1",
   // Added to the ticket of a follow-up round, so every prompt of the run reads the feedback.

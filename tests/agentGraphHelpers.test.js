@@ -271,3 +271,16 @@ test("a finding answered fixed whose test does not show it is sent back with the
   assert.match(text, /fails on the code without your change because of what the finding describes, and passes with it/);
   assert.match(text, /call answer_finding again with the command that runs only that test/);
 });
+
+// Row 84: the BOM ticket's plan named only its new test file; a round's plan sits under firstChange.
+test("a change counts as tests-only when the approved plan names only test files and the diff touches only test files", () => {
+  const { plannedTestsOnly } = require("../dist/services/agentGraph/executionGraph");
+  const isTest = (file) => file.startsWith("src/test/");
+  const plan = (filesToEdit) => JSON.stringify({ summary: "s", filesToEdit });
+  assert.equal(plannedTestsOnly(plan(["src/test/BomTest.java"]), ["src/test/BomTest.java"], isTest), true);
+  assert.equal(plannedTestsOnly(plan(["src/test/BomTest.java"]), ["src/test/BomTest.java", "src/main/Csv.java"], isTest), false, "the diff changed code");
+  assert.equal(plannedTestsOnly(plan(["src/main/Csv.java", "src/test/BomTest.java"]), ["src/test/BomTest.java"], isTest), false, "the plan meant to change code");
+  assert.equal(plannedTestsOnly(plan([]), ["src/test/BomTest.java"], isTest), false, "a plan that names no file says nothing");
+  assert.equal(plannedTestsOnly(JSON.stringify({ firstChange: { filesToEdit: ["src/test/BomTest.java"] } }), ["src/test/BomTest.java"], isTest), false, "a round never qualifies");
+  assert.equal(plannedTestsOnly("No internal plan was produced.", ["src/test/BomTest.java"], isTest), false);
+});

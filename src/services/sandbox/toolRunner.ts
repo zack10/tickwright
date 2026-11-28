@@ -3,7 +3,7 @@ import { RepositoryPolicy } from "../agentGraph/repoPolicy";
 import { ToolCall, ToolDefinition } from "../llm/types";
 import { Toolchain, isTestFile, selectChecks } from "../toolchain";
 import { testSecretsOf } from "../setupSecrets";
-import { baseFileContent, changedFiles, execInSandbox, keepOutputOutOfDiffs, trackedFiles, workspacePath } from "../workspaceService";
+import { baseFileContent, changedFiles, execInSandbox, keepOutputOutOfDiffs, reclaimPaths, trackedFiles, workspacePath } from "../workspaceService";
 import { CHECK_TIMEOUT_MS, RequestedTest, ToolContext, ToolOutcome, ToolStatus, executeTool } from "./tools";
 
 // Stored output is capped; the full output already went to the model.
@@ -112,6 +112,7 @@ export const executionToolContext = async (
     },
     // What the agent's commands write is its change: visible in the diff and policed there.
     runCommand: (command, timeoutMs) => execInSandbox(executionId, ["sh", "-c", command], timeoutMs, secrets),
+    reclaimPaths: (paths) => reclaimPaths(executionId, paths),
     isTestFile: (file) => isTestFile(toolchain, file),
     isBaseFile: (file) => lockedFiles.has(file),
     baseContent: (file) => baseFileContent(executionId, file, lockedAt),

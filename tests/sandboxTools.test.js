@@ -126,6 +126,29 @@ test("edit_file replaces exactly one occurrence and keeps CRLF files intact", as
   assert.equal(fs.readFileSync(path.join(root, "src/crlf.js"), "utf8"), "const a = 1;\r\nconst b = 3;\r\n");
 });
 
+// Pipeline CI, 2026-11-28: a reset in a root container left src/math.js unwritable, and every second attempt lost its fix.
+test("edit_file gives a file it may not write back to this process once, then writes it; without a way to, it fails", async (t) => {
+  const { root, ctx } = workspace(t);
+  const target = path.join(root, "src/math.js");
+  fs.chmodSync(target, 0o444);
+  t.after(() => fs.existsSync(target) && fs.chmodSync(target, 0o644));
+  const reclaimed = [];
+  ctx.reclaimPaths = async (paths) => {
+    reclaimed.push(paths);
+    fs.chmodSync(target, 0o644);
+    return true;
+  };
+  assert.equal((await run(ctx, "edit_file", { path: "src/math.js", oldText: "return a - b;", newText: "return a + b;" })).status, "COMPLETED");
+  assert.deepEqual(reclaimed, [["src", "src/math.js"]]);
+  assert.match(fs.readFileSync(target, "utf8"), /return a \+ b;/);
+
+  fs.chmodSync(target, 0o444);
+  ctx.reclaimPaths = async () => false;
+  const refused = await run(ctx, "edit_file", { path: "src/math.js", oldText: "return a + b;", newText: "return a * b;" });
+  assert.notEqual(refused.status, "COMPLETED");
+  assert.match(fs.readFileSync(target, "utf8"), /return a \+ b;/);
+});
+
 test("protected paths and existing tests are denied; new test files are allowed", async (t) => {
   const { root, ctx } = workspace(t);
   const pkg = await run(ctx, "edit_file", { path: "package.json", oldText: "node --test", newText: "echo ok" });

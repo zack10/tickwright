@@ -14,6 +14,8 @@ export interface Toolchain {
   setup: string[] | null;
   /** Check name ("test", "lint", "build") to the command that runs it. */
   checks: Record<string, string[]>;
+  /** Check name to the repository paths (files or folders) its reports are written to, kept when it fails. */
+  reports?: Record<string, string[]>;
   /** Environment for every command. */
   env: Record<string, string>;
   /** Regular expressions (source) matching test files, repository-relative. */

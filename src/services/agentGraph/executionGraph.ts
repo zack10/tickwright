@@ -28,6 +28,7 @@ import {
 import type { CallModel, ReasoningEffortConfig } from "./agentCalls";
 import { ANSWER_FINDING_TOOL, RequestedTest, ReviewVerdict, SANDBOX_TOOLS, agentTestCheck, describeReproduction } from "../sandbox/tools";
 import { REVIEW_MAX_TOKENS, reviewOutcome, runReviewer } from "./reviewer";
+import { describeFailedCheck, keepFailedCheck } from "./failedCheck";
 import {
   executionToolContext,
   lockedTestsCommit,
@@ -962,7 +963,8 @@ const verifyChange = async (state: typeof ExecutionGraphState.State) => {
   // The agent's own test runs too, after the repository's checks have built the change.
   const agentTest = agentTestCheck({ command: state.reproductionCommand });
   const runsAlready = (command: string[]) => checks.run.some((check) => check.command.join(" ") === command.join(" ") || check.command.join(" ") === command[2]);
-  const verification = await verifyWorkspace(
+  // The failed check's whole output goes to the attempt's artifacts, never into the graph's state.
+  const { failure, ...verification } = await verifyWorkspace(
     state.executionId,
     toolchain,
     agentTest && !runsAlready(agentTest.command) ? { ...checks, run: [...checks.run, agentTest] } : checks,
@@ -973,7 +975,10 @@ const verifyChange = async (state: typeof ExecutionGraphState.State) => {
   );
 
   if (!verification.passed) {
-    const lastFailure = JSON.stringify(verification.results).slice(-10000);
+    if (failure)
+      await keepFailedCheck(state.executionId, state.attemptId, toolchain, failure, execution.repository.executionPolicy as RepositoryPolicy | null);
+    // The lines that name the failure, not only the output's end (row 87).
+    const lastFailure = failure ? describeFailedCheck(failure.script, failure.output) : JSON.stringify(verification.results).slice(-10000);
     await prisma.taskAttempt.update({
       where: { id: state.attemptId },
       data: { status: "FAILED", error: lastFailure, completedAt: new Date() },

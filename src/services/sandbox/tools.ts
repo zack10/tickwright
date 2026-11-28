@@ -24,6 +24,8 @@ export interface ToolContext {
   runCheck: (check: string) => Promise<SandboxResult>;
   /** Runs a shell command in the run's sandbox (no network). */
   runCommand: (command: string, timeoutMs: number) => Promise<SandboxResult>;
+  /** Gives repository-relative paths a container wrote as root back to this process; false if none can be. */
+  reclaimPaths?: (paths: string[]) => Promise<boolean>;
   /** Whether a repository-relative path is a test file, per the toolchain. */
   isTestFile: (file: string) => boolean;
   /** Whether a file is tracked at the base commit; new files are not "existing" tests. */
@@ -696,8 +698,21 @@ const editFile = async (ctx: ToolContext, args: z.infer<typeof ARGS.edit_file>) 
   if (Buffer.byteLength(content, "utf8") > maxFileBytes)
     return denied(`The result would exceed the ${maxFileBytes}-byte file limit.`);
 
-  fs.mkdirSync(path.dirname(target.fullPath), { recursive: true });
-  fs.writeFileSync(target.fullPath, content);
+  const write = () => {
+    fs.mkdirSync(path.dirname(target.fullPath), { recursive: true });
+    fs.writeFileSync(target.fullPath, content);
+  };
+  try {
+    write();
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    if ((code !== "EACCES" && code !== "EPERM") || !ctx.reclaimPaths) throw error;
+    // The file, or the folder a new one goes in, was written by a container as root.
+    let folder = path.posix.dirname(file);
+    while (folder !== "." && !fs.existsSync(path.join(ctx.root, folder))) folder = path.posix.dirname(folder);
+    if (!(await ctx.reclaimPaths(exists ? [folder, file] : [folder]))) throw error;
+    write();
+  }
   if (testFile) ctx.reproduction.newTest = true;
   return completed(exists ? `Edited ${file}.` : `Created ${file}.`);
 };

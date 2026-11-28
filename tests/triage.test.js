@@ -55,6 +55,20 @@ test("a revision sees each earlier plan with the feedback it got", () => {
   assert.match(describeRevisions([], []), /first plan/);
 });
 
+// Row 79: "/reject <feedback>" on a first change used to stop it; it now comes back to planning.
+test("a revision also sees the feedback on the change each plan led to, and only under that plan", () => {
+  const at = (iso) => new Date(`2026-11-28T${iso}:00Z`);
+  const first = { ...stored(1, planFromReply({ summary: "Skip the mark.", expectedBehaviour: ["BOM -> header read"] }, "t"), "h1"), createdAt: at("10:00") };
+  const second = { ...stored(2, planFromReply({ summary: "Test only.", expectedBehaviour: ["BOM -> header read"] }, "t"), "h2"), createdAt: at("12:00") };
+  const approvals = [
+    { type: "PLAN", status: "APPROVED", snapshotHash: "h1", actor: "trello:zack", comment: null, requestedAt: at("10:01") },
+    { type: "PUBLISH", status: "REJECTED", snapshotHash: "d1", actor: "trello:zack", comment: "Keep BoundedCsv as it is; only add the test", requestedAt: at("11:00") },
+  ];
+  const [one, two] = describeRevisions([first, second], approvals).split("\n\n");
+  assert.match(one, /Feedback from trello:zack: none\nThe change made from this plan was rejected by trello:zack: Keep BoundedCsv as it is; only add the test/);
+  assert.doesNotMatch(two, /rejected/);
+});
+
 test("the run follows the approved plan without its questions, plus the approver's note", () => {
   const plan = stored(2, planFromReply({ summary: "Skip.", expectedBehaviour: ["a"], questions: ["q"], filesToEdit: ["f"] }, "t"), "h2");
   const followed = JSON.parse(describeApprovedPlan(plan, { comment: "keep the log line" }));

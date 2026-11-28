@@ -82,13 +82,21 @@ export const numberedRequirements = (requirements: string[]) =>
 /** Earlier plans of the execution with the feedback each got, for the next revision. */
 export const describeRevisions = (plans: Array<Plan & { tasks: PlanTask[] }>, approvals: Approval[]) =>
   plans
-    .map((plan) => {
+    .map((plan, index) => {
       const decision = approvals.find((approval) => approval.snapshotHash === plan.snapshotHash);
       const { summary, expectedBehaviour } = storedPlan(plan);
+      // A change made from this plan and rejected with feedback (row 79): asked for before the next plan.
+      const next = plans[index + 1];
+      const changes = approvals.filter(
+        (approval) =>
+          approval.type === "PUBLISH" && approval.status === "REJECTED" && approval.comment &&
+          approval.requestedAt >= plan.createdAt && (!next || approval.requestedAt < next.createdAt),
+      );
       return [
         `Plan version ${plan.version}: ${summary}`,
         ...expectedBehaviour.map((example) => `- ${example}`),
         `Feedback from ${decision?.actor ?? "the person"}: ${decision?.comment ?? "none"}`,
+        ...changes.map((change) => `The change made from this plan was rejected by ${change.actor ?? "the person"}: ${change.comment}`),
       ].join("\n");
     })
     .join("\n\n") || "None: this is the first plan.";
@@ -120,7 +128,8 @@ export const planExecution = async (executionId: string): Promise<PlanningOutcom
       workItem: true,
       project: { include: { agents: true } },
       plans: { include: { tasks: true }, orderBy: { version: "asc" } },
-      approvals: { where: { type: "PLAN" } },
+      // Publish rejections too: a first change rejected with feedback comes back here (row 79).
+      approvals: { where: { OR: [{ type: "PLAN" }, { type: "PUBLISH", status: "REJECTED" }] } },
     },
   });
   const agent = execution.project.agents[0];

@@ -65,7 +65,7 @@ export const formatPublishComment = (files: string[], verification: string, foll
     answers,
     followUp
       ? "Reply `/approve` to push it to the pull request, `/reject <what should change>` and a new round makes the change again with your feedback, or `/reject` alone to leave the pull request as it is."
-      : "Reply `/approve` to open a draft pull request, or `/reject <reason>` to stop.",
+      : "Reply `/approve` to open a draft pull request, `/reject <what should change>` and I'll revise the plan with your feedback and make the change again, or `/reject` alone to stop.",
   ]
     .filter(Boolean)
     .join("\n\n");
@@ -92,10 +92,10 @@ export const isApprover = (comment: Pick<TrackerComment, "authorId" | "authorNam
  * What a reply asks for. Only `/approve` approves; on a plan, any other text
  * is feedback for a revision, so a misread reply can at worst cost a revised
  * plan. On a change waiting to be published, only the commands count.
- * `/reject <feedback>` revises a plan, or a follow-up round's change, instead
- * of stopping (user's rule, 2026-11-26); a bare `/reject` still stops.
+ * `/reject <feedback>` revises a plan or a change instead of stopping (user's
+ * rule, 2026-11-26; a first change too since row 79); a bare `/reject` stops.
  */
-export const replyAction = (comment: TrackerComment, approvers: string[], type: ApprovalType, followUp = false): ReplyAction => {
+export const replyAction = (comment: TrackerComment, approvers: string[], type: ApprovalType): ReplyAction => {
   const text = comment.text.trim();
   if (!text || isAgentComment(text)) return { kind: "ignore" };
   if (!isApprover(comment, approvers)) return { kind: "unauthorized" };
@@ -103,7 +103,7 @@ export const replyAction = (comment: TrackerComment, approvers: string[], type: 
   if (command) {
     const rest = command[2].trim() || undefined;
     if (command[1].toLowerCase() === "approve") return { kind: "approve", note: rest };
-    return rest && (type === "PLAN" || followUp) ? { kind: "revise", feedback: rest } : { kind: "reject", reason: rest };
+    return rest ? { kind: "revise", feedback: rest } : { kind: "reject", reason: rest };
   }
   // A mistyped command gets a hint instead of costing a revised plan.
   if (UNKNOWN_COMMAND.test(text) || type !== "PLAN") return { kind: "hint" };
@@ -146,7 +146,7 @@ export const handleTicketReplies = async (adapter: IssueTrackerAdapter, trackerC
         if (comment.createdAt <= approval.requestedAt) continue;
         const messageId = `tracker-reply:${adapter.externalSystem}:${comment.id}`;
         if (await prisma.inboxReceipt.findUnique({ where: { messageId } })) continue;
-        const action = replyAction(comment, approvers, approval.type, !!execution.parentExecutionId);
+        const action = replyAction(comment, approvers, approval.type);
         await prisma.inboxReceipt.create({ data: { messageId, consumer: "ticket-reply" } });
         if (action.kind === "ignore") continue;
         if (action.kind === "unauthorized") {
@@ -154,14 +154,20 @@ export const handleTicketReplies = async (adapter: IssueTrackerAdapter, trackerC
           continue;
         }
         if (action.kind === "hint") {
-          await say(approval.type === "PLAN" ? `I didn't act on that. ${COMMANDS}` : "To decide on this change, reply `/approve` or `/reject <reason>`.");
+          await say(approval.type === "PLAN" ? `I didn't act on that. ${COMMANDS}` : "To decide on this change, reply `/approve`, `/reject <what should change>`, or `/reject` alone to stop.");
           continue;
         }
         const actor = `${adapter.externalSystem.toLowerCase()}:${comment.authorName}`;
         const what = approval.type === "PLAN" ? "plan" : "change";
         if (action.kind === "revise" && approval.type === "PUBLISH") {
-          await requestChangeRevision(execution.id, approval.snapshotHash, actor, action.feedback);
-          await say("Thanks. I've dropped this change and left the pull request as it is; a new round will make the change again with your feedback, and I'll ask you to approve it before pushing.");
+          const { revised, replanned } = await requestChangeRevision(execution.id, approval.snapshotHash, actor, action.feedback);
+          await say(
+            !replanned
+              ? "Thanks. I've dropped this change and left the pull request as it is; a new round will make the change again with your feedback, and I'll ask you to approve it before pushing."
+              : revised
+                ? "Thanks. I've dropped this change and I'm revising the plan with your feedback; I'll ask you to approve the new plan before I make the change again."
+                : "The plan was revised too many times without a change being published, so I've stopped.",
+          );
         } else if (action.kind === "revise") {
           const { revised } = await requestPlanRevision(execution.id, approval.snapshotHash, actor, action.feedback);
           await say(revised ? "Thanks, I'm revising the plan with your feedback." : "The plan was revised too many times without approval, so I've stopped.");

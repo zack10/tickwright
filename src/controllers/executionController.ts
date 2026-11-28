@@ -284,7 +284,7 @@ export const cancel = asyncHandler(async (req: Request, res: Response) => {
 
 export const approve = asyncHandler(async (req: Request, res: Response) => {
   if (req.body.revise) {
-    // A follow-up round's change revised: a new round makes it again with the feedback.
+    // A change revised: a round's is made again by a new round, a first change goes back to planning.
     const revise = req.params.type === "plan" ? requestPlanRevision : requestChangeRevision;
     res.json(await revise(req.params.id, req.body.snapshotHash, config.apiAuthActor, req.body.comment));
     return;

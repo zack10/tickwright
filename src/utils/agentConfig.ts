@@ -30,6 +30,35 @@ export const protectAgentConfig = (
   return config as Prisma.InputJsonObject;
 };
 
+/**
+ * The config an update stores, from what the client sent (already through protectAgentConfig).
+ * The API never returns keys, so a client that saves the config it read would erase them: a key
+ * the update does not mention is kept, and `apiKey: null` removes it. A key stays only with the
+ * provider it belongs to (`providerChanged` for the agent's own, the entry's provider for a call model).
+ */
+export const keepStoredKeys = (stored: unknown, update: Prisma.InputJsonObject | undefined, providerChanged = false) => {
+  if (!update) return update;
+  const before = isRecord(stored) ? stored : {};
+  const keep = (next: JsonRecord, old: unknown, sameProvider: boolean): JsonRecord => {
+    if (next.apiKey === null) {
+      const rest = { ...next };
+      delete rest.apiKey;
+      return rest;
+    }
+    if (next.apiKey !== undefined || !sameProvider || !isRecord(old) || typeof old.apiKey !== "string") return next;
+    return { ...next, apiKey: old.apiKey };
+  };
+  const config = keep({ ...(update as JsonRecord) }, before, !providerChanged);
+  const oldModels = isRecord(before.models) ? before.models : {};
+  const sameAs = (old: unknown, next: JsonRecord) => isRecord(old) && old.provider === next.provider;
+  if (isRecord(config.reviewer)) config.reviewer = keep(config.reviewer, before.reviewer, sameAs(before.reviewer, config.reviewer));
+  if (isRecord(config.models))
+    config.models = Object.fromEntries(
+      Object.entries(config.models).map(([name, entry]) => [name, isRecord(entry) ? keep(entry, oldModels[name], sameAs(oldModels[name], entry)) : entry]),
+    );
+  return config as Prisma.InputJsonObject;
+};
+
 export const redactAgent = <T extends { config?: unknown }>(
   agent: T,
 ): Omit<T, "config"> & { config?: JsonRecord } => {

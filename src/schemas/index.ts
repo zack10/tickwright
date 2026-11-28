@@ -15,7 +15,7 @@ const providerKey = z
 // config is free-form; the parts the server reads are checked.
 const callKind = z.enum(Object.keys(EXECUTION_PROMPTS) as [ExecutionPromptName, ...ExecutionPromptName[]]);
 const callModel = z
-  .object({ provider: providerKey, model: z.string().min(1), apiKey: z.string().min(1).optional() })
+  .object({ provider: providerKey, model: z.string().min(1), apiKey: z.string().min(1).nullable().optional() })
   .strict();
 const agentConfig = z
   .object({

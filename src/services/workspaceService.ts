@@ -737,6 +737,19 @@ export const WORKSPACE_RESET_COMMANDS = [
   [...SAFE_GIT_ARGS, "reset", "--hard", "--quiet"],
   [...SAFE_GIT_ARGS, "clean", "-fd", "--quiet"],
 ];
+/**
+ * Gives workspace paths back to this process's user. Our containers write as root, so on a
+ * Linux host not running as root a file git rewrote (a reset between attempts) could not be
+ * edited: every second attempt lost its source change in the pipeline CI job (2026-11-28).
+ * Returns false when there is nothing to give back (running as root, or no POSIX users).
+ */
+export const reclaimPaths = async (id: string, paths: string[]) => {
+  const uid = process.getuid?.();
+  const gid = process.getgid?.();
+  if (!uid || gid === undefined || !paths.length) return false;
+  await runDocker(id, ["chown", `${uid}:${gid}`, "--", ...paths.map((file) => path.posix.join(SANDBOX_ROOT, file))]);
+  return true;
+};
 export const resetWorkspace = async (id: string) => {
   for (const command of WORKSPACE_RESET_COMMANDS) await runDocker(id, command);
 };

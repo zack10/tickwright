@@ -2,7 +2,7 @@ import { Request, Response } from "express";
 import prisma from "../db";
 import { AppError } from "../errors/AppError";
 import { asyncHandler } from "../middleware/asyncHandler";
-import { protectAgentConfig, redactAgent } from "../utils/agentConfig";
+import { keepStoredKeys, protectAgentConfig, redactAgent } from "../utils/agentConfig";
 
 export const createAgent = asyncHandler(async (req: Request, res: Response) => {
   const {
@@ -60,12 +60,16 @@ export const updateAgent = asyncHandler(async (req: Request, res: Response) => {
     model,
     baseInstructions,
   } = req.body;
+  // The stored keys, so an update that does not mention one keeps it (the API never returns them).
+  const current = await prisma.agent.findUnique({ where: { id }, select: { config: true, provider: true } });
+  if (!current) throw AppError.notFound("Agent not found");
+  const providerChanged = provider !== undefined && provider !== current.provider;
   const agent = await prisma.agent.update({
     where: { id },
     data: {
       name,
       description,
-      config: protectAgentConfig(config),
+      config: keepStoredKeys(current.config, protectAgentConfig(config), providerChanged),
       projectId,
       provider,
       model,

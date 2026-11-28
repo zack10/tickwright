@@ -479,7 +479,7 @@ erDiagram
 - Production refuses to start without `API_AUTH_TOKEN`, `CORS_ORIGINS`, `DATABASE_URL` and `ENCRYPTION_KEY`.
 
 **Secrets**
-- Agent API keys (`config.apiKey`, and those in `config.reviewer` and `config.models`) and integration credentials are encrypted at rest (`ENCRYPTION_KEY`) and redacted from API responses.
+- Agent API keys (`config.apiKey`, and those in `config.reviewer` and `config.models`) and integration credentials are encrypted at rest (`ENCRYPTION_KEY`) and redacted from API responses. An agent update (`PUT /api/agents/:id`) keeps every stored key it does not mention; `"apiKey": null` removes one.
 - Logged errors omit query strings and headers (`describeError()`), so provider keys and tokens are not written to logs.
 - Raw LLM output is not stored unless `STORE_RAW_LLM_OUTPUT=true`.
 - A repository's secrets are set with `PATCH /api/repositories/:id` as `{ NAME: value }` (up to 20; `null` removes them), stored encrypted, and never returned (the response lists their names). `setupSecrets` (a private registry token) go to the setup command only. `testSecrets` go to every check (setup's baseline run, the agent's sandbox and verification) as environment variables. The agent can read those, so use test-grade values only. Neither kind is kept in the environment snapshot, both are masked in check output, and a change that contains one is rejected.

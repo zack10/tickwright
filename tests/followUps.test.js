@@ -4,7 +4,7 @@ const test = require("node:test");
 process.env.ENCRYPTION_KEY = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
 const prisma = require("../dist/db").default;
 const { registerSourceControlAdapter } = require("../dist/integrations/sourceControl");
-const { describeFeedback, formatFollowUpComment, startFollowUps } = require("../dist/services/followUps");
+const { describeFeedback, formatFollowUpComment, releaseFailedRounds, startFollowUps } = require("../dist/services/followUps");
 const { formatPublishComment } = require("../dist/services/ticketConversation");
 const { executionPromptFragment } = require("../dist/prompts");
 
@@ -82,6 +82,7 @@ test("feedback on a pull request that is no longer open starts no round", async 
   let query;
   prisma.execution = {
     findMany: async (args) => {
+      if (args.where.parentExecutionId !== null) return [];
       query = args.where;
       return [{
         id: "root",
@@ -118,7 +119,7 @@ test("a pull request that used its rounds starts no more, and both the PR and th
   const counted = [];
   const events = [];
   prisma.execution = {
-    findMany: async () => [{
+    findMany: async (args) => args.where.parentExecutionId !== null ? [] : [{
       id: "root",
       projectId: "p",
       branchName: "agent/root",
@@ -174,12 +175,18 @@ const stubBotRounds = (t, root, { rounds = [], requestedRounds = [] } = {}) => {
   const real = { execution: prisma.execution, executionFeedback: prisma.executionFeedback, plan: prisma.plan, executionEvent: prisma.executionEvent };
   prisma.execution = {
     // The roots query, then the rounds of the root (bot-started ones are those no request was addressed by).
-    findMany: async (args) => (args.where.parentExecutionId === null ? [root] : rounds.map((id) => ({ id }))),
+    findMany: async (args) => (args.where.parentExecutionId === null ? [root] : args.where.status?.in ? [] : rounds.map((id) => ({ id }))),
     count: async () => rounds.length,
     findUniqueOrThrow: async () => ({ correlationId: "c" }),
   };
-  prisma.executionFeedback = { findMany: async () => requestedRounds.map((id) => ({ addressedByExecutionId: id })) };
-  prisma.executionEvent = { count: async () => events.length, findFirst: async () => null, create: async (args) => void events.push(args.data) };
+  prisma.executionFeedback = { findMany: async () => requestedRounds.map((id) => ({ id: `request-${id}` })) };
+  prisma.executionEvent = {
+    count: async () => events.length,
+    findFirst: async () => null,
+    create: async (args) => void events.push(args.data),
+    // Each round's FOLLOW_UP_CREATED names the feedback it started with.
+    findMany: async () => rounds.map((id) => ({ executionId: id, payload: { feedbackIds: requestedRounds.includes(id) ? [`request-${id}`] : ["finding"] } })),
+  };
   // Reaching round creation is what these tests look for; the round itself is covered by the pipeline test.
   prisma.plan = { findFirst: async () => (calls.push("create"), null) };
   t.mock.method(console, "error", () => {});
@@ -374,4 +381,76 @@ test("the person approving a round's change sees its answer to each finding, and
   assert.doesNotMatch(answers.split("\n")[2], /Its test fails without/, "only a fixed answer claims a test shows it");
   const comment = formatPublishComment(["src/Reader.java"], "Checks passed: verify.", true, answers);
   assert.ok(comment.indexOf("Answers to the review bot's findings") < comment.indexOf("Reply `/approve`"), "the answers come before the decision");
+});
+
+// A pull request's rounds, newest first, the newest one failed or blocked; the release pass under a policy.
+const stubFailedRounds = (t, rounds, executionPolicy = null) => {
+  const updates = [];
+  const events = [];
+  const prComments = [];
+  registerSourceControlAdapter({
+    type: "GITHUB",
+    configSchema: { safeParse: () => ({ success: true }) },
+    commentOnPullRequest: async (_target, number, body) => void prComments.push({ number, body }),
+  });
+  const real = { execution: prisma.execution, executionFeedback: prisma.executionFeedback, executionEvent: prisma.executionEvent, integrationConnection: prisma.integrationConnection };
+  let queried;
+  prisma.execution = {
+    findMany: async (args) => {
+      if (args.where.status?.in) {
+        queried = args.where;
+        return events.some((event) => event.executionId === rounds[0].id) ? [] : [{ id: rounds[0].id, parentExecutionId: "root" }];
+      }
+      return rounds;
+    },
+    findUniqueOrThrow: async (args) =>
+      args.select ? { correlationId: "c" } : { id: "root", projectId: "p", repository: { provider: "GITHUB", connectionId: null, executionPolicy }, workItem: {}, artifacts: [{ metadata: { number: 9 } }] },
+  };
+  prisma.executionFeedback = { updateMany: async (args) => (updates.push(args), { count: 2 }) };
+  prisma.executionEvent = { findFirst: async () => null, create: async (args) => void events.push(args.data) };
+  t.mock.method(console, "error", () => {});
+  t.after(() => Object.assign(prisma, real));
+  return { updates, events, prComments, query: () => queried };
+};
+
+test("a round that failed before its change was approved gives its feedback back once, cleared, so the next round carries it", async (t) => {
+  const { updates, events, query } = stubFailedRounds(t, [{ id: "r2", status: "FAILED" }, { id: "r1", status: "COMPLETED" }]);
+  assert.equal(await releaseFailedRounds(), 2);
+  assert.equal(await releaseFailedRounds(), 0, "once: the event marks the round handled");
+  assert.deepEqual(updates, [{
+    where: { addressedByExecutionId: "r2" },
+    data: { addressedByExecutionId: null, verdict: null, verdictNote: null, testCommand: null, repliedAt: null },
+  }]);
+  assert.deepEqual(events.map((event) => [event.executionId, event.payload]), [["r2", { released: 2, inARow: 1, limit: 2 }]]);
+  // A round whose change a person approved failed while publishing: it may have pushed, so it keeps its feedback.
+  assert.deepEqual(query().approvals, { none: { type: "PUBLISH", status: "APPROVED" } });
+});
+
+test("after maxFailedRounds failed or blocked rounds in a row the feedback stays handled, and the PR and the ticket are told once", async (t) => {
+  // Blocked counts as failed: r3 and r1 are two in a row (canceled rounds are left out by the query, so they neither count nor end it).
+  const { updates, events, prComments } = stubFailedRounds(t, [{ id: "r3", status: "BLOCKED" }, { id: "r1", status: "FAILED" }]);
+  assert.equal(await releaseFailedRounds(), 0);
+  assert.equal(await releaseFailedRounds(), 0);
+  assert.deepEqual(updates, []);
+  assert.deepEqual(events.map((event) => event.payload), [{ released: 0, inARow: 2, limit: 2 }]);
+  assert.equal(prComments.length, 1);
+  assert.match(prComments[0].body, /The last 2 follow-up rounds on this pull request failed or were blocked/);
+  assert.match(prComments[0].body, /raise `maxFailedRounds`/);
+});
+
+test("a completed round ends a run of failures, and maxFailedRounds 0 never gives feedback back", async (t) => {
+  const reset = stubFailedRounds(t, [{ id: "r4", status: "FAILED" }, { id: "r3", status: "COMPLETED" }, { id: "r2", status: "FAILED" }, { id: "r1", status: "FAILED" }]);
+  assert.equal(await releaseFailedRounds(), 2);
+  assert.deepEqual(reset.events[0].payload, { released: 2, inARow: 1, limit: 2 });
+
+  const off = stubFailedRounds(t, [{ id: "r1", status: "FAILED" }], { maxFailedRounds: 0 });
+  assert.equal(await releaseFailedRounds(), 0);
+  assert.deepEqual(off.updates, []);
+});
+
+test("a person's round that failed and gave its feedback back still does not count as a review bot's round", async (t) => {
+  // r1's request was released when it failed (no feedback points at r1 now); its FOLLOW_UP_CREATED still names it.
+  const { calls } = stubBotRounds(t, botOnlyRoot({ botRoundsStart: true, maxBotRounds: 1 }), { rounds: ["r1"], requestedRounds: ["r1"] });
+  await startFollowUps();
+  assert.deepEqual(calls, ["outcome", "head", "create"]);
 });

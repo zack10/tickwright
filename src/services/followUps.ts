@@ -7,7 +7,7 @@ import { EXECUTION_PROMPTS, executionPromptFragment } from "../prompts";
 import { describeError } from "../utils/safeError";
 import { graphEvent } from "./agentGraph/agentCalls";
 import type { RepositoryPolicy } from "./agentGraph/repoPolicy";
-import { createFollowUpExecution } from "./executionService";
+import { createFollowUpExecution, RELEASED_FEEDBACK } from "./executionService";
 import { commentOnWorkItem } from "./ingestionService";
 import type { Finding } from "./sandbox/tools";
 import { signed } from "./ticketConversation";
@@ -30,6 +30,9 @@ const ROUND_LIMIT_EVENT = "FOLLOW_UP_LIMIT_REACHED";
 // Rounds a review bot may start by itself per pull request (executionPolicy.maxBotRounds): each push can make the bot review again, so two agents would otherwise loop (step 10b, 2026-11-26).
 export const DEFAULT_MAX_BOT_ROUNDS = 2;
 const BOT_ROUND_LIMIT_EVENT = "BOT_ROUND_LIMIT_REACHED";
+// Failed or blocked rounds in a row after which their feedback stays handled (executionPolicy.maxFailedRounds): 2 tries the same feedback twice, and a round that fails every time does not restart on each poll (row 80).
+export const DEFAULT_MAX_FAILED_ROUNDS = 2;
+const FAILED_ROUND_EVENT = "FOLLOW_UP_FAILED_FEEDBACK";
 
 const CONFLICT_EVENT = "PULL_REQUEST_CONFLICT";
 
@@ -76,12 +79,81 @@ export const formatBotRoundLimitComment = (rounds: number) =>
 /** Rounds of a pull request that no request started: a review bot's findings did (a canceled one does not count, as for maxFollowUpRounds). */
 const botStartedRounds = async (rootId: string) => {
   const rounds = await prisma.execution.findMany({ where: { parentExecutionId: rootId, status: { not: "CANCELED" } }, select: { id: true } });
-  const requested = await prisma.executionFeedback.findMany({
-    where: { executionId: rootId, requestsChanges: true, addressedByExecutionId: { not: null } },
-    select: { addressedByExecutionId: true },
+  // What each round started with: a failed round's feedback is released (row 80), so addressedByExecutionId no longer says.
+  const created = await prisma.executionEvent.findMany({
+    where: { executionId: { in: rounds.map((round) => round.id) }, type: "FOLLOW_UP_CREATED" },
+    select: { executionId: true, payload: true },
   });
-  const byRequest = new Set(requested.map((item) => item.addressedByExecutionId));
+  const requests = new Set(
+    (await prisma.executionFeedback.findMany({ where: { executionId: rootId, requestsChanges: true }, select: { id: true } })).map((item) => item.id),
+  );
+  const byRequest = new Set(
+    created.filter((event) => ((event.payload as { feedbackIds?: string[] } | null)?.feedbackIds ?? []).some((id) => requests.has(id))).map((event) => event.executionId),
+  );
   return rounds.filter((round) => !byRequest.has(round.id)).length;
+};
+
+export const formatFailedRoundsComment = (inARow: number) =>
+  `**The last ${inARow} follow-up round${inARow === 1 ? "" : "s"} on this pull request failed or ${inARow === 1 ? "was" : "were"} blocked, so I've stopped retrying the feedback ${inARow === 1 ? "it" : "they"} carried.** ` +
+  "Over to you: ask again on the pull request or the ticket and I'll start a new round, or raise `maxFailedRounds` in the repository's execution policy.";
+
+/**
+ * A round that failed or was blocked before a person approved its change gives its feedback back,
+ * so the next poll carries it again (row 80), until maxFailedRounds such rounds in a row; then the
+ * PR and the ticket are told once. Only a pull request's latest round: an older one was followed by
+ * others. A round whose change was approved failed while publishing, which tells the person what to
+ * do and may already have pushed, so it keeps its feedback.
+ */
+export const releaseFailedRounds = async () => {
+  const failed = await prisma.execution.findMany({
+    where: {
+      parentExecutionId: { not: null },
+      status: { in: ["FAILED", "BLOCKED"] },
+      approvals: { none: { type: "PUBLISH", status: "APPROVED" } },
+      events: { none: { type: FAILED_ROUND_EVENT } },
+    },
+    select: { id: true, parentExecutionId: true },
+  });
+  let released = 0;
+  for (const round of failed)
+    try {
+      // Newest first; a canceled round neither counts nor ends the run of failures.
+      const rounds = await prisma.execution.findMany({
+        where: { parentExecutionId: round.parentExecutionId, status: { not: "CANCELED" } },
+        orderBy: { createdAt: "desc" },
+        select: { id: true, status: true },
+      });
+      if (rounds[0]?.id !== round.id) {
+        await graphEvent(round.id, FAILED_ROUND_EVENT, { released: 0, superseded: true });
+        continue;
+      }
+      const ended = rounds.findIndex((other) => other.status !== "FAILED" && other.status !== "BLOCKED");
+      const inARow = ended === -1 ? rounds.length : ended;
+      const root = await prisma.execution.findUniqueOrThrow({
+        where: { id: round.parentExecutionId as string },
+        include: { repository: true, workItem: true, artifacts: { where: { type: "PULL_REQUEST" }, orderBy: { createdAt: "asc" }, take: 1 } },
+      });
+      const limit = (root.repository.executionPolicy as RepositoryPolicy | null)?.maxFailedRounds ?? DEFAULT_MAX_FAILED_ROUNDS;
+      if (inARow < limit) {
+        const { count } = await prisma.executionFeedback.updateMany({ where: { addressedByExecutionId: round.id }, data: RELEASED_FEEDBACK });
+        await graphEvent(round.id, FAILED_ROUND_EVENT, { released: count, inARow, limit });
+        released += count;
+        continue;
+      }
+      await graphEvent(round.id, FAILED_ROUND_EVENT, { released: 0, inARow, limit });
+      const note = formatFailedRoundsComment(inARow);
+      await commentOnWorkItem(root.projectId, root.workItem, note).catch((error) =>
+        console.error(`Failed rounds note on the ticket failed for ${root.id}: ${describeError(error)}`),
+      );
+      const number = (root.artifacts[0]?.metadata as { number?: unknown } | null)?.number;
+      if (typeof number === "number")
+        await (await sourceControlFor(root.repository)).commentOnPullRequest(number, note).catch((error) =>
+          console.error(`Failed rounds note on the pull request failed for ${root.id}: ${describeError(error)}`),
+        );
+    } catch (error) {
+      console.error(`Feedback of failed round ${round.id} was not released: ${describeError(error)}`);
+    }
+  return released;
 };
 
 const quote = (text: string) =>
@@ -316,6 +388,7 @@ export const formatFollowUpComment = (round: number, items: (Pick<ExecutionFeedb
  * (executionPolicy.botRoundsStart), up to maxBotRounds per pull request.
  */
 export const startFollowUps = async () => {
+  await releaseFailedRounds();
   const roots = await prisma.execution.findMany({
     where: {
       parentExecutionId: null,

@@ -389,6 +389,10 @@ test("a ticket goes from the tracker to a completed draft PR through every stage
   const starts = await prisma.executionEvent.findMany({ where: { executionId: execution.id, type: "GRAPH_ATTEMPT_STARTED" }, orderBy: { sequence: "asc" } });
   assert.deepEqual(starts.map((event) => event.payload.attemptNumber), [1, 1], "the second run starts fresh, not from the first run's checkpoint");
   assert.equal(published.length, 0, "the rejected change was never published");
+  // Row 99: another PR merged while the change waited for approval; it is still published, from the commit it was verified on.
+  fs.writeFileSync(path.join(sourceRepo, "NOTES.md"), "Merged meanwhile.\n");
+  git(sourceRepo, "add", "NOTES.md");
+  git(sourceRepo, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "Another ticket's PR");
   await approve(execution, "PUBLISH");
   execution = await waitFor(["COMPLETED"], 3);
 

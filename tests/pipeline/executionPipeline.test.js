@@ -402,6 +402,16 @@ test("a ticket goes from the tracker to a completed draft PR through every stage
   assert.match(ticketComments.at(-1), /Draft pull request created: https:\/\/code-host\.invalid/);
   assert.equal(await statusOf(), "COMPLETED");
 
+  // Row 96: an edit after the PR opened plans nothing; the ticket is told once how to have it made.
+  Object.assign(ticket, { description: `${ticket.description}\nAlso document add().`, revisionHash: "r4" });
+  await syncIntegrationConnection(connection.id);
+  await settle();
+  await syncIntegrationConnection(connection.id);
+  await syncIntegrationConnection(connection.id);
+  assert.equal(await prisma.execution.count({ where: { projectId: project.id, status: { not: "CANCELED" } } }), 1, "the edit starts nothing");
+  assert.equal(ticketComments.filter((text) => text.includes("The ticket was edited after its pull request opened")).length, 1);
+  assert.match(ticketComments.at(-1), /> \+ Also document add\(\)\.[\s\S]*reply here with what should change/);
+
   // Every stage ran, in order: baseline checks, the agent's loop, policy, verification in Docker, review;
   // twice from the plan on, since the first change was rejected with feedback (row 79).
   const events = (await prisma.executionEvent.findMany({ where: { executionId: execution.id }, orderBy: { sequence: "asc" } })).map((event) => event.type);

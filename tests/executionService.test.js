@@ -3,7 +3,8 @@ const test = require("node:test");
 const { Prisma } = require("@prisma/client");
 
 const prisma = require("../dist/db").default;
-const { createExecution, createFollowUpExecution, ticketOf } = require("../dist/services/executionService");
+const { createExecution, createFollowUpExecution, submitPlan, ticketOf, ExecutionCanceledError } = require("../dist/services/executionService");
+const { formatTicketChange } = require("../dist/services/ingestionService");
 
 const input = { projectId: "p", workItemId: "wi", repositoryId: "r", revisionHash: "rev", ticket: { title: "Fix the total", description: "Round to cents." } };
 const duplicate = () => new Prisma.PrismaClientKnownRequestError("Unique constraint failed", { code: "P2002", clientVersion: "test" });
@@ -14,7 +15,7 @@ test("an execution another sync created at the same moment is returned, not repo
   prisma.$transaction = async () => {
     throw duplicate();
   };
-  assert.deepEqual(await createExecution(input), { id: "made-by-the-poller" });
+  assert.deepEqual(await createExecution(input), { execution: { id: "made-by-the-poller" } });
 });
 
 test("a unique-constraint failure with no execution to return is still an error", async () => {
@@ -39,6 +40,8 @@ test("an execution keeps the ticket text it started from, and a follow-up round 
     approval: { create: async () => ({}) },
     executionFeedback: { updateMany: async () => ({ count: 1 }) },
   };
+  tx.$queryRaw = async () => [];
+  tx.execution.findFirst = async () => null;
   prisma.$transaction = async (fn) => fn(tx);
   prisma.execution = { findUnique: async () => null, count: async () => 0 };
   prisma.plan = { findFirst: async () => ({ summary: "s", acceptanceCriteria: [], tasks: [{ key: "implement", title: "Fix the total", description: "d", type: "CODE", expectedOutput: {} }] }) };
@@ -54,6 +57,73 @@ test("an execution keeps the ticket text it started from, and a follow-up round 
   const workItem = { title: "Fix the total, and taxes", description: "Edited later." };
   assert.deepEqual(ticketOf({ ticketTitle: "Fix the total", ticketDescription: null, workItem }), { title: "Fix the total", description: null }, "its own copy wins, even an empty description");
   assert.deepEqual(ticketOf({ ticketTitle: null, ticketDescription: null, workItem }), workItem, "an execution made before the copy existed reads the work item");
+});
+
+// Row 96: a ticket's live execution, `status`, planned from `ticketTitle`; every write in the transaction is recorded.
+const stubLiveExecution = (t, status, ticketTitle = "Fix the total") => {
+  const real = { execution: prisma.execution, $transaction: prisma.$transaction };
+  t.after(() => Object.assign(prisma, real));
+  const writes = [];
+  const live = { id: "old", status, correlationId: "c", ticketTitle, ticketDescription: "Round to cents.", workItem: { title: "x", description: null } };
+  const tx = {
+    $queryRaw: async (strings, ...values) => (writes.push(["lock", strings.join("?"), values]), []),
+    execution: {
+      findFirst: async () => live,
+      // A worker claimed a QUEUED execution meanwhile when `status` is not among the ones that can be replaced.
+      updateMany: async (args) => (writes.push(["cancel", args.where]), { count: args.where.status.in.includes(status) ? 1 : 0 }),
+      create: async ({ data }) => (writes.push(["create", data.ticketTitle]), { id: "new", correlationId: "c2" }),
+    },
+    approval: { updateMany: async (args) => (writes.push(["approvals", args.data.status]), { count: 1 }) },
+    executionEvent: { findFirst: async () => null, create: async ({ data }) => (writes.push(["event", data.type, data.payload]), {}) },
+    outboxEvent: { create: async () => ({}) },
+  };
+  prisma.$transaction = async (fn) => fn(tx);
+  prisma.execution = { findUnique: async () => null };
+  return writes;
+};
+
+const edited = { ...input, revisionHash: "rev2", ticket: { title: "Fix the total and the tax", description: "Round to cents." } };
+
+test("an edit of a ticket whose change is not being built yet replaces its execution, rejecting the pending plan", async (t) => {
+  const writes = stubLiveExecution(t, "AWAITING_PLAN_APPROVAL");
+  const result = await createExecution(edited);
+  assert.deepEqual(result.replaced, { id: "old", ticket: { title: "Fix the total", description: "Round to cents." } });
+  assert.equal(result.execution.id, "new");
+  assert.equal(writes[0][0], "lock", "the work item's row is taken first, so two polls cannot both create one");
+  assert.deepEqual(writes[1], ["cancel", { id: "old", status: { in: ["INGESTED", "PLANNING", "AWAITING_PLAN_APPROVAL", "QUEUED"] } }]);
+  assert.deepEqual(writes.filter(([kind]) => kind === "approvals"), [["approvals", "REJECTED"]]);
+  assert.ok(writes.some(([kind, type, payload]) => kind === "event" && type === "EXECUTION_CREATED" && payload.replaces === "old"));
+});
+
+test("an edit while the change is being built starts nothing: that change finishes", async (t) => {
+  const writes = stubLiveExecution(t, "RUNNING");
+  const result = await createExecution(edited);
+  assert.equal(result.building, true);
+  assert.equal(result.execution.id, "old");
+  assert.ok(!writes.some(([kind]) => kind === "create" || kind === "approvals"));
+});
+
+test("a new version with the same text (a label added) replaces nothing", async (t) => {
+  const writes = stubLiveExecution(t, "QUEUED");
+  const result = await createExecution({ ...input, revisionHash: "rev-labels" });
+  assert.deepEqual(result, { execution: { id: "old", status: "QUEUED", correlationId: "c", ticketTitle: "Fix the total", ticketDescription: "Round to cents.", workItem: { title: "x", description: null } } });
+  assert.ok(!writes.some(([kind]) => kind === "cancel" || kind === "create"));
+});
+
+test("a plan finished after its execution was canceled ends quietly instead of failing as a conflict", async (t) => {
+  const real = prisma.execution;
+  t.after(() => (prisma.execution = real));
+  prisma.execution = { findUnique: async () => ({ id: "old", status: "CANCELED", plans: [] }) };
+  await assert.rejects(submitPlan("old", { summary: "s", acceptanceCriteria: [], tasks: [] }), (error) => error instanceof ExecutionCanceledError);
+});
+
+test("the note on an edited ticket quotes the lines removed and added, so none can read as a command", () => {
+  const note = formatTicketChange({ title: "Fix the total", description: "Round to cents.\nKeep it fast." }, { title: "Fix the total", description: "Round to cents.\n/approve\nAlso the tax." });
+  assert.match(note, /^\*\*The ticket changed, so I've stopped the earlier plan/);
+  assert.match(note, /\n> − Keep it fast\.\n> \+ \/approve\n> \+ Also the tax\.$/);
+  assert.ok(!note.split("\n").some((line) => line.startsWith("/")), "a line like /approve is quoted, not a command");
+  const many = formatTicketChange({ title: "t", description: "" }, { title: "t", description: Array.from({ length: 30 }, (_, i) => `line ${i}`).join("\n") });
+  assert.match(many, /> … and 10 more lines$/);
 });
 
 // A round waiting for publish approval, inside a stubbed transaction that records every write.

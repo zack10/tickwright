@@ -39,27 +39,43 @@ const ENDED: ExecutionStatus[] = ["COMPLETED", "BLOCKED", "FAILED", "CANCELED"];
  * the environment sweep. An eval stopped by hand left runs spending on the
  * server with nobody grading them (2026-11-16).
  */
+/** Cancels inside `tx` if the execution is still in one of `from`; false when it had moved on. */
+const cancelIn = async (
+  tx: Prisma.TransactionClient,
+  execution: { id: string; status: ExecutionStatus; correlationId: string },
+  actor: string,
+  reason: string | undefined,
+  from: Prisma.EnumExecutionStatusFilter<"Execution">,
+) => {
+  const moved = await tx.execution.updateMany({
+    where: { id: execution.id, status: from },
+    data: {
+      status: "CANCELED",
+      lastError: `Canceled: ${reason ?? "No reason supplied"}`,
+      completedAt: new Date(),
+      leaseUntil: null,
+    },
+  });
+  if (moved.count !== 1) return false;
+  await tx.approval.updateMany({
+    where: { executionId: execution.id, status: "PENDING" },
+    data: { status: "REJECTED", actor, comment: "Execution canceled", decidedAt: new Date() },
+  });
+  await event(tx, execution.id, "EXECUTION_CANCELED", { from: execution.status, actor, reason: reason ?? null }, execution.correlationId);
+  return true;
+};
+
 export const cancelExecution = async (executionId: string, actor: string, reason?: string) =>
   prisma.$transaction(async (tx) => {
     const execution = await tx.execution.findUnique({ where: { id: executionId } });
     if (!execution) throw AppError.notFound("Execution not found");
-    const moved = await tx.execution.updateMany({
-      where: { id: executionId, status: { notIn: ENDED } },
-      data: {
-        status: "CANCELED",
-        lastError: `Canceled: ${reason ?? "No reason supplied"}`,
-        completedAt: new Date(),
-        leaseUntil: null,
-      },
-    });
-    if (moved.count !== 1) throw AppError.conflict(`Execution has already ended (${execution.status})`);
-    await tx.approval.updateMany({
-      where: { executionId, status: "PENDING" },
-      data: { status: "REJECTED", actor, comment: "Execution canceled", decidedAt: new Date() },
-    });
-    await event(tx, executionId, "EXECUTION_CANCELED", { from: execution.status, actor, reason: reason ?? null }, execution.correlationId);
+    if (!(await cancelIn(tx, execution, actor, reason, { notIn: ENDED })))
+      throw AppError.conflict(`Execution has already ended (${execution.status})`);
     return tx.execution.findUniqueOrThrow({ where: { id: executionId } });
   });
+
+// No change has been built yet: an edit of the ticket replaces these (row 96). From RUNNING on, the change finishes.
+const NOT_STARTED: ExecutionStatus[] = ["INGESTED", "PLANNING", "AWAITING_PLAN_APPROVAL", "QUEUED"];
 
 export const isCanceled = async (executionId: string) =>
   (await prisma.execution.count({ where: { id: executionId, status: "CANCELED" } })) > 0;
@@ -91,13 +107,31 @@ export const createExecution = async (input: {
   revisionHash: string;
   // The text this revision has; kept on the execution, since polling overwrites the work item's (row 97).
   ticket: { title: string; description: string | null };
-}) => {
+}): Promise<CreatedExecution> => {
   const idempotencyKey = `${input.workItemId}:${input.revisionHash}`;
   const existing = await prisma.execution.findUnique({
     where: { idempotencyKey },
   });
-  if (existing) return existing;
-  return prisma.$transaction(async (tx) => {
+  if (existing) return { execution: existing };
+  return prisma.$transaction(async (tx): Promise<CreatedExecution> => {
+    // One live execution per ticket: polls and the API take the work item's row in turn (row 96).
+    await tx.$queryRaw`SELECT id FROM "WorkItem" WHERE id = ${input.workItemId} FOR UPDATE`;
+    const live = await tx.execution.findFirst({
+      where: { workItemId: input.workItemId, parentExecutionId: null, status: { notIn: ENDED } },
+      include: { workItem: true },
+      orderBy: { createdAt: "desc" },
+    });
+    let replaced: CreatedExecution["replaced"];
+    if (live) {
+      const before = ticketOf(live);
+      // Same text, new version (Trello's counts label names): nothing to plan again.
+      if (before.title === input.ticket.title && (before.description ?? "") === (input.ticket.description ?? ""))
+        return { execution: live };
+      // Conditional: a QUEUED execution a worker claims meanwhile is building, and finishes.
+      if (!(await cancelIn(tx, live, "ticket-edit", "the ticket was edited; a new execution plans from the new text", { in: NOT_STARTED })))
+        return { execution: live, building: true };
+      replaced = { id: live.id, ticket: before };
+    }
     const execution = await tx.execution.create({
       data: {
         projectId: input.projectId,
@@ -114,7 +148,7 @@ export const createExecution = async (input: {
       tx,
       execution.id,
       "EXECUTION_CREATED",
-      { workItemId: input.workItemId },
+      { workItemId: input.workItemId, ...(replaced ? { replaces: replaced.id } : {}) },
       execution.correlationId,
     );
     await tx.outboxEvent.create({
@@ -127,8 +161,19 @@ export const createExecution = async (input: {
         },
       },
     });
-    return execution;
-  }).catch(alreadyCreated(idempotencyKey));
+    return { execution, ...(replaced ? { replaced } : {}) };
+  }).catch(async (error: unknown) => ({ execution: await alreadyCreated(idempotencyKey)(error) }));
+};
+
+/**
+ * What createExecution did: made `execution`, replacing `replaced` (an edit of a ticket whose
+ * change was not being built yet), or found the ticket's live execution `building` a change,
+ * which then finishes; nothing new is made for the edit.
+ */
+export type CreatedExecution = {
+  execution: Prisma.ExecutionGetPayload<object>;
+  replaced?: { id: string; ticket: { title: string; description: string | null } };
+  building?: boolean;
 };
 
 /**
@@ -263,6 +308,8 @@ export const submitPlan = async (
     include: { plans: { orderBy: { version: "desc" }, take: 1 } },
   });
   if (!execution) throw AppError.notFound("Execution not found");
+  // Canceled while the plan was written (an edit of the ticket, row 96): the plan step ends quietly.
+  if (execution.status === "CANCELED") throw new ExecutionCanceledError(executionId);
   if (!["INGESTED", "PLANNING"].includes(execution.status))
     throw AppError.conflict(`Cannot plan execution in ${execution.status}`);
   const keys = new Set(input.tasks.map((task) => task.key));

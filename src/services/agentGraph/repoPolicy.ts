@@ -32,7 +32,12 @@ export interface RepositoryPolicy {
   maxBotRounds?: number;
   /** Failed or blocked rounds in a row after which their feedback is no longer carried again; default DEFAULT_MAX_FAILED_ROUNDS (2), 0 never retries. */
   maxFailedRounds?: number;
+  /** Seconds a ticket's text must stay unchanged before it is planned or replanned; default DEFAULT_TICKET_SETTLE_SECONDS (60), 0 acts at once. */
+  ticketSettleSeconds?: number;
 }
+
+// Card 5's title and description were saved 31 s apart and planned as two edits (row 96); 60 s covers two polls.
+export const DEFAULT_TICKET_SETTLE_SECONDS = 60;
 
 /** The policy's container and check limits; what the workspace functions take. */
 export type SandboxLimits = Pick<

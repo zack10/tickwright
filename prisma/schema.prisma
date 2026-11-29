@@ -234,6 +234,8 @@ model WorkItem {
   projectId    String?
   sourceUrl    String?
   revisionHash String?
+  /// When revisionHash last changed: a ticket is acted on once its text has settled, so separate saves are one edit (row 96).
+  revisionSeenAt DateTime @default(now())
   rawSnapshot  Json?
   executions   Execution[]
 

@@ -210,6 +210,9 @@ export const createFollowUpExecution = async (
     });
 };
 
+/** What a round recorded on its feedback, cleared so the next round carries it as new (an old FIXED verdict must not ride along). */
+export const RELEASED_FEEDBACK = { addressedByExecutionId: null, verdict: null, verdictNote: null, testCommand: null, repliedAt: null };
+
 /** The feedback was claimed by a round another poll started at the same time. */
 class FollowUpTakenError extends Error {}
 
@@ -527,7 +530,7 @@ export const requestChangeRevision = async (
       throw AppError.conflict("Approval was already decided");
     const released = await tx.executionFeedback.updateMany({
       where: { addressedByExecutionId: executionId },
-      data: { addressedByExecutionId: null, verdict: null, verdictNote: null, testCommand: null, repliedAt: null },
+      data: RELEASED_FEEDBACK,
     });
     await tx.executionFeedback.create({
       data: {

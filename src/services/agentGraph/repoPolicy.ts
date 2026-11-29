@@ -30,6 +30,8 @@ export interface RepositoryPolicy {
   botRoundsStart?: boolean;
   /** Rounds review bots may start per pull request, within maxFollowUpRounds; default DEFAULT_MAX_BOT_ROUNDS (2). */
   maxBotRounds?: number;
+  /** Failed or blocked rounds in a row after which their feedback is no longer carried again; default DEFAULT_MAX_FAILED_ROUNDS (2), 0 never retries. */
+  maxFailedRounds?: number;
 }
 
 /** The policy's container and check limits; what the workspace functions take. */

@@ -212,8 +212,9 @@ test("a ticket goes from the tracker to a completed draft PR through every stage
   const { recordPullRequestOutcomes } = require("../../dist/services/pullRequestOutcomes");
   const rabbitMQService = require("../../dist/services/rabbitMQService").default;
 
-  // The tracker: one ticket; comments are kept.
+  // The tracker: one ticket, which the test edits once; comments are kept.
   const ticketComments = [];
+  const ticket = { description: "add(2, 3) should be 5 but is -1.", revisionHash: "r1" };
   let repositoryId;
   registerTrackerAdapter({
     type: "TRELLO",
@@ -225,10 +226,10 @@ test("a ticket goes from the tracker to a completed draft PR through every stage
         externalId: `pipeline-${path.basename(scratch)}`,
         boardId: "board",
         title: "add() returns the difference instead of the sum",
-        description: "add(2, 3) should be 5 but is -1.",
+        description: ticket.description,
         labels: [],
         sourceUrl: null,
-        revisionHash: "r1",
+        revisionHash: ticket.revisionHash,
         rawSnapshot: {},
       }],
     }),
@@ -344,6 +345,19 @@ test("a ticket goes from the tracker to a completed draft PR through every stage
   for (let i = 0; i < 30 && !ticketComments.some((text) => text.includes("add() return the sum")); i++)
     await new Promise((resolve) => setTimeout(resolve, 500));
   assert.match(ticketComments.join("\n"), /add\(\) return the sum/, "the plan is posted on the ticket");
+
+  // Row 96: an edit while the plan waits replaces the execution, and the ticket is told what changed.
+  const original = execution;
+  Object.assign(ticket, { description: `${ticket.description}\nKeep add() pure.`, revisionHash: "r2" });
+  await syncIntegrationConnection(connection.id);
+  assert.equal((await prisma.execution.findUniqueOrThrow({ where: { id: original.id } })).status, "CANCELED");
+  const replacement = await prisma.execution.findFirstOrThrow({ where: { ...firstRound, id: { not: original.id } } });
+  assert.equal(replacement.ticketDescription, ticket.description, "the new execution plans from the edited text");
+  assert.match(ticketComments.join("\n"), /The ticket changed, so I've stopped the earlier plan[\s\S]*> \+ Keep add\(\) pure\./);
+  await syncIntegrationConnection(connection.id);
+  assert.equal(await prisma.execution.count({ where: firstRound }), 2, "a second poll of the same text starts nothing");
+  firstRound.id = replacement.id;
+  execution = await waitFor(["AWAITING_PLAN_APPROVAL"], 3);
   await approve(execution, "PLAN");
 
   execution = await waitFor(["AWAITING_PUBLISH_APPROVAL"], 10);

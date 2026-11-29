@@ -215,13 +215,15 @@ export const startExecution = asyncHandler(
     const workItem = await prisma.workItem.findUniqueOrThrow({
       where: { id: req.body.workItemId },
     });
-    const execution = await createExecution({
+    const { execution, building } = await createExecution({
       projectId: req.body.projectId,
       repositoryId: req.body.repositoryId,
       workItemId: workItem.id,
       revisionHash: workItem.revisionHash ?? workItem.updatedAt.toISOString(),
       ticket: { title: workItem.title, description: workItem.description },
     });
+    // One live execution per ticket (row 96): its change is being built, so no second one starts.
+    if (building) throw AppError.conflict(`Execution ${execution.id} of this work item is already making a change`);
     res.status(202).json(execution);
   },
 );

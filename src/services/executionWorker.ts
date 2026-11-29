@@ -294,13 +294,13 @@ const publish = async (executionId: string) => {
     if (!execution.baseSha)
       throw new NonRetryableError("Execution has no recorded base SHA");
     const sourceControl = await sourceControlFor(repository);
+    // A round adds a commit to a branch people review: it must still be where the round started.
+    // A first change is pushed on a new branch from the commit it was verified on, even if the target branch moved since:
+    // a merge of another ticket's PR failed ticket 5's publish (row 99); the code host shows a conflict, and the PR's checks run on the merge.
     // shortcut: a crash between a follow-up's push and its PULL_REQUEST artifact fails the retry here; mark the push in the commit to resume it.
-    const currentBaseSha = await sourceControl.branchHead(followUp ? branch : repository.defaultBranch);
-    if (currentBaseSha !== execution.baseSha)
+    if (followUp && (await sourceControl.branchHead(branch)) !== execution.baseSha)
       throw new ReportableError(
-        followUp
-          ? "The pull request's branch changed after this round started; nothing was pushed, so give the feedback again for a new round"
-          : "The base branch changed after the change was made; nothing was pushed, so the ticket needs a new plan",
+        "The pull request's branch changed after this round started; nothing was pushed, so give the feedback again for a new round",
       );
 
     let pr = await sourceControl.findOpenPullRequest(branch);

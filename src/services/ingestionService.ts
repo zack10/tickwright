@@ -10,7 +10,7 @@ import { createExecution } from "./executionService";
 import { openIntegrationConfig } from "./integrationConfigService";
 import { collectTicketFeedback } from "./feedbackIntake";
 import { startFollowUps } from "./followUps";
-import { handleTicketReplies, signed } from "./ticketConversation";
+import { formatTicketChange, formatTicketEditedDuringChange, handleTicketReplies, signed } from "./ticketConversation";
 
 /**
  * Pulls eligible tickets from a tracker connection, upserts them as work
@@ -66,16 +66,17 @@ export const syncIntegrationConnection = async (connectionId: string) => {
     });
     if (finished) continue;
     const ticket = { title: item.title, description: item.description };
-    const { replaced } = await createExecution({
+    const { replaced, edited } = await createExecution({
       projectId: connection.projectId,
       repositoryId,
       workItemId: workItem.id,
       revisionHash: item.revisionHash,
       ticket,
     });
-    // Once: the next poll finds the new execution by its key.
-    if (replaced)
-      await commentOnWorkItem(connection.projectId, workItem, formatTicketChange(replaced.ticket, ticket)).catch((error) =>
+    // Once: the next poll finds the new execution by its key, or the recorded edit.
+    const note = replaced ? formatTicketChange(replaced.ticket, ticket) : edited ? formatTicketEditedDuringChange(edited.planned, ticket, edited.publishing) : "";
+    if (note)
+      await commentOnWorkItem(connection.projectId, workItem, note).catch((error) =>
         console.error(`Ticket change note failed for ${workItem.id}: ${describeError(error)}`),
       );
     ingested++;
@@ -91,31 +92,6 @@ export const syncIntegrationConnection = async (connectionId: string) => {
     data: { lastSyncedAt: new Date(), lastError: null },
   });
   return { ingested };
-};
-
-const MAX_CHANGED_LINES = 20;
-
-/**
- * The note posted when an edit replaced a plan: the lines removed and added, quoted so none can
- * read as a command (row 96). Lines are compared as a set: moving one is no change.
- */
-export const formatTicketChange = (
-  before: { title: string; description: string | null },
-  after: { title: string; description: string | null },
-) => {
-  const lines = (ticket: typeof before) => [ticket.title, ...(ticket.description ?? "").split(/\r?\n/)].map((line) => line.trim()).filter(Boolean);
-  const old = lines(before);
-  const now = lines(after);
-  const changed = [
-    ...old.filter((line) => !now.includes(line)).map((line) => `> − ${line.slice(0, 200)}`),
-    ...now.filter((line) => !old.includes(line)).map((line) => `> + ${line.slice(0, 200)}`),
-  ];
-  return [
-    "**The ticket changed, so I've stopped the earlier plan and I'm planning again from the new text.** I'll post the new plan here for approval.",
-    ...(changed.length
-      ? ["", "What changed:", ...changed.slice(0, MAX_CHANGED_LINES), ...(changed.length > MAX_CHANGED_LINES ? [`> … and ${changed.length - MAX_CHANGED_LINES} more lines`] : [])]
-      : []),
-  ].join("\n");
 };
 
 /**

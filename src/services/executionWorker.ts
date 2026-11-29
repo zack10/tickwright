@@ -9,7 +9,7 @@ import { NonRetryableError, ReportableError, describeError } from "../utils/safe
 import { discardExecutionRun, runExecutionGraph } from "./agentGraph/executionGraph";
 import { planExecution } from "./agentGraph/planning";
 import { PlanNotWrittenError } from "./agentGraph/planner";
-import { ExecutionCanceledError, hashSnapshot } from "./executionService";
+import { ExecutionCanceledError, hashSnapshot, ticketOf } from "./executionService";
 import { describeFindingAnswers, replyToFindings } from "./followUps";
 import { formatPlanComment, formatPublishComment, signed } from "./ticketConversation";
 import rabbitMQService from "./rabbitMQService";
@@ -304,7 +304,7 @@ const publish = async (executionId: string) => {
       await publishApprovedDiff({
         executionId: execution.id,
         diff,
-        message: `${followUpCommitTitle(await prisma.executionFeedback.findMany({ where: { addressedByExecutionId: execution.id }, select: { source: true } }))}: ${execution.workItem.title}\n\nExecution: ${execution.id}\n`,
+        message: `${followUpCommitTitle(await prisma.executionFeedback.findMany({ where: { addressedByExecutionId: execution.id }, select: { source: true } }))}: ${ticketOf(execution).title}\n\nExecution: ${execution.id}\n`,
         branch,
         baseSha: execution.baseSha,
         remote: sourceControl.gitRemote(),
@@ -322,7 +322,7 @@ const publish = async (executionId: string) => {
       await publishApprovedDiff({
         executionId: execution.id,
         diff,
-        message: `${execution.workItem.title}\n\nExecution: ${execution.id}\n`,
+        message: `${ticketOf(execution).title}\n\nExecution: ${execution.id}\n`,
         branch,
         baseSha: execution.baseSha,
         remote: sourceControl.gitRemote(),
@@ -330,7 +330,7 @@ const publish = async (executionId: string) => {
       });
       pr = await sourceControl.createDraftPullRequest({
         head: branch,
-        title: execution.workItem.title,
+        title: ticketOf(execution).title,
         base: repository.defaultBranch,
         body: `Automated draft for ${execution.workItem.sourceUrl ?? execution.workItem.id}\n\nExecution: ${execution.id}\n\n${describeVerification(diffArtifact.metadata)}\n\nHuman review is required.`,
       });

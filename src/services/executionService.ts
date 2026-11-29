@@ -78,11 +78,19 @@ const defaultBudget = () => ({
   maxTokens: config.executionMaxTokens,
 });
 
+/** The ticket an execution works on: its own copy, or the work item's for a row made before the copy existed. */
+export const ticketOf = (execution: { ticketTitle: string | null; ticketDescription: string | null; workItem: { title: string; description: string | null } }) =>
+  execution.ticketTitle !== null
+    ? { title: execution.ticketTitle, description: execution.ticketDescription }
+    : { title: execution.workItem.title, description: execution.workItem.description };
+
 export const createExecution = async (input: {
   projectId: string;
   workItemId: string;
   repositoryId: string;
   revisionHash: string;
+  // The text this revision has; kept on the execution, since polling overwrites the work item's (row 97).
+  ticket: { title: string; description: string | null };
 }) => {
   const idempotencyKey = `${input.workItemId}:${input.revisionHash}`;
   const existing = await prisma.execution.findUnique({
@@ -98,6 +106,8 @@ export const createExecution = async (input: {
         idempotencyKey,
         correlationId: crypto.randomUUID(),
         budget: defaultBudget(),
+        ticketTitle: input.ticket.title,
+        ticketDescription: input.ticket.description,
       },
     });
     await event(
@@ -129,7 +139,7 @@ export const createExecution = async (input: {
  * Returns undefined when another poll started this round first.
  */
 export const createFollowUpExecution = async (
-  root: { id: string; projectId: string; workItemId: string; repositoryId: string; branchName: string | null; correlationId: string },
+  root: { id: string; projectId: string; workItemId: string; repositoryId: string; branchName: string | null; correlationId: string; ticketTitle: string | null; ticketDescription: string | null },
   feedbackIds: string[],
   headSha: string,
 ) => {
@@ -154,6 +164,9 @@ export const createFollowUpExecution = async (
           workItemId: root.workItemId,
           repositoryId: root.repositoryId,
           parentExecutionId: root.id,
+          // The root's ticket, which its approved plan was written from: an edit after the PR opened is not read.
+          ticketTitle: root.ticketTitle,
+          ticketDescription: root.ticketDescription,
           status: "QUEUED",
           baseSha: headSha,
           branchName: root.branchName,

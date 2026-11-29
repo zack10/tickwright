@@ -7,6 +7,7 @@ import {
   getTrackerAdapterForSystem,
 } from "../integrations/trackerRegistry";
 import { createExecution } from "./executionService";
+import { DEFAULT_TICKET_SETTLE_SECONDS, RepositoryPolicy } from "./agentGraph/repoPolicy";
 import { openIntegrationConfig } from "./integrationConfigService";
 import { collectTicketFeedback } from "./feedbackIntake";
 import { startFollowUps } from "./followUps";
@@ -34,7 +35,11 @@ export const syncIntegrationConnection = async (connectionId: string) => {
     return { repositoryId: "", items: [] };
   });
   let ingested = 0;
+  const repository = items.length ? await prisma.repository.findUnique({ where: { id: repositoryId }, select: { executionPolicy: true } }) : null;
+  const settleSeconds = (repository?.executionPolicy as RepositoryPolicy | null)?.ticketSettleSeconds ?? DEFAULT_TICKET_SETTLE_SECONDS;
   for (const item of items) {
+    const key = { externalSystem: adapter.externalSystem, externalId: item.externalId };
+    const known = await prisma.workItem.findUnique({ where: { externalSystem_externalId: key }, select: { revisionHash: true } });
     const fields = {
       title: item.title,
       description: item.description,
@@ -42,13 +47,11 @@ export const syncIntegrationConnection = async (connectionId: string) => {
       sourceUrl: item.sourceUrl,
       revisionHash: item.revisionHash,
       rawSnapshot: item.rawSnapshot,
+      ...(known && known.revisionHash !== item.revisionHash ? { revisionSeenAt: new Date() } : {}),
     };
     const workItem = await prisma.workItem.upsert({
       where: {
-        externalSystem_externalId: {
-          externalSystem: adapter.externalSystem,
-          externalId: item.externalId,
-        },
+        externalSystem_externalId: key,
       },
       create: {
         ...fields,
@@ -65,6 +68,8 @@ export const syncIntegrationConnection = async (connectionId: string) => {
       select: { id: true },
     });
     if (finished) continue;
+    // Still being written (a title, then a description): a later poll acts on the whole edit (row 96).
+    if (Date.now() - workItem.revisionSeenAt.getTime() < settleSeconds * 1000) continue;
     const ticket = { title: item.title, description: item.description };
     const { replaced, edited } = await createExecution({
       projectId: connection.projectId,

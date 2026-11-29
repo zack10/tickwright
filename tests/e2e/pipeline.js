@@ -212,7 +212,12 @@ const createCard = async (name, desc, labelName = env("E2E_TRELLO_LABEL")) => {
 
 /** Syncs the integration and returns the work item created for the card. */
 const ingestCard = async ({ integration, project }, cardId) => {
-  const { data } = await api("POST", `/api/integrations/${integration.id}/sync`, { expectStatus: 200 });
+  // A new card is planned once its text has settled (ticketSettleSeconds, default 60 s; row 96).
+  let data;
+  for (const until = Date.now() + 180_000; ; await new Promise((resolve) => setTimeout(resolve, 10_000))) {
+    ({ data } = await api("POST", `/api/integrations/${integration.id}/sync`, { expectStatus: 200 }));
+    if (data.ingested >= 1 || Date.now() > until) break;
+  }
   assert.ok(data.ingested >= 1, `expected the new card to be ingested, got ${JSON.stringify(data)}`);
 
   const { data: workItems } = await api("GET", `/api/work-items?projectId=${project.id}`, { expectStatus: 200 });

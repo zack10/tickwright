@@ -302,7 +302,8 @@ test("a ticket goes from the tracker to a completed draft PR through every stage
       // An approved environment: discovery is skipped, and the image is small.
       verificationConfig: { toolchain: { language: "JavaScript", image: "node:20-bookworm", setup: ["sh", "-c", "test ! -f SETUP_BREAKS"], checks: { test: ["node", "--test"] } } },
       // The review's, the check's, and two bot-finding rounds; a fifth request gets the hand-back note.
-      executionPolicy: { maxFollowUpRounds: 4 },
+      // ticketSettleSeconds: short, so each sync after an edit waits for real (row 96).
+      executionPolicy: { maxFollowUpRounds: 4, ticketSettleSeconds: 2 },
     },
   });
   repositoryId = repository.id;
@@ -339,6 +340,10 @@ test("a ticket goes from the tracker to a completed draft PR through every stage
     await decideApproval(execution.id, type, true, pending.snapshotHash, "pipeline-test");
   };
 
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 2100));
+  await syncIntegrationConnection(connection.id);
+  assert.equal(await prisma.execution.count({ where: firstRound }), 0, "a new ticket waits until its text has settled");
+  await settle();
   await syncIntegrationConnection(connection.id);
   let execution = await waitFor(["AWAITING_PLAN_APPROVAL"], 3);
   // The plan comment is posted right after the status changes.
@@ -349,6 +354,9 @@ test("a ticket goes from the tracker to a completed draft PR through every stage
   // Row 96: an edit while the plan waits replaces the execution, and the ticket is told what changed.
   const original = execution;
   Object.assign(ticket, { description: `${ticket.description}\nKeep add() pure.`, revisionHash: "r2" });
+  await syncIntegrationConnection(connection.id);
+  assert.equal((await prisma.execution.findUniqueOrThrow({ where: { id: original.id } })).status, "AWAITING_PLAN_APPROVAL", "an edit just saved changes nothing yet");
+  await settle();
   await syncIntegrationConnection(connection.id);
   assert.equal((await prisma.execution.findUniqueOrThrow({ where: { id: original.id } })).status, "CANCELED");
   const replacement = await prisma.execution.findFirstOrThrow({ where: { ...firstRound, id: { not: original.id } } });
@@ -363,6 +371,8 @@ test("a ticket goes from the tracker to a completed draft PR through every stage
   execution = await waitFor(["AWAITING_PUBLISH_APPROVAL"], 10);
   // Row 96: an edit while the change waits leaves it, tells the ticket once, and a revision plans from the new text.
   Object.assign(ticket, { description: `${ticket.description}\nadd() takes two numbers.`, revisionHash: "r3" });
+  await syncIntegrationConnection(connection.id);
+  await settle();
   await syncIntegrationConnection(connection.id);
   await syncIntegrationConnection(connection.id);
   assert.equal(await prisma.execution.count({ where: { projectId: project.id, parentExecutionId: null } }), 2, "the edit starts nothing beside the change");

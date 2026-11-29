@@ -324,6 +324,9 @@ model Execution {
   parentExecution   Execution?  @relation("FollowUps", fields: [parentExecutionId], references: [id], onDelete: Cascade)
   parentExecutionId String?
   followUps         Execution[] @relation("FollowUps")
+  /// The ticket's text when this execution started: polling overwrites the WorkItem's, and a run must not read an edit its plan never saw (row 97).
+  ticketTitle       String?
+  ticketDescription String?
   createdAt      DateTime         @default(now())
   updatedAt      DateTime         @updatedAt
   completedAt    DateTime?

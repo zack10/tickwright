@@ -15,7 +15,7 @@ import {
 } from "../../prompts";
 import { NonRetryableError, describeError } from "../../utils/safeError";
 import { parseAgentOutput } from "../../utils/llmUtils";
-import { ExecutionCanceledError, hashSnapshot, isCanceled } from "../executionService";
+import { ExecutionCanceledError, hashSnapshot, isCanceled, ticketOf } from "../executionService";
 import { DurableCheckpointSaver, prismaCheckpointStore } from "./checkpointer";
 import {
   askAgent,
@@ -490,7 +490,8 @@ const loadExecutionContext = async (
   const ownTests = root?.baseSha
     ? (await committedChangesSince(execution.id, root.baseSha)).filter((change) => isTestFile(toolchain, change.file))
     : [];
-  const { ticket, followUpPrompt } = await followUpTicket(execution, `${execution.workItem.title}\n${execution.workItem.description ?? ""}`, ownTests);
+  const own = ticketOf(execution);
+  const { ticket, followUpPrompt } = await followUpTicket(execution, `${own.title}\n${own.description ?? ""}`, ownTests);
   await graphEvent(execution.id, "GRAPH_CONTEXT_LOADED", {
     repositoryId: execution.repositoryId,
     workItemId: execution.workItemId,

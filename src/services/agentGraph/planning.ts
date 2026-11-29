@@ -4,7 +4,7 @@ import prisma from "../../db";
 import { sourceControlFor } from "../../integrations/sourceControl";
 import { renderExecutionPrompt } from "../../prompts";
 import { NonRetryableError } from "../../utils/safeError";
-import { submitPlan } from "../executionService";
+import { submitPlan, ticketOf } from "../executionService";
 import { ToolContext } from "../sandbox/tools";
 import {
   PlanVerification,
@@ -134,7 +134,9 @@ export const planExecution = async (executionId: string): Promise<PlanningOutcom
   });
   const agent = execution.project.agents[0];
   if (!agent) throw new NonRetryableError("Project has no implementation agent");
-  const { repository, workItem } = execution;
+  const { repository } = execution;
+  // The text this execution started from, not the card's current one (row 97).
+  const workItem = ticketOf(execution);
 
   // Pinned on the first plan, so every revision and the run see the same code.
   const sourceControl = await sourceControlFor(repository);

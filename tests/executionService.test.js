@@ -3,9 +3,9 @@ const test = require("node:test");
 const { Prisma } = require("@prisma/client");
 
 const prisma = require("../dist/db").default;
-const { createExecution } = require("../dist/services/executionService");
+const { createExecution, createFollowUpExecution, ticketOf } = require("../dist/services/executionService");
 
-const input = { projectId: "p", workItemId: "wi", repositoryId: "r", revisionHash: "rev" };
+const input = { projectId: "p", workItemId: "wi", repositoryId: "r", revisionHash: "rev", ticket: { title: "Fix the total", description: "Round to cents." } };
 const duplicate = () => new Prisma.PrismaClientKnownRequestError("Unique constraint failed", { code: "P2002", clientVersion: "test" });
 
 test("an execution another sync created at the same moment is returned, not reported as a conflict", async () => {
@@ -23,6 +23,37 @@ test("a unique-constraint failure with no execution to return is still an error"
     throw duplicate();
   };
   await assert.rejects(createExecution(input), (error) => error.code === "P2002");
+});
+
+// Row 97: polling overwrites the work item's text, so each execution keeps the text it started from.
+test("an execution keeps the ticket text it started from, and a follow-up round keeps its root's", async (t) => {
+  const real = { execution: prisma.execution, plan: prisma.plan, $transaction: prisma.$transaction };
+  t.after(() => Object.assign(prisma, real));
+  const created = [];
+  const tx = {
+    execution: { create: async ({ data }) => (created.push(data), { id: `e${created.length}`, correlationId: "c" }) },
+    executionEvent: { findFirst: async () => null, create: async () => ({}) },
+    outboxEvent: { create: async () => ({}) },
+    plan: { create: async () => ({ id: "plan" }) },
+    planTask: { create: async () => ({}) },
+    approval: { create: async () => ({}) },
+    executionFeedback: { updateMany: async () => ({ count: 1 }) },
+  };
+  prisma.$transaction = async (fn) => fn(tx);
+  prisma.execution = { findUnique: async () => null, count: async () => 0 };
+  prisma.plan = { findFirst: async () => ({ summary: "s", acceptanceCriteria: [], tasks: [{ key: "implement", title: "Fix the total", description: "d", type: "CODE", expectedOutput: {} }] }) };
+
+  await createExecution(input);
+  assert.equal(created[0].ticketTitle, "Fix the total");
+  assert.equal(created[0].ticketDescription, "Round to cents.");
+
+  const root = { id: "root", projectId: "p", workItemId: "wi", repositoryId: "r", branchName: "agent/root", correlationId: "c", ticketTitle: "Fix the total", ticketDescription: "Round to cents." };
+  await createFollowUpExecution(root, ["f1"], "head");
+  assert.deepEqual([created[1].ticketTitle, created[1].ticketDescription], ["Fix the total", "Round to cents."], "an edit after the PR opened is not read");
+
+  const workItem = { title: "Fix the total, and taxes", description: "Edited later." };
+  assert.deepEqual(ticketOf({ ticketTitle: "Fix the total", ticketDescription: null, workItem }), { title: "Fix the total", description: null }, "its own copy wins, even an empty description");
+  assert.deepEqual(ticketOf({ ticketTitle: null, ticketDescription: null, workItem }), workItem, "an execution made before the copy existed reads the work item");
 });
 
 // A round waiting for publish approval, inside a stubbed transaction that records every write.

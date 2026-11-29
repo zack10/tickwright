@@ -69,6 +69,7 @@ export const syncIntegrationConnection = async (connectionId: string) => {
       repositoryId,
       workItemId: workItem.id,
       revisionHash: item.revisionHash,
+      ticket: { title: item.title, description: item.description },
     });
     ingested++;
   }

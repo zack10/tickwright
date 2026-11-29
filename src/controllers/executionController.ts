@@ -220,6 +220,7 @@ export const startExecution = asyncHandler(
       repositoryId: req.body.repositoryId,
       workItemId: workItem.id,
       revisionHash: workItem.revisionHash ?? workItem.updatedAt.toISOString(),
+      ticket: { title: workItem.title, description: workItem.description },
     });
     res.status(202).json(execution);
   },

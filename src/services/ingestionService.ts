@@ -93,10 +93,6 @@ export const syncIntegrationConnection = async (connectionId: string) => {
   return { ingested };
 };
 
-/**
- * Posts a comment on the source ticket through the project's enabled
- * connection for that tracker. No-op when no adapter or connection exists.
- */
 const MAX_CHANGED_LINES = 20;
 
 /**
@@ -122,6 +118,10 @@ export const formatTicketChange = (
   ].join("\n");
 };
 
+/**
+ * Posts a comment on the source ticket through the project's enabled
+ * connection for that tracker. No-op when no adapter or connection exists.
+ */
 export const commentOnWorkItem = async (
   projectId: string,
   workItem: { externalSystem: ExternalSystem; externalId: string },

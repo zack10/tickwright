@@ -11,7 +11,7 @@ import { planExecution } from "./agentGraph/planning";
 import { PlanNotWrittenError } from "./agentGraph/planner";
 import { ExecutionCanceledError, hashSnapshot, ticketOf } from "./executionService";
 import { describeFindingAnswers, replyToFindings } from "./followUps";
-import { formatPlanComment, formatPublishComment, signed } from "./ticketConversation";
+import { describeTicketEdit, formatPlanComment, formatPublishComment, signed } from "./ticketConversation";
 import rabbitMQService from "./rabbitMQService";
 import { SetupFailedError, describeVerification, publishApprovedDiff } from "./workspaceService";
 
@@ -216,7 +216,7 @@ const run = async (executionId: string) => {
   });
   const execution = await prisma.execution.findUnique({
     where: { id: executionId },
-    select: { status: true, lastError: true, parentExecutionId: true },
+    select: { status: true, lastError: true, parentExecutionId: true, ticketTitle: true, ticketDescription: true, workItem: { select: { title: true, description: true } } },
   });
   if (execution?.status === "BLOCKED")
     await notifyTracker(
@@ -234,7 +234,12 @@ const run = async (executionId: string) => {
       ? [...new Set([...(await fs.readFile(diff.storagePath, "utf8")).matchAll(/^diff --git a\/\S+ b\/(\S+)$/gm)].map((match) => match[1]))]
       : [];
     const answers = execution.parentExecutionId ? await describeFindingAnswers(executionId) : "";
-    await notifyTracker(executionId, formatPublishComment(files, describeVerification(diff?.metadata), execution.parentExecutionId !== null, answers));
+    // Edited after the plan (row 96): the person decides knowing the change follows the earlier text. A round's edits are step 5.
+    const planned = ticketOf(execution);
+    const now = execution.workItem;
+    const edited =
+      !execution.parentExecutionId && (planned.title !== now.title || (planned.description ?? "") !== (now.description ?? "")) ? describeTicketEdit(planned, now) : "";
+    await notifyTracker(executionId, formatPublishComment(files, describeVerification(diff?.metadata), execution.parentExecutionId !== null, answers, edited));
   }
 };
 

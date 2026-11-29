@@ -361,11 +361,19 @@ test("a ticket goes from the tracker to a completed draft PR through every stage
   await approve(execution, "PLAN");
 
   execution = await waitFor(["AWAITING_PUBLISH_APPROVAL"], 10);
+  // Row 96: an edit while the change waits leaves it, tells the ticket once, and a revision plans from the new text.
+  Object.assign(ticket, { description: `${ticket.description}\nadd() takes two numbers.`, revisionHash: "r3" });
+  await syncIntegrationConnection(connection.id);
+  await syncIntegrationConnection(connection.id);
+  assert.equal(await prisma.execution.count({ where: { projectId: project.id, parentExecutionId: null } }), 2, "the edit starts nothing beside the change");
+  assert.equal(ticketComments.filter((text) => text.includes("The ticket was edited while I'm making its change")).length, 1);
+  assert.match(ticketComments.at(-1), /> \+ add\(\) takes two numbers\./);
   // Row 79: the first change rejected with feedback goes back to planning, and a fresh run makes it again.
   const rejected = await prisma.approval.findFirstOrThrow({ where: { executionId: execution.id, type: "PUBLISH", status: "PENDING" } });
   assert.deepEqual(await requestChangeRevision(execution.id, rejected.snapshotHash, "trello:zack", "Name the test after the ticket."), { revised: true, replanned: true });
   execution = await waitFor(["AWAITING_PLAN_APPROVAL"], 3);
   assert.ok(model.prompts.some((text) => text.includes("The change made from this plan was rejected by trello:zack: Name the test after the ticket.")), "the planner reads the feedback");
+  assert.ok(model.prompts.at(-1).includes("add() takes two numbers."), "the revised plan reads the edited ticket");
   await approve(execution, "PLAN");
   execution = await waitFor(["AWAITING_PUBLISH_APPROVAL"], 10);
   const starts = await prisma.executionEvent.findMany({ where: { executionId: execution.id, type: "GRAPH_ATTEMPT_STARTED" }, orderBy: { sequence: "asc" } });

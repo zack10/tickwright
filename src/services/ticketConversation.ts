@@ -56,18 +56,66 @@ export const formatPlanComment = (
     .filter(Boolean)
     .join("\n\n");
 
-/** `verification` is what the checks and the reviewer found (describeVerification); `answers`, a round's answers to review bots' findings (describeFindingAnswers). */
-export const formatPublishComment = (files: string[], verification: string, followUp = false, answers = "") =>
+/** `verification` is what the checks and the reviewer found (describeVerification); `answers`, a round's answers to review bots' findings (describeFindingAnswers); `edited`, describeTicketEdit. */
+export const formatPublishComment = (files: string[], verification: string, followUp = false, answers = "", edited = "") =>
   [
     followUp ? "**The change for your feedback is ready.**" : "**The change is ready.**",
     files.length ? `**Changed:** ${files.join(", ")}` : "",
     verification,
     answers,
-    followUp
-      ? "Reply `/approve` to push it to the pull request, `/reject <what should change>` and a new round makes the change again with your feedback, or `/reject` alone to leave the pull request as it is."
-      : "Reply `/approve` to open a draft pull request, `/reject <what should change>` and I'll revise the plan with your feedback and make the change again, or `/reject` alone to stop.",
+    edited ||
+      (followUp
+        ? "Reply `/approve` to push it to the pull request, `/reject <what should change>` and a new round makes the change again with your feedback, or `/reject` alone to leave the pull request as it is."
+        : "Reply `/approve` to open a draft pull request, `/reject <what should change>` and I'll revise the plan with your feedback and make the change again, or `/reject` alone to stop."),
   ]
     .filter(Boolean)
+    .join("\n\n");
+
+type Ticket = { title: string; description: string | null };
+const MAX_CHANGED_LINES = 20;
+
+/** The lines removed and added between two texts of a ticket, quoted so none can read as a command (row 96). Lines are compared as a set: moving one is no change. */
+const quoteTicketChange = (before: Ticket, after: Ticket) => {
+  const lines = (ticket: Ticket) => [ticket.title, ...(ticket.description ?? "").split(/\r?\n/)].map((line) => line.trim()).filter(Boolean);
+  const old = lines(before);
+  const now = lines(after);
+  const changed = [
+    ...old.filter((line) => !now.includes(line)).map((line) => `> − ${line.slice(0, 200)}`),
+    ...now.filter((line) => !old.includes(line)).map((line) => `> + ${line.slice(0, 200)}`),
+  ];
+  if (!changed.length) return "";
+  const more = changed.length > MAX_CHANGED_LINES ? [`> … and ${changed.length - MAX_CHANGED_LINES} more lines`] : [];
+  return ["What changed:", ...changed.slice(0, MAX_CHANGED_LINES), ...more].join("\n");
+};
+
+/** Posted when an edit replaced a plan whose change had not started. */
+export const formatTicketChange = (before: Ticket, after: Ticket) =>
+  ["**The ticket changed, so I've stopped the earlier plan and I'm planning again from the new text.** I'll post the new plan here for approval.", quoteTicketChange(before, after)]
+    .filter(Boolean)
+    .join("\n\n");
+
+// What each reply does to a change made from the text before an edit: /approve drops the edit, since a finished ticket is not planned again (row 96).
+const EDITED_CHOICES =
+  "reply `/approve` to open a draft pull request with the change as planned (the edit is then not made), `/reject <what should change>` and I'll plan again from the new text with your feedback, or `/reject` alone to drop this change, and I'll plan again from the new text.";
+
+/**
+ * Posted once per edit made while the ticket's change was being built or awaited approval: the change
+ * finishes as planned and the person decides at publish approval. `publishing`: it was already approved.
+ */
+export const formatTicketEditedDuringChange = (planned: Ticket, now: Ticket, publishing: boolean) =>
+  [
+    publishing
+      ? "**The ticket was edited after its change was approved.** The pull request is being opened with the change as planned; this edit is not in it."
+      : "**The ticket was edited while I'm making its change.** The change follows the text its plan was approved from, so this edit is not in it.",
+    quoteTicketChange(planned, now),
+    publishing ? "" : `When the change is ready, ${EDITED_CHOICES}`,
+  ]
+    .filter(Boolean)
+    .join("\n\n");
+
+/** The change comment's closing part when the ticket was edited after the plan: it replaces the usual choices. */
+export const describeTicketEdit = (planned: Ticket, now: Ticket) =>
+  ["**The ticket was edited after this change was planned; the change follows the earlier text.**", quoteTicketChange(planned, now), `To decide, ${EDITED_CHOICES}`]
     .join("\n\n");
 
 export type ReplyAction =

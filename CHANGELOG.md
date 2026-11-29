@@ -49,6 +49,7 @@ Prompt files keep their own versions (`src/prompts/execution/*.vN.md`).
 
 ### Fixed
 
+- **Editing a ticket while its change is being made now tells you so.** The change goes on as planned, and the ticket gets one note with the lines you changed. When the change is ready, its comment says it follows the earlier text and what each reply does: `/approve` publishes it without your edit, and `/reject <feedback>` or `/reject` plans again from the new text.
 - **Editing a ticket now replaces its waiting plan instead of starting a second one.** If you edit a ticket before its change is being built, the earlier plan is stopped, a new plan is made from the new text, and the ticket says what changed. A ticket never has two plans waiting at once, so your `/approve` always reaches the right one. Adding a label changes nothing, and a change already being built is left to finish.
 - **Editing a ticket no longer changes a run that is already under way.** Each run now keeps the ticket text it started from, so its plan, its change, its review and its pull request all follow the same text. Before, an edit made during a run could reach the change and its review but not the plan you approved.
 - **Feedback is no longer lost when a follow-up round fails.** If a round fails or is blocked before you approve its change, the requests and review-bot findings it carried are picked up again by the next round. After two such rounds in a row (`maxFailedRounds` in the repository's execution policy), it stops retrying and says so on the pull request and the ticket.

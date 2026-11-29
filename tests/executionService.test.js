@@ -4,7 +4,7 @@ const { Prisma } = require("@prisma/client");
 
 const prisma = require("../dist/db").default;
 const { createExecution, createFollowUpExecution, submitPlan, ticketOf, ExecutionCanceledError } = require("../dist/services/executionService");
-const { formatTicketChange } = require("../dist/services/ingestionService");
+const { describeTicketEdit, formatPublishComment, formatTicketChange, formatTicketEditedDuringChange } = require("../dist/services/ticketConversation");
 
 const input = { projectId: "p", workItemId: "wi", repositoryId: "r", revisionHash: "rev", ticket: { title: "Fix the total", description: "Round to cents." } };
 const duplicate = () => new Prisma.PrismaClientKnownRequestError("Unique constraint failed", { code: "P2002", clientVersion: "test" });
@@ -60,7 +60,7 @@ test("an execution keeps the ticket text it started from, and a follow-up round 
 });
 
 // Row 96: a ticket's live execution, `status`, planned from `ticketTitle`; every write in the transaction is recorded.
-const stubLiveExecution = (t, status, ticketTitle = "Fix the total") => {
+const stubLiveExecution = (t, status, ticketTitle = "Fix the total", told = null) => {
   const real = { execution: prisma.execution, $transaction: prisma.$transaction };
   t.after(() => Object.assign(prisma, real));
   const writes = [];
@@ -72,9 +72,10 @@ const stubLiveExecution = (t, status, ticketTitle = "Fix the total") => {
       // A worker claimed a QUEUED execution meanwhile when `status` is not among the ones that can be replaced.
       updateMany: async (args) => (writes.push(["cancel", args.where]), { count: args.where.status.in.includes(status) ? 1 : 0 }),
       create: async ({ data }) => (writes.push(["create", data.ticketTitle]), { id: "new", correlationId: "c2" }),
+      findUniqueOrThrow: async () => ({ status }),
     },
     approval: { updateMany: async (args) => (writes.push(["approvals", args.data.status]), { count: 1 }) },
-    executionEvent: { findFirst: async () => null, create: async ({ data }) => (writes.push(["event", data.type, data.payload]), {}) },
+    executionEvent: { findFirst: async (args) => (args?.where?.type === "TICKET_EDITED_DURING_CHANGE" ? (writes.push(["told?", args.where.payload]), told) : null), create: async ({ data }) => (writes.push(["event", data.type, data.payload]), {}) },
     outboxEvent: { create: async () => ({}) },
   };
   prisma.$transaction = async (fn) => fn(tx);
@@ -101,6 +102,34 @@ test("an edit while the change is being built starts nothing: that change finish
   assert.equal(result.building, true);
   assert.equal(result.execution.id, "old");
   assert.ok(!writes.some(([kind]) => kind === "create" || kind === "approvals"));
+  // The first poll of this version records it and tells the ticket, against the text the change follows.
+  assert.deepEqual(result.edited, { planned: { title: "Fix the total", description: "Round to cents." }, publishing: false });
+  assert.ok(writes.some(([kind, type, payload]) => kind === "event" && type === "TICKET_EDITED_DURING_CHANGE" && payload.revisionHash === "rev2"));
+  assert.deepEqual(writes.find(([kind]) => kind === "told?")[1], { path: ["revisionHash"], equals: "rev2" });
+});
+
+test("later polls of the same edit while the change is built tell the ticket nothing more", async (t) => {
+  const writes = stubLiveExecution(t, "RUNNING", "Fix the total", { id: "told" });
+  const result = await createExecution(edited);
+  assert.equal(result.building, true);
+  assert.equal(result.edited, undefined);
+  assert.ok(!writes.some(([kind]) => kind === "event"));
+});
+
+test("an edit after the change was approved says the pull request is opened without it", async (t) => {
+  stubLiveExecution(t, "PUBLISHING");
+  assert.equal((await createExecution(edited)).edited.publishing, true);
+  const note = formatTicketEditedDuringChange({ title: "a", description: null }, { title: "b", description: null }, true);
+  assert.match(note, /edited after its change was approved[\s\S]*> − a\n> \+ b$/);
+  assert.doesNotMatch(note, /\/approve/, "nothing a reply could change");
+});
+
+test("the change comment of an edited ticket says it follows the earlier text and what each reply then does", () => {
+  const edit = describeTicketEdit({ title: "t", description: "Old rule." }, { title: "t", description: "New rule." });
+  const comment = formatPublishComment(["a.go"], "Checks passed.", false, "", edit);
+  assert.match(comment, /follows the earlier text[\s\S]*> − Old rule\.\n> \+ New rule\.[\s\S]*\(the edit is then not made\)[\s\S]*plan again from the new text/);
+  assert.doesNotMatch(comment, /alone to stop/, "the usual choices are replaced");
+  assert.match(formatTicketEditedDuringChange({ title: "t", description: "Old rule." }, { title: "t", description: "New rule." }, false), /^\*\*The ticket was edited while I'm making its change[\s\S]*When the change is ready, reply `\/approve`/);
 });
 
 test("a new version with the same text (a label added) replaces nothing", async (t) => {
@@ -135,6 +164,7 @@ const stubRound = (t, execution, plans = 1) => {
     approval: { findFirst: async () => ({ id: "ap1", snapshotHash: "hash" }), updateMany: record("approval.updateMany") },
     executionFeedback: { updateMany: async (args) => (writes.push(["feedback.updateMany", args]), { count: 3 }), create: record("feedback.create") },
     executionEvent: { findFirst: async () => ({ sequence: 9 }), create: record("event.create") },
+    workItem: { findUniqueOrThrow: async () => ({ title: "Fix the total", description: "Edited while the change was built." }) },
     plan: { count: async () => plans, updateMany: record("plan.updateMany") },
     outboxEvent: { create: record("outbox.create") },
   };
@@ -171,6 +201,11 @@ test("a first change rejected with feedback goes back to planning with it, and s
   const write = (name) => writes.filter(([n]) => n === name).map(([, args]) => args);
   assert.equal(write("approval.updateMany")[0].data.comment, "Keep BoundedCsv; only add the test", "the planner reads it from the rejection");
   assert.equal(write("execution.updateMany")[0].data.status, "PLANNING");
+  assert.deepEqual(
+    { title: write("execution.updateMany")[0].data.ticketTitle, description: write("execution.updateMany")[0].data.ticketDescription },
+    { title: "Fix the total", description: "Edited while the change was built." },
+    "the new plan reads the ticket as it is now (row 96)",
+  );
   assert.deepEqual(write("plan.updateMany"), [{ where: { executionId: "first", status: "APPROVED" }, data: { status: "SUPERSEDED" } }]);
   assert.equal(write("outbox.create")[0].data.topic, "execution.plan");
   assert.equal(write("feedback.create").length, 0, "no round: nothing is stored on a root");

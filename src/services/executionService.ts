@@ -128,8 +128,16 @@ export const createExecution = async (input: {
       if (before.title === input.ticket.title && (before.description ?? "") === (input.ticket.description ?? ""))
         return { execution: live };
       // Conditional: a QUEUED execution a worker claims meanwhile is building, and finishes.
-      if (!(await cancelIn(tx, live, "ticket-edit", "the ticket was edited; a new execution plans from the new text", { in: NOT_STARTED })))
-        return { execution: live, building: true };
+      if (!(await cancelIn(tx, live, "ticket-edit", "the ticket was edited; a new execution plans from the new text", { in: NOT_STARTED }))) {
+        // Polled again and again while the change is built: the ticket is told once per edit.
+        const told = await tx.executionEvent.findFirst({
+          where: { executionId: live.id, type: "TICKET_EDITED_DURING_CHANGE", payload: { path: ["revisionHash"], equals: input.revisionHash } },
+        });
+        if (told) return { execution: live, building: true };
+        await event(tx, live.id, "TICKET_EDITED_DURING_CHANGE", { revisionHash: input.revisionHash }, live.correlationId);
+        const now = await tx.execution.findUniqueOrThrow({ where: { id: live.id }, select: { status: true } });
+        return { execution: live, building: true, edited: { planned: before, publishing: now.status === "PUBLISHING" } };
+      }
       replaced = { id: live.id, ticket: before };
     }
     const execution = await tx.execution.create({
@@ -168,12 +176,14 @@ export const createExecution = async (input: {
 /**
  * What createExecution did: made `execution`, replacing `replaced` (an edit of a ticket whose
  * change was not being built yet), or found the ticket's live execution `building` a change,
- * which then finishes; nothing new is made for the edit.
+ * which then finishes; nothing new is made for the edit. `edited` is set the first time a version is
+ * seen while building: the ticket is told, from the text the change follows (`planned`).
  */
 export type CreatedExecution = {
   execution: Prisma.ExecutionGetPayload<object>;
   replaced?: { id: string; ticket: { title: string; description: string | null } };
   building?: boolean;
+  edited?: { planned: { title: string; description: string | null }; publishing: boolean };
 };
 
 /**
@@ -565,10 +575,12 @@ export const requestChangeRevision = async (
     if (!execution.parentExecutionId) {
       const versions = await tx.plan.count({ where: { executionId } });
       const revised = versions < config.planMaxVersions;
+      // The new plan reads the ticket as it is now: an edit made while the change was built reaches it, and is approved with it (row 96).
+      const current = await tx.workItem.findUniqueOrThrow({ where: { id: execution.workItemId }, select: { title: true, description: true } });
       const moved = await tx.execution.updateMany({
         where: { id: executionId, status: "AWAITING_PUBLISH_APPROVAL" },
         data: revised
-          ? { status: "PLANNING", leaseUntil: null }
+          ? { status: "PLANNING", leaseUntil: null, ticketTitle: current.title, ticketDescription: current.description }
           : { status: "BLOCKED", lastError: `The plan was revised ${versions} times without a change being published (PLAN_MAX_VERSIONS)`, completedAt: new Date() },
       });
       if (decidedCount.count !== 1 || moved.count !== 1)

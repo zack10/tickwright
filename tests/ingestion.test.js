@@ -8,23 +8,42 @@ const { sealIntegrationConfig } = require("../dist/services/integrationConfigSer
 const { syncIntegrationConnection } = require("../dist/services/ingestionService");
 
 let lastUpserts = [];
+let lastEvents = [];
+let lastComments = [];
 // A fake tracker with two eligible tickets; Prisma is stubbed, so no database is needed.
-const setup = (completedWorkItems, { seenAt = new Date(0), policy = null } = {}) => {
+const setup = (completedWorkItems, { seenAt = new Date(0), policy = null, after = {} } = {}) => {
   const item = (id) => ({ externalId: id, boardId: "b", title: id, description: "", labels: [], sourceUrl: "", revisionHash: `moved-${id}`, rawSnapshot: {} });
+  const comments = [];
   registerTrackerAdapter({
     type: "TRELLO",
     externalSystem: "TRELLO",
     fetchEligibleItems: async () => ({ repositoryId: "repo", items: [item("merged"), item("open")] }),
+    comment: async (_config, id, text) => void comments.push([id, text]),
   });
   const created = [];
+  lastComments = comments;
   prisma.integrationConnection = {
     findUniqueOrThrow: async () => ({ id: "c", type: "TRELLO", projectId: "p", encryptedConfig: sealIntegrationConfig({ repositoryId: "repo" }) }),
+    findFirst: async () => ({ encryptedConfig: sealIntegrationConfig({}) }),
     update: async () => ({}),
   };
+  // The root whose PR opened: planned from `after.planned` (default: the card's text), told of `after.told`, closed when `after.closed`.
+  const events = [];
+  lastEvents = events;
+  prisma.$transaction = async (fn) =>
+    fn({
+      $queryRaw: async () => [],
+      execution: { findUniqueOrThrow: async () => ({ id: "done", workItemId: "wi-merged", correlationId: "c", ticketTitle: after.planned ?? "merged", ticketDescription: "", workItem: {} }) },
+      executionEvent: {
+        findFirst: async (args) => (args.where.type === "TICKET_EDITED_AFTER_PULL_REQUEST" ? (after.told ? { id: "told" } : null) : null),
+        create: async ({ data }) => (events.push(data), {}),
+        count: async () => (after.closed ? 1 : 0),
+      },
+    });
   const upserts = [];
   prisma.workItem = {
     findUnique: async () => ({ revisionHash: "moved-open" }),
-    upsert: async (args) => (upserts.push(args), { id: `wi-${args.create.externalId}`, revisionSeenAt: seenAt }),
+    upsert: async (args) => (upserts.push(args), { id: `wi-${args.create.externalId}`, externalSystem: "TRELLO", externalId: args.create.externalId, revisionSeenAt: seenAt }),
   };
   prisma.repository = { findUnique: async () => ({ executionPolicy: policy }) };
   lastUpserts = upserts;
@@ -43,6 +62,25 @@ test("a ticket whose run opened its PR is not run again when the card changes, a
   const created = setup(["wi-merged"]);
   assert.deepEqual(await syncIntegrationConnection("c"), { ingested: 1 });
   assert.deepEqual(created, ["wi-open:moved-open"]);
+  assert.deepEqual(lastComments, [], "moving the card, same text: nothing to say");
+});
+
+test("an edit after the ticket's pull request opened is not planned, and the ticket is told once how to have it made", async () => {
+  const created = setup(["wi-merged"], { after: { planned: "merged, before the edit" } });
+  await syncIntegrationConnection("c");
+  assert.deepEqual(created, ["wi-open:moved-open"], "no execution for the edited ticket");
+  assert.deepEqual(lastEvents.map((e) => [e.type, e.payload]), [["TICKET_EDITED_AFTER_PULL_REQUEST", { revisionHash: "moved-merged" }]]);
+  const [[card, note]] = lastComments;
+  assert.equal(card, "merged");
+  assert.match(note, /^\*\*The ticket was edited after its pull request opened\.\*\*[\s\S]*> − merged, before the edit\n> \+ merged[\s\S]*reply here with what should change/);
+
+  setup(["wi-merged"], { after: { planned: "merged, before the edit", told: true } });
+  await syncIntegrationConnection("c");
+  assert.deepEqual(lastComments, [], "later polls of the same version say nothing");
+
+  setup(["wi-merged"], { after: { planned: "merged, before the edit", closed: true } });
+  await syncIntegrationConnection("c");
+  assert.match(lastComments[0][1], /edited after its pull request was closed[\s\S]*open a new ticket\.\n\n— Tickwright$/);
 });
 
 test("a ticket whose text changed less than the settle time ago waits for a later poll, so separate saves are one edit", async () => {

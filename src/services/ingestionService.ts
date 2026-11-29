@@ -6,12 +6,12 @@ import {
   getTrackerAdapter,
   getTrackerAdapterForSystem,
 } from "../integrations/trackerRegistry";
-import { createExecution } from "./executionService";
+import { createExecution, recordEditAfterPullRequest } from "./executionService";
 import { DEFAULT_TICKET_SETTLE_SECONDS, RepositoryPolicy } from "./agentGraph/repoPolicy";
 import { openIntegrationConfig } from "./integrationConfigService";
 import { collectTicketFeedback } from "./feedbackIntake";
 import { startFollowUps } from "./followUps";
-import { formatTicketChange, formatTicketEditedDuringChange, handleTicketReplies, signed } from "./ticketConversation";
+import { formatTicketChange, formatTicketEditedAfterPullRequest, formatTicketEditedDuringChange, handleTicketReplies, signed } from "./ticketConversation";
 
 /**
  * Pulls eligible tickets from a tracker connection, upserts them as work
@@ -62,15 +62,23 @@ export const syncIntegrationConnection = async (connectionId: string) => {
       },
       update: fields,
     });
-    // A ticket whose run opened its PR is done: moving the card to Done must not plan it again (limitation 69).
-    const finished = await prisma.execution.findFirst({
-      where: { workItemId: workItem.id, status: "COMPLETED" },
-      select: { id: true },
-    });
-    if (finished) continue;
     // Still being written (a title, then a description): a later poll acts on the whole edit (row 96).
     if (Date.now() - workItem.revisionSeenAt.getTime() < settleSeconds * 1000) continue;
     const ticket = { title: item.title, description: item.description };
+    // A ticket whose run opened its PR is done: moving the card to Done must not plan it again (limitation 69).
+    const finished = await prisma.execution.findFirst({
+      where: { workItemId: workItem.id, status: "COMPLETED", parentExecutionId: null },
+      select: { id: true },
+    });
+    if (finished) {
+      // An edit is not planned either, but the ticket says so and how to have it made (row 96).
+      const after = await recordEditAfterPullRequest(finished.id, item.revisionHash, ticket);
+      if (after)
+        await commentOnWorkItem(connection.projectId, workItem, formatTicketEditedAfterPullRequest(after.planned, ticket, after.closed)).catch((error) =>
+          console.error(`Ticket change note failed for ${workItem.id}: ${describeError(error)}`),
+        );
+      continue;
+    }
     const { replaced, edited } = await createExecution({
       projectId: connection.projectId,
       repositoryId,

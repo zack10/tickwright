@@ -187,6 +187,28 @@ export type CreatedExecution = {
 };
 
 /**
+ * An edit of a ticket whose pull request opened (`root`): nothing is planned from it, but the ticket is
+ * told once per version (row 96). Returns the text the PR was made from and whether the PR has closed
+ * since (merged or not), or null when there is nothing to say: the same text, or already told.
+ */
+export const recordEditAfterPullRequest = async (rootId: string, revisionHash: string, ticket: { title: string; description: string | null }) =>
+  prisma.$transaction(async (tx) => {
+    const root = await tx.execution.findUniqueOrThrow({ where: { id: rootId }, include: { workItem: true } });
+    // Under the work item's lock, as createExecution: a poll and a sync must not both tell it.
+    await tx.$queryRaw`SELECT id FROM "WorkItem" WHERE id = ${root.workItemId} FOR UPDATE`;
+    const planned = ticketOf(root);
+    if (planned.title === ticket.title && (planned.description ?? "") === (ticket.description ?? "")) return null;
+    const told = await tx.executionEvent.findFirst({
+      where: { executionId: rootId, type: "TICKET_EDITED_AFTER_PULL_REQUEST", payload: { path: ["revisionHash"], equals: revisionHash } },
+    });
+    if (told) return null;
+    await event(tx, rootId, "TICKET_EDITED_AFTER_PULL_REQUEST", { revisionHash }, root.correlationId);
+    // Recorded by the outcome poller when the PR was merged or closed.
+    const closed = (await tx.executionEvent.count({ where: { executionId: rootId, type: "PULL_REQUEST_OUTCOME" } })) > 0;
+    return { planned, closed };
+  });
+
+/**
  * A follow-up round on the pull request `root` opened: a new execution on the
  * same branch, starting from the branch's head, that addresses `feedbackIds`.
  * Its plan is the root's, approved by the request itself, so it goes straight

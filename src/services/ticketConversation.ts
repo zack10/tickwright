@@ -113,6 +113,20 @@ export const formatTicketEditedDuringChange = (planned: Ticket, now: Ticket, pub
     .filter(Boolean)
     .join("\n\n");
 
+/** Posted once per edit after the ticket's pull request opened: edits never change it; a reply asking for changes does. */
+export const formatTicketEditedAfterPullRequest = (planned: Ticket, now: Ticket, closed: boolean) =>
+  [
+    closed
+      ? "**The ticket was edited after its pull request was closed.** Nothing more is done for this ticket, so this edit is not made."
+      : "**The ticket was edited after its pull request opened.** I don't change the pull request from edits, so this one is not in it.",
+    quoteTicketChange(planned, now),
+    closed
+      ? "For more work, open a new ticket."
+      : "To have it made, reply here with what should change and a new round will update the pull request, or open a new ticket for separate work.",
+  ]
+    .filter(Boolean)
+    .join("\n\n");
+
 /** The change comment's closing part when the ticket was edited after the plan: it replaces the usual choices. */
 export const describeTicketEdit = (planned: Ticket, now: Ticket) =>
   ["**The ticket was edited after this change was planned; the change follows the earlier text.**", quoteTicketChange(planned, now), `To decide, ${EDITED_CHOICES}`]

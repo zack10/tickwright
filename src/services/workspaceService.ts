@@ -854,6 +854,17 @@ export const changes = async (id: string): Promise<FileChange[]> => {
 };
 
 /** A tracked file's content at the checked-out commit. */
+/** The [first, last] lines of a `git diff -U0`'s old side; an insertion after line n touches n and n + 1. */
+export const parseChangedLines = (diff: string): Array<[number, number]> =>
+  [...diff.matchAll(/^@@ -(\d+)(?:,(\d+))? /gm)].map(([, start, count]) => {
+    const first = Number(start);
+    return count === "0" ? [first, first + 1] : [first, first + Number(count ?? 1) - 1];
+  });
+
+/** The lines of `file` at the checked-out commit that the working tree's change rewrites. */
+export const changedLines = async (id: string, file: string) =>
+  parseChangedLines((await runDocker(id, [...SAFE_GIT_ARGS, "diff", "-U0", "--no-ext-diff", "--", file])).stdout);
+
 export const baseFileContent = async (id: string, file: string, commit = "HEAD") =>
   (await runDocker(id, [...SAFE_GIT_ARGS, "show", `${commit}:${file}`])).stdout;
 

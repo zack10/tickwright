@@ -52,6 +52,9 @@ const SUBTRACT_TEST = 'const test = require("node:test");\nconst assert = requir
 // The fourth round: a real test of the finding, and a weak one that passes without the fix.
 const MULTIPLY_TEST = 'const test = require("node:test");\nconst assert = require("node:assert");\nconst { multiply } = require("../src/math");\ntest("two times three is six", () => assert.equal(multiply(2, 3), 6));\n';
 const WEAK_TEST = 'const test = require("node:test");\nconst assert = require("node:assert");\nconst { add } = require("../src/math");\ntest("weak zero", () => assert.equal(add(0, 0), 0));\n';
+// The fifth round replays round 3 on PR #38 (row 101): a fix answered "fixed", a review asking only for a test, a retry on the kept change.
+const DIVIDE_TEST = 'const test = require("node:test");\nconst assert = require("node:assert");\nconst { divide } = require("../src/math");\ntest("six divided by three is two", () => assert.equal(divide(6, 3), 2));\n';
+const DIVIDE_ZERO_TEST = 'const test = require("node:test");\nconst assert = require("node:assert");\nconst { divide } = require("../src/math");\ntest("one divided by zero is Infinity", () => assert.equal(divide(1, 0), Infinity));\n';
 
 /**
  * The model, scripted. Each kind of call is recognised by its tools or its
@@ -78,6 +81,27 @@ const scriptedReply = (body) => {
       () => call("run_check", { check: "test" }),
       () => call("finish", { status: "done", summary: "multiply() added." }),
     ];
+    if (steps[done]) return steps[done]();
+  }
+  if (tools.includes("answer_finding") && /follow-up round 5 /.test(user)) {
+    const number = Number(/^Feedback (\d+) \(finding\)/m.exec(user)?.[1]);
+    const command = 'node --test --test-name-pattern "six divided by three is two" test/divide.test.js';
+    const steps = /changes the previous attempt made are kept in the repository/.test(user)
+      ? [
+          () => call("edit_file", { path: "test/divide-zero.test.js", oldText: "", newText: DIVIDE_ZERO_TEST }),
+          () => call("run_check", { check: "test" }),
+          // What round 3's second attempt did: its tests pass on its own kept fix.
+          () => call("answer_finding", { feedback: number, verdict: "not_changed", reason: "The divide test passes on this checkout, so the finding is not reproducible." }),
+          () => call("finish", { status: "done", summary: "Added the zero test." }),
+        ]
+      : [
+          () => call("edit_file", { path: "test/divide.test.js", oldText: "", newText: DIVIDE_TEST }),
+          () => call("run_check", { check: "test" }),
+          () => call("edit_file", { path: "src/math.js", oldText: "exports.multiply", newText: "exports.divide = (a, b) => a / b;\nexports.multiply" }),
+          () => call("answer_finding", { feedback: number, verdict: "fixed", reason: "divide() is exported now.", test: "six divided by three is two", command }),
+          () => call("run_check", { check: "test" }),
+          () => call("finish", { status: "done", summary: "divide() added." }),
+        ];
     if (steps[done]) return steps[done]();
   }
   if (!tools.length && system.startsWith("Analyze this failed"))
@@ -116,6 +140,17 @@ const scriptedReply = (body) => {
     });
   if (tools.includes("verdict")) {
     const yes = (evidence) => ({ answer: "yes", evidence });
+    // Round 5's first review asks only for one more test, so the retry keeps the change (row 85).
+    if (/follow-up round 5 /.test(user) && !/divide-zero/.test(user))
+      return call("verdict", {
+        sourceChanged: yes("src/math.js:1"),
+        newCodeCalled: yes("test/divide.test.js calls divide"),
+        testsCallExistingCode: yes("test/divide.test.js calls divide"),
+        exampleWorks: yes("divide(6, 3) is 2"),
+        casesCovered: { answer: "no", evidence: "no test divides by zero" },
+        issues: ["No test divides by zero."],
+        summary: "divide() works; one case is untested.",
+      });
     return call("verdict", {
       sourceChanged: yes("src/math.js:1"),
       newCodeCalled: { answer: "none added", evidence: "no new names" },
@@ -303,7 +338,7 @@ test("a ticket goes from the tracker to a completed draft PR through every stage
       verificationConfig: { toolchain: { language: "JavaScript", image: "node:20-bookworm", setup: ["sh", "-c", "test ! -f SETUP_BREAKS"], checks: { test: ["node", "--test"] } } },
       // The review's, the check's, and two bot-finding rounds; a fifth request gets the hand-back note.
       // ticketSettleSeconds: short, so each sync after an edit waits for real (row 96).
-      executionPolicy: { maxFollowUpRounds: 4, ticketSettleSeconds: 2 },
+      executionPolicy: { maxFollowUpRounds: 5, ticketSettleSeconds: 2 },
     },
   });
   repositoryId = repository.id;
@@ -566,18 +601,41 @@ test("a ticket goes from the tracker to a completed draft PR through every stage
   assert.equal(published[3].diff, weakDiff);
   assert.match(prComments.find((comment) => comment.commentId === "502")?.body ?? "", /\*\*Needs a person's decision\.\*\* Not shown by a test/);
 
+  // Round 3 on PR #38 (row 101): attempt 1 fixes the finding and answers "fixed"; the review asks only for a test, so attempt 2
+  // keeps the change, sees its tests pass and answers "not_changed". The proven answer must stay, and still be checked.
+  reviews = [
+    ...reviews,
+    { id: "review-bot-3", requestsChanges: false, author: "checker[bot]", authorIsBot: true, body: "Found 1 potential issue.", submittedAt: new Date(), comments: [{ id: "503", path: "src/math.js", line: 1, code: "@@ -1 +1 @@\n+exports.multiply = (a, b) => a * b;", body: "There is no divide().", outdated: false }] },
+    { id: "review-6", requestsChanges: true, author: "alice", authorIsBot: false, body: "Check the divide finding.", submittedAt: new Date(), comments: [] },
+  ];
+  await recordPullRequestOutcomes();
+  const keptRound = { parentExecutionId: root.id, id: { notIn: [followUp.id, roundTwo.id, roundThree.id, roundFour.id] } };
+  let roundFive = await waitFor(["AWAITING_PUBLISH_APPROVAL"], 15, keptRound);
+  const keptAnswer = await prisma.executionFeedback.findFirstOrThrow({ where: { executionId: root.id, externalId: "review-bot-3:503" } });
+  assert.equal(keptAnswer.verdict, "FIXED", "a \"not_changed\" for code the change edits is refused, and the kept \"fixed\" stays");
+  assert.ok(
+    model.prompts.some((text) => text.includes("follow-up round 5 ") && /Your answers to the findings are kept with the change[\s\S]*: fixed \(test: six divided by three is two\)/.test(text)),
+    "the retry is told its kept answers",
+  );
+  assert.equal(await prisma.executionEvent.count({ where: { executionId: roundFive.id, type: "GRAPH_FINDING_TESTS_UNPROVEN" } }), 0, "the kept answer's test fails on the base and passes with the change");
+  await approve(roundFive, "PUBLISH");
+  roundFive = await waitFor(["COMPLETED"], 3, keptRound);
+  assert.equal(published.length, 5);
+  assert.match(published[4].diff, /test\/divide-zero\.test\.js/);
+  assert.match(prComments.find((comment) => comment.commentId === "503")?.body ?? "", /^\*\*Fixed in the commit pushed for this round\.\*\* divide\(\) is exported now\. \(test: six divided by three is two\)/);
+
   // A further request: the rounds are used up, so the PR and the ticket are told once and no round starts.
   reviews = [...reviews, { id: "review-3", requestsChanges: true, author: "alice", authorIsBot: false, body: "Rename add() to sum().", submittedAt: new Date(), comments: [] }];
   await recordPullRequestOutcomes();
   await recordPullRequestOutcomes();
-  assert.equal(await prisma.execution.count({ where: followUpRound }), 4);
+  assert.equal(await prisma.execution.count({ where: followUpRound }), 5);
   assert.equal(prComments.filter((comment) => /the limit for this repository/.test(comment.body)).length, 1);
   // The target branch moved and the PR now conflicts with it: handed back once, with no round.
   conflict = { head: git(sourceRepo, "rev-parse", `agent/${root.id}`), base: "main" };
   await recordPullRequestOutcomes();
   await recordPullRequestOutcomes();
   assert.equal(prComments.filter((comment) => /merge conflict with `main`/.test(comment.body)).length, 1);
-  assert.equal(await prisma.execution.count({ where: followUpRound }), 4);
+  assert.equal(await prisma.execution.count({ where: followUpRound }), 5);
   conflict = undefined;
 
   // The merged PR's outcome is recorded on the execution that opened it.
@@ -585,6 +643,6 @@ test("a ticket goes from the tracker to a completed draft PR through every stage
   await recordPullRequestOutcomes();
   const outcome = await prisma.executionEvent.findFirstOrThrow({ where: { executionId: root.id, type: "PULL_REQUEST_OUTCOME" } });
   assert.equal(outcome.payload.state, "MERGED");
-  assert.equal(outcome.payload.followUpRounds, 3);
+  assert.equal(outcome.payload.followUpRounds, 4);
   assert.equal(await prisma.executionEvent.count({ where: { executionId: followUp.id, type: "PULL_REQUEST_OUTCOME" } }), 0);
 });

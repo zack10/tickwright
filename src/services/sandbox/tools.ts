@@ -48,6 +48,8 @@ export interface ToolContext {
   testsOnlyChange?: boolean;
   /** A follow-up round's findings from review bots, by their feedback number; answer_finding fills in the answers. */
   findings?: Finding[];
+  /** The lines of a file at the base commit that the change rewrites, as [first, last]. */
+  changedLines?: (file: string) => Promise<Array<[number, number]>>;
 }
 
 /** A review bot's finding in a follow-up round (roadmap Phase 7, step 10) and the agent's answer to it. */
@@ -55,8 +57,19 @@ export interface Finding {
   /** "Feedback N" in the round's ticket. */
   number: number;
   feedbackId: string;
+  /** The code it names at the round's base; no lines when the comment is outdated or names none. */
+  location?: { path: string; start?: number; end?: number };
   answer?: { verdict: "fixed" | "not_changed" | "needs_decision"; reason: string; test?: string; command?: string };
 }
+
+/** Whether changed line ranges reach a finding's lines (any change to its file when it names none). */
+export const touchesFinding = (ranges: Array<[number, number]>, location: NonNullable<Finding["location"]>) =>
+  location.start === undefined || location.end === undefined
+    ? ranges.length > 0
+    : ranges.some(([first, last]) => first <= (location.end as number) && last >= (location.start as number));
+
+export const describeLocation = (location: NonNullable<Finding["location"]>) =>
+  location.start === undefined ? location.path : `${location.path} line${location.start === location.end ? ` ${location.start}` : `s ${location.start}-${location.end}`}`;
 
 /** A case the reviewer found untested, and the repository names a test for it must use. */
 export interface RequestedTest {
@@ -782,15 +795,19 @@ const changedTestText = async (ctx: ToolContext) => {
   return contents.join("\n");
 };
 
-/** "fixed" needs the reproduction gate's evidence: a new test failed, and the named test is in the round's test files. */
+/**
+ * "fixed" needs a test of the round's that verification then runs on the base and with the change: that,
+ * not what this attempt saw, shows it (an attempt on a kept change saw only passing tests, row 101).
+ */
 const answerFinding = async (ctx: ToolContext, args: z.infer<typeof ARGS.answer_finding>) => {
   const finding = ctx.findings?.find((candidate) => candidate.number === args.feedback);
   if (!finding)
     return failed(`Feedback ${args.feedback} is not a finding from a review bot. Findings in this round: ${(ctx.findings ?? []).map((candidate) => candidate.number).join(", ") || "none"}.`);
+  // Round 3 on PR #38 answered "not_changed" to two findings its own kept change fixed (row 101).
+  if (args.verdict === "not_changed" && finding.location && ctx.changedLines && touchesFinding(await ctx.changedLines(finding.location.path), finding.location))
+    return failed(`Your change edits the code this finding names (${describeLocation(finding.location)}), so it is not "not_changed". Answer "fixed" with the test that fails without your change, or "needs_decision".`);
   if (args.verdict === "fixed") {
     if (!args.test) return failed('A "fixed" answer names the test that showed the finding (test).');
-    if (!ctx.reproduction.shown)
-      return failed('Answer "fixed" only after a new test failed because of the finding in run_check or run_command, and passes after your change. If no test can show it, the answer is "not_changed" or "needs_decision".');
     if (!(await changedTestText(ctx)).includes(args.test))
       return failed(`No new or changed test file of this round contains "${args.test}". Name the test as it is written in its file.`);
     // A command that runs a whole class passes the check on another test's failure (dynamic-csv PR #38, twice, 2026-11-26).

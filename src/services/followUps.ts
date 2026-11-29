@@ -219,13 +219,52 @@ const roundFeedback = (executionId: string) =>
     orderBy: [{ writtenAt: "asc" }, { id: "asc" }],
   });
 
-/** The review bots' findings of a round, numbered as its ticket shows them, for answer_finding (step 10). */
-export const roundFindings = async (executionId: string): Promise<Finding[]> =>
-  (await roundFeedback(executionId)).flatMap((item, index) => (item.fromBot ? [{ number: index + 1, feedbackId: item.id }] : []));
+const findingLocation = (item: ExecutionFeedback): Finding["location"] => {
+  const comment = (item.comments as unknown as ReviewLineComment[] | null)?.[0];
+  if (!comment?.path) return undefined;
+  // An outdated comment's line may point elsewhere now: the whole file stands for it.
+  return comment.outdated || !comment.line ? { path: comment.path } : { path: comment.path, start: comment.startLine ?? comment.line, end: comment.line };
+};
+
+const UNANSWERED = "The agent did not answer it.";
+
+/** The answer an earlier attempt stored, for an attempt that continues from its change (row 101). */
+const storedAnswer = (item: ExecutionFeedback): Finding["answer"] => {
+  const verdict = (Object.keys(VERDICTS) as Array<keyof typeof VERDICTS>).find((key) => VERDICTS[key] === item.verdict);
+  if (!verdict || !item.verdictNote || item.verdictNote === UNANSWERED) return undefined;
+  const test = /\(test: (.+)\)$/.exec(item.verdictNote)?.[1];
+  return {
+    verdict,
+    reason: test ? item.verdictNote.slice(0, -` (test: ${test})`.length) : item.verdictNote,
+    ...(verdict === "fixed" ? { test, command: item.testCommand ?? undefined } : {}),
+  };
+};
+
+/**
+ * The review bots' findings of a round, numbered as its ticket shows them, for answer_finding (step 10).
+ * With `keptAnswers` (the attempt keeps the last one's change) the answers given to that change stay.
+ */
+export const roundFindings = async (executionId: string, keptAnswers = false): Promise<Finding[]> =>
+  (await roundFeedback(executionId)).flatMap((item, index) => {
+    if (!item.fromBot) return [];
+    const answer = keptAnswers ? storedAnswer(item) : undefined;
+    return [{ number: index + 1, feedbackId: item.id, location: findingLocation(item), ...(answer ? { answer } : {}) }];
+  });
+
+/** The kept answers, told to the attempt that continues from their change. */
+export const describeKeptAnswers = (findings: Finding[] = []) => {
+  const kept = findings.filter((finding) => finding.answer);
+  return kept.length
+    ? [
+        "Your answers to the findings are kept with the change; call answer_finding again only to change one:",
+        ...kept.map(({ number, answer }) => `- Feedback ${number}: ${answer?.verdict}${answer?.test ? ` (test: ${answer.test})` : ""}. ${answer?.reason}`),
+      ].join("\n")
+    : "";
+};
 
 const VERDICTS = { fixed: "FIXED", not_changed: "NOT_CHANGED", needs_decision: "NEEDS_DECISION" } as const;
 
-/** Stores the attempt's answers; a finding left unanswered is a person's decision. Each attempt replaces the last one's. */
+/** Stores the attempt's answers; a finding left unanswered is a person's decision. Each attempt replaces the last one's (one on a kept change starts with them). */
 export const saveFindingAnswers = async (findings: Finding[] = []) => {
   for (const finding of findings)
     await prisma.executionFeedback.update({
@@ -236,7 +275,7 @@ export const saveFindingAnswers = async (findings: Finding[] = []) => {
             verdictNote: finding.answer.test ? `${finding.answer.reason} (test: ${finding.answer.test})` : finding.answer.reason,
             testCommand: finding.answer.command ?? null,
           }
-        : { verdict: "NEEDS_DECISION", verdictNote: "The agent did not answer it.", testCommand: null },
+        : { verdict: "NEEDS_DECISION", verdictNote: UNANSWERED, testCommand: null },
     });
 };
 

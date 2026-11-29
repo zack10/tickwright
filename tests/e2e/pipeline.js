@@ -212,18 +212,18 @@ const createCard = async (name, desc, labelName = env("E2E_TRELLO_LABEL")) => {
 
 /** Syncs the integration and returns the work item created for the card. */
 const ingestCard = async ({ integration, project }, cardId) => {
-  // A new card is planned once its text has settled (ticketSettleSeconds, default 60 s; row 96).
-  let data;
+  // A new card is planned once its text has settled (ticketSettleSeconds, default 60 s; row 96). Wait for this card's
+  // execution, not any ingest: with --parallel a sync ingests other runs' cards (x3 for row 101, 54 infra failures).
   for (const until = Date.now() + 180_000; ; await new Promise((resolve) => setTimeout(resolve, 10_000))) {
-    ({ data } = await api("POST", `/api/integrations/${integration.id}/sync`, { expectStatus: 200 }));
-    if (data.ingested >= 1 || Date.now() > until) break;
+    await api("POST", `/api/integrations/${integration.id}/sync`, { expectStatus: 200 });
+    const { data: workItems } = await api("GET", `/api/work-items?projectId=${project.id}`, { expectStatus: 200 });
+    const workItem = workItems.find((candidate) => candidate.externalId === cardId);
+    if (workItem) {
+      const { data: detail } = await api("GET", `/api/work-items/${workItem.id}`, { expectStatus: 200 });
+      if (detail.executions.length) return workItem;
+    }
+    assert.ok(Date.now() <= until, `the new card ${cardId} got no execution within 180 s`);
   }
-  assert.ok(data.ingested >= 1, `expected the new card to be ingested, got ${JSON.stringify(data)}`);
-
-  const { data: workItems } = await api("GET", `/api/work-items?projectId=${project.id}`, { expectStatus: 200 });
-  const workItem = workItems.find((candidate) => candidate.externalId === cardId);
-  assert.ok(workItem, "work item for the new card not found");
-  return workItem;
 };
 
 /**

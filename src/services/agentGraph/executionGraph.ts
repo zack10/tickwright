@@ -914,23 +914,25 @@ const unprovenFindingTests = async (
   const fixed = await prisma.executionFeedback.findMany({ where: { addressedByExecutionId: executionId, fromBot: true, verdict: "FIXED" } });
   if (!fixed.length) return [];
   const numbers = new Map((await roundFindings(executionId)).map((finding) => [finding.feedbackId, finding.number]));
-  const run = async (command: string) =>
-    (await verifyWorkspace(executionId, toolchain, { run: [{ name: "finding test", command: ["sh", "-c", command] }], unavailable: [] }, [], report, policy, secrets)).results[0];
+  // One verification per state for all the round's commands: each call starts the repository's services again (row 86).
+  const runAll = async (commands: string[]) =>
+    (await verifyWorkspace(executionId, toolchain, { run: commands.map((command, i) => ({ name: `finding test ${i + 1}`, command: ["sh", "-c", command] })), unavailable: [] }, [], report, policy, secrets, true)).results;
   const unproven: UnprovenFinding[] = [];
   const found = (item: (typeof fixed)[number], why: string) =>
     unproven.push({ feedbackId: item.id, number: numbers.get(item.id) ?? 0, test: /\(test: (.+)\)$/.exec(item.verdictNote ?? "")?.[1] ?? "its test", why, note: item.verdictNote });
-  const candidates: typeof fixed = [];
-  for (const item of fixed)
-    if (!item.testCommand) found(item, "has no command to run it");
-    else if (!(await run(item.testCommand)).passed) found(item, `fails with your change (command: ${item.testCommand})`);
-    else candidates.push(item);
+  const runnable = fixed.filter((item) => item.testCommand);
+  for (const item of fixed) if (!item.testCommand) found(item, "has no command to run it");
+  const withChange = runnable.length ? await runAll(runnable.map((item) => item.testCommand as string)) : [];
+  const candidates = runnable.filter((item, i) => {
+    if (!withChange[i].passed) found(item, `fails with your change (command: ${item.testCommand})`);
+    return withChange[i].passed;
+  });
   if (!candidates.length) return unproven;
   const without = await withPartialChange(executionId, (file) => isTestFile(toolchain, file), async () => {
     // Build output from the changed code must not stand in for the old sources.
     await prepareVerification(executionId, toolchain.image, setupOutputs);
-    const results: Array<[(typeof fixed)[number], Awaited<ReturnType<typeof run>>]> = [];
-    for (const item of candidates) results.push([item, await run(item.testCommand as string)]);
-    return results;
+    const results = await runAll(candidates.map((item) => item.testCommand as string));
+    return candidates.map((item, i) => [item, results[i]] as const);
   });
   // Failing once without the change counts as shown: the test can see the finding.
   for (const [item, result] of without)

@@ -405,6 +405,15 @@ test("verification does not block on a check that already failed before the chan
     ],
   );
   assert.match(flaky.results[0].output, /First run failed:[\s\S]*Second run passed:[\s\S]*second/);
+
+  // Row 86: a round's finding tests run in one verification per state, each judged on its own.
+  const all = await verifyWorkspace(id, toolchain, { run: [check("finding test 1", "exit 1"), check("finding test 2", "true"), check("finding test 3", "exit 3")], unavailable: [] }, [], undefined, null, {}, true);
+  assert.equal(all.passed, false);
+  assert.deepEqual(all.results.map(({ script, passed }) => ({ script, passed })), [
+    { script: "finding test 1", passed: false },
+    { script: "finding test 2", passed: true },
+    { script: "finding test 3", passed: false },
+  ], "every command runs after one fails, in order");
 });
 
 test("Docker image changes run one at a time, and a failed one does not block the next", async () => {

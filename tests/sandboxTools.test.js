@@ -52,6 +52,13 @@ const workspace = (t, overrides = {}) => {
 };
 
 const run = (ctx, name, args) => executeTool(ctx, name, args);
+const YES_TO_EVERY_CHECK = {
+  sourceChanged: { answer: "yes", evidence: "src/math.js:2" },
+  newCodeCalled: { answer: "yes", evidence: "subtract is called by src/index.js:4" },
+  testsCallExistingCode: { answer: "yes", evidence: "test/math.test.js calls subtract" },
+  exampleWorks: { answer: "yes", evidence: "subtract(5, 3) is 2 in test/math.test.js:3" },
+  casesCovered: { answer: "yes", evidence: "the one case: test/math.test.js:3" },
+};
 
 test("every tool definition has a name, description and object schema", () => {
   assert.deepEqual(
@@ -356,8 +363,7 @@ test("the reviewer can only read and give a verdict; the implementer cannot give
     assert.match((await review(name, args)).output, /Unknown tool/, name);
   assert.match(fs.readFileSync(path.join(ctx.root, "src/math.js"), "utf8"), /a - b/);
 
-  const yes = { answer: "yes", evidence: "src/math.js:2" };
-  const allYes = { sourceChanged: yes, newCodeCalled: yes, testsCallExistingCode: yes, exampleWorks: yes, casesCovered: yes };
+  const allYes = YES_TO_EVERY_CHECK;
   const approved = await review("verdict", { ...allYes, issues: [], summary: "Read callers." });
   assert.equal(approved.verdict.approved, true);
   assert.equal(approved.finish.status, "done", "a verdict ends the loop");
@@ -393,7 +399,7 @@ test("the reviewer can only read and give a verdict; the implementer cannot give
   assert.equal(untested.verdict.testsOnly, true, "issues listed with only test checks failing still keep the change");
   assert.equal(unused.verdict.testsOnly, false, "a code check that says no starts over");
   assert.equal(withIssue.verdict.testsOnly, false, "issues with every check yes start over");
-  const refused = await review("verdict", { ...allYes, sourceChanged: { answer: "not needed", evidence: "tests only" }, casesCovered: { answer: "no", evidence: "x" }, issues: [], summary: "s" });
+  const refused = await review("verdict", { ...allYes, sourceChanged: { answer: "not needed", evidence: "tests only" }, casesCovered: { answer: "no", evidence: "no test covers it" }, issues: [], summary: "s" });
   assert.equal(refused.verdict.testsOnly, false, "a refused \"not needed\" counts against the code");
   const single = await review("verdict", { ...allYes, casesCovered: { answer: "none named", evidence: "one case, one place" }, issues: [], summary: "s" });
   assert.equal(single.verdict.approved, true, "a ticket that names a single case passes the check");
@@ -416,10 +422,28 @@ test("the reviewer can only read and give a verdict; the implementer cannot give
   assert.match((await run(ctx, "verdict", { ...allYes, issues: [], summary: "x" })).output, /Unknown tool/);
 });
 
+// Row 105: gpt-6.2-sol answered every check "placeholder" and the change passed review as reviewed.
+test("a verdict whose answers give no evidence, or one text for every answer, is refused and the reviewer answers again", async (t) => {
+  const { ctx } = workspace(t);
+  const review = (args) => executeTool(ctx, "verdict", { issues: [], summary: "placeholder", ...args }, REVIEW_TOOLS);
+  const placeholder = { answer: "yes", evidence: "placeholder" };
+  const same = await review(Object.fromEntries(Object.keys(YES_TO_EVERY_CHECK).map((name) => [name, placeholder])));
+  assert.equal(same.status, "FAILED");
+  assert.equal(same.verdict, undefined, "a refused verdict decides nothing and does not end the review");
+  assert.match(same.output, /Every answer gives the same evidence/);
+  const short = await review({ ...YES_TO_EVERY_CHECK, exampleWorks: { answer: "yes", evidence: "n/a" } });
+  assert.match(short.output, /Every answer needs its evidence.*at least 8 characters/);
+  const requirement = await review({ ...YES_TO_EVERY_CHECK, requirements: [{ requirement: 1, answer: "yes", evidence: "ok" }] });
+  assert.equal(requirement.status, "FAILED", "a requirement's evidence counts too");
+  const terse = await review({ ...YES_TO_EVERY_CHECK, sourceChanged: { answer: "yes", evidence: "a.js:12" + " " } });
+  assert.equal(terse.status, "FAILED", "under 8 characters after trimming");
+  assert.equal((await review({ ...YES_TO_EVERY_CHECK, sourceChanged: { answer: "yes", evidence: "src/a.js:12" } })).verdict.approved, true, "a bare file and line is evidence");
+});
+
 // Row 84: the BOM ticket's plan said the code already worked; its tests-only change could only pass with sourceChanged "no".
 test("sourceChanged \"not needed\" approves only a change that the plan and the diff keep to test files", async (t) => {
   const yes = { answer: "yes", evidence: "BoundedCsv.java:41" };
-  const verdict = { sourceChanged: { answer: "not needed", evidence: "the plan: BoundedCsv already skips the BOM" }, newCodeCalled: { answer: "none added", evidence: "e" }, testsCallExistingCode: yes, exampleWorks: yes, casesCovered: yes, issues: [], summary: "s" };
+  const verdict = { sourceChanged: { answer: "not needed", evidence: "the plan: BoundedCsv already skips the BOM" }, newCodeCalled: { answer: "none added", evidence: "the diff adds no name" }, testsCallExistingCode: yes, exampleWorks: yes, casesCovered: yes, issues: [], summary: "s" };
   const allowed = await executeTool(workspace(t, { testsOnlyChange: true }).ctx, "verdict", verdict, REVIEW_TOOLS);
   assert.equal(allowed.verdict.approved, true);
   const refused = await executeTool(workspace(t).ctx, "verdict", verdict, REVIEW_TOOLS);
@@ -604,8 +628,7 @@ test("the planner throws the last refusal when its loop ends without a plan", as
 
 test("a verdict that leaves a stated requirement unanswered, or answers no, rejects the change", async (t) => {
   const { ctx } = workspace(t, { requirements: { list: ["P2002 answers 409", "log the Prisma code"], refusals: 0 } });
-  const yes = { answer: "yes", evidence: "src/math.js:2" };
-  const allYes = { sourceChanged: yes, newCodeCalled: yes, testsCallExistingCode: yes, exampleWorks: yes, casesCovered: yes, issues: [], summary: "s" };
+  const allYes = { ...YES_TO_EVERY_CHECK, issues: [], summary: "s" };
   const review = (requirements) => executeTool(ctx, "verdict", { ...allYes, requirements }, REVIEW_TOOLS);
 
   const done = await review([{ requirement: 1, answer: "yes", evidence: "errorHandler.ts:56" }, { requirement: 2, answer: "yes", evidence: "errorHandler.ts:60" }]);
@@ -613,7 +636,7 @@ test("a verdict that leaves a stated requirement unanswered, or answers no, reje
   const skipped = await review([{ requirement: 1, answer: "yes", evidence: "errorHandler.ts:56" }]);
   assert.equal(skipped.verdict.approved, false, "an unanswered requirement fails closed");
   assert.deepEqual(skipped.verdict.issues, ['The ticket\'s requirement 2 ("log the Prisma code") was not checked.']);
-  const missed = await review([{ requirement: 1, answer: "yes", evidence: "e" }, { requirement: 2, answer: "no", evidence: "logs only the message" }]);
+  const missed = await review([{ requirement: 1, answer: "yes", evidence: "errorHandler.ts:56" }, { requirement: 2, answer: "no", evidence: "logs only the message" }]);
   assert.deepEqual(missed.verdict.issues, ['The ticket requires "log the Prisma code". No: logs only the message']);
   assert.equal(missed.verdict.checks.requirements, undefined, "requirement answers are not checklist items");
 });
@@ -653,8 +676,7 @@ test("a requested name no test uses stops holding finish after two refusals, and
 test("a rejecting verdict carries the missing tests it names; an approving one carries none", async (t) => {
   const { ctx } = workspace(t);
   const review = (args) => executeTool(ctx, "verdict", args, REVIEW_TOOLS);
-  const yes = { answer: "yes", evidence: "src/math.js:2" };
-  const allYes = { sourceChanged: yes, newCodeCalled: yes, testsCallExistingCode: yes, exampleWorks: yes, casesCovered: yes };
+  const allYes = YES_TO_EVERY_CHECK;
   const missingTests = [{ case: "report.json errors", mustReach: ["RunReporter"] }];
   const rejected = await review({ ...allYes, casesCovered: { answer: "no", evidence: "no test reaches RunReporter" }, missingTests, issues: [], summary: "s" });
   assert.deepEqual(rejected.verdict.missingTests, missingTests);

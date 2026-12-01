@@ -215,3 +215,44 @@ test("a first change rejected with feedback goes back to planning with it, and s
   assert.equal(spent.find(([n]) => n === "execution.updateMany")[1].data.status, "BLOCKED");
   assert.equal(spent.filter(([n]) => n === "outbox.create").length, 0);
 });
+
+// Row 100: a failed ticket's version was tried, so polls start nothing; /retry or the API plans it again.
+test("a retry plans a failed or blocked ticket again from its text, and only from its newest run", async (t) => {
+  const { retryExecution } = require("../dist/services/executionService");
+  const real = { $transaction: prisma.$transaction };
+  t.after(() => Object.assign(prisma, real));
+  const failed = { id: "f", status: "FAILED", parentExecutionId: null, workItemId: "wi", projectId: "p", repositoryId: "r", idempotencyKey: "wi:rev", correlationId: "c", ticketTitle: "Fix the total", ticketDescription: "Round to cents.", workItem: { title: "edited", description: "" } };
+  const run = async (execution, newest = execution.id) => {
+    const created = [];
+    const events = [];
+    const tx = {
+      $queryRaw: async () => [],
+      execution: {
+        findUnique: async () => execution,
+        findFirst: async () => ({ id: newest }),
+        create: async ({ data }) => (created.push(data), { id: "new", correlationId: "c2" }),
+      },
+      executionEvent: { findFirst: async () => null, create: async ({ data }) => events.push(data) },
+      outboxEvent: { create: async ({ data }) => events.push({ type: data.topic }) },
+    };
+    prisma.$transaction = async (fn) => fn(tx);
+    return { result: await retryExecution(execution.id, "trello:zack"), created, events };
+  };
+
+  const { result, created, events } = await run(failed);
+  assert.equal(result.id, "new");
+  assert.deepEqual([created[0].idempotencyKey, created[0].ticketTitle, created[0].ticketDescription], ["wi:rev:retry", "Fix the total", "Round to cents."]);
+  assert.deepEqual(events.map((e) => e.type), ["EXECUTION_CREATED", "execution.plan", "EXECUTION_RETRIED"]);
+  assert.equal((await run({ ...failed, status: "BLOCKED" })).result.id, "new", "a blocked run is retried too");
+
+  for (const [why, execution, newest] of [
+    ["canceled by a person", { ...failed, status: "CANCELED" }, "f"],
+    ["still running", { ...failed, status: "RUNNING" }, "f"],
+    ["a follow-up round", { ...failed, parentExecutionId: "root" }, "f"],
+    ["not the ticket's newest (a second /retry)", failed, "new"],
+  ]) {
+    const attempt = await run(execution, newest);
+    assert.equal(attempt.result, null, why);
+    assert.equal(attempt.created.length, 0, why);
+  }
+});

@@ -140,38 +140,71 @@ export const createExecution = async (input: {
       }
       replaced = { id: live.id, ticket: before };
     }
-    const execution = await tx.execution.create({
-      data: {
-        projectId: input.projectId,
-        workItemId: input.workItemId,
-        repositoryId: input.repositoryId,
-        idempotencyKey,
-        correlationId: crypto.randomUUID(),
-        budget: defaultBudget(),
-        ticketTitle: input.ticket.title,
-        ticketDescription: input.ticket.description,
-      },
-    });
-    await event(
-      tx,
-      execution.id,
-      "EXECUTION_CREATED",
-      { workItemId: input.workItemId, ...(replaced ? { replaces: replaced.id } : {}) },
-      execution.correlationId,
-    );
-    await tx.outboxEvent.create({
-      data: {
-        topic: "execution.plan",
-        aggregateId: execution.id,
-        payload: {
-          executionId: execution.id,
-          correlationId: execution.correlationId,
-        },
-      },
-    });
+    const execution = await startRoot(tx, { ...input, idempotencyKey }, replaced ? { replaces: replaced.id } : {});
     return { execution, ...(replaced ? { replaced } : {}) };
   }).catch(async (error: unknown) => ({ execution: await alreadyCreated(idempotencyKey)(error) }));
 };
+
+/** A new root execution of a ticket, sent to the plan step. */
+const startRoot = async (
+  tx: Prisma.TransactionClient,
+  input: { projectId: string; workItemId: string; repositoryId: string; idempotencyKey: string; ticket: { title: string; description: string | null } },
+  created: Record<string, unknown>,
+) => {
+  const execution = await tx.execution.create({
+    data: {
+      projectId: input.projectId,
+      workItemId: input.workItemId,
+      repositoryId: input.repositoryId,
+      idempotencyKey: input.idempotencyKey,
+      correlationId: crypto.randomUUID(),
+      budget: defaultBudget(),
+      ticketTitle: input.ticket.title,
+      ticketDescription: input.ticket.description,
+    },
+  });
+  await event(tx, execution.id, "EXECUTION_CREATED", { workItemId: input.workItemId, ...created }, execution.correlationId);
+  await tx.outboxEvent.create({
+    data: {
+      topic: "execution.plan",
+      aggregateId: execution.id,
+      payload: {
+        executionId: execution.id,
+        correlationId: execution.correlationId,
+      },
+    },
+  });
+  return execution;
+};
+
+/** What a retry can start from: a ticket's newest root execution that failed or was blocked; a canceled one was stopped by a person. */
+export const RETRYABLE: ExecutionStatus[] = ["FAILED", "BLOCKED"];
+
+/**
+ * Plans a ticket again after its execution failed or was blocked, from the same text: the polls
+ * find the failed execution under the ticket's version and start nothing (row 100). Null when it
+ * cannot be retried (not a root, not ended that way, or not the ticket's newest), so a second
+ * `/retry` starts nothing.
+ */
+export const retryExecution = async (executionId: string, actor: string) =>
+  prisma.$transaction(async (tx) => {
+    const failed = await tx.execution.findUnique({ where: { id: executionId }, include: { workItem: true } });
+    if (!failed || failed.parentExecutionId || !RETRYABLE.includes(failed.status)) return null;
+    await tx.$queryRaw`SELECT id FROM "WorkItem" WHERE id = ${failed.workItemId} FOR UPDATE`;
+    const newest = await tx.execution.findFirst({
+      where: { workItemId: failed.workItemId, parentExecutionId: null },
+      orderBy: { createdAt: "desc" },
+      select: { id: true },
+    });
+    if (newest?.id !== failed.id) return null;
+    const execution = await startRoot(
+      tx,
+      { ...failed, idempotencyKey: `${failed.idempotencyKey}:retry`, ticket: ticketOf(failed) },
+      { retryOf: failed.id },
+    );
+    await event(tx, failed.id, "EXECUTION_RETRIED", { actor, executionId: execution.id }, failed.correlationId);
+    return execution;
+  });
 
 /**
  * What createExecution did: made `execution`, replacing `replaced` (an edit of a ticket whose

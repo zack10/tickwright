@@ -11,7 +11,7 @@ import { DEFAULT_TICKET_SETTLE_SECONDS, RepositoryPolicy } from "./agentGraph/re
 import { openIntegrationConfig } from "./integrationConfigService";
 import { collectTicketFeedback } from "./feedbackIntake";
 import { startFollowUps } from "./followUps";
-import { formatTicketChange, formatTicketEditedAfterPullRequest, formatTicketEditedDuringChange, handleTicketReplies, signed } from "./ticketConversation";
+import { formatTicketChange, formatTicketEditedAfterPullRequest, formatTicketEditedDuringChange, handleRetryReplies, handleTicketReplies, signed } from "./ticketConversation";
 
 /**
  * Pulls eligible tickets from a tracker connection, upserts them as work
@@ -96,6 +96,8 @@ export const syncIntegrationConnection = async (connectionId: string) => {
   }
   // Decisions approvers replied on tickets since the last poll.
   await handleTicketReplies(adapter, trackerConfig);
+  // /retry on tickets still in a ready list whose run failed or was blocked (row 100).
+  await handleRetryReplies(adapter, trackerConfig, items.map((item) => item.externalId));
   // Approvers' feedback on tickets whose pull request is open.
   if (await collectTicketFeedback(adapter, trackerConfig)) await startFollowUps();
   // The poller records it as the connection's lastError.

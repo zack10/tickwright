@@ -81,8 +81,13 @@ export const markExecutionFailed = async (
     console.error(`Cleanup failed for ${executionId}: ${describeError(cleanupError)}`),
   );
   await appendEvent(executionId, "EXECUTION_FAILED", { stage, reason });
-  await notifyTracker(executionId, failureNote(executionId, stage, error));
+  const { parentExecutionId } = await prisma.execution.findUniqueOrThrow({ where: { id: executionId }, select: { parentExecutionId: true } });
+  // A failed round's feedback goes to the next round instead (row 80).
+  await notifyTracker(executionId, failureNote(executionId, stage, error) + (parentExecutionId ? "" : `\n\n${RETRY_HINT}`));
 };
+
+/** How a ticket whose execution failed or was blocked is started again: polls do not, since its version was tried (row 100). */
+export const RETRY_HINT = "An approver can reply `/retry` to plan this ticket again, or edit the ticket.";
 
 /** A round's commit title says what it answered: a failed check (PR #12's round said "review feedback") or people's feedback. */
 export const followUpCommitTitle = (feedback: { source: string }[]) =>
@@ -150,7 +155,7 @@ const plan = async (executionId: string) => {
       where: { id: executionId, status: "PLANNING" },
       data: { status: "BLOCKED", lastError: reason, completedAt: new Date() },
     });
-    if (blocked.count) await notifyTracker(executionId, `${reason}\n\nEdit the ticket to start again.`);
+    if (blocked.count) await notifyTracker(executionId, `${reason}\n\n${RETRY_HINT}`);
     return;
   }
   await notifyTracker(executionId, formatPlanComment(outcome.plan, outcome.version, outcome.verification, outcome.coverage));
@@ -221,7 +226,8 @@ const run = async (executionId: string) => {
   if (execution?.status === "BLOCKED")
     await notifyTracker(
       executionId,
-      `Execution ${executionId} is blocked: ${(execution.lastError ?? "").slice(0, 1500) || "see the execution evidence"}`,
+      `Execution ${executionId} is blocked: ${(execution.lastError ?? "").slice(0, 1500) || "see the execution evidence"}` +
+        (execution.parentExecutionId ? "" : `\n\n${RETRY_HINT}`),
     );
   if (execution?.status === "AWAITING_PUBLISH_APPROVAL") {
     // What changed and what the checks and the reviewer found, where the approver decides.

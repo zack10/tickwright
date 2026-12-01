@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { IntegrationType } from '@prisma/client';
 import { z } from 'zod';
-import { approve, cancel, createIntegration, createPlan, createRepository, getExecution, updateRepository, approveEnvironment, getWorkItem, listExecutions, listIntegrations, listRepositories, listWorkItems, startExecution, syncIntegration, updateIntegration } from '../controllers/executionController';
+import { approve, cancel, retry, createIntegration, createPlan, createRepository, getExecution, updateRepository, approveEnvironment, getWorkItem, listExecutions, listIntegrations, listRepositories, listWorkItems, startExecution, syncIntegration, updateIntegration } from '../controllers/executionController';
 import { validate } from '../middleware/validate';
 import { TOOL_OUTPUT_CEILINGS } from '../services/sandbox/tools';
 import { verificationConfigSchema } from '../services/toolchain';
@@ -31,5 +31,6 @@ router.get('/executions', listExecutions);
 router.get('/executions/:id', validate(z.object({ params: z.object({ id: uuid }) })), getExecution);
 router.post('/executions/:id/plans', validate(z.object({ params: z.object({ id: uuid }), body: z.object({ summary: z.string().min(1), acceptanceCriteria: z.array(z.unknown()).min(1), tasks: z.array(z.object({ key: z.string().min(1), title: z.string().min(1), description: z.string().min(1), type: z.string().optional(), dependsOn: z.array(z.string()).optional() })).min(1).max(20) }) })), createPlan);
 router.post('/executions/:id/cancel', validate(z.object({ params: z.object({ id: uuid }), body: z.object({ reason: z.string().min(1).max(2000).optional() }).strict().optional() })), cancel);
+router.post('/executions/:id/retry', validate(z.object({ params: z.object({ id: uuid }) })), retry);
 router.post('/executions/:id/approvals/:type', validate(z.object({ params: z.object({ id: uuid, type: z.enum(['plan', 'publish']) }), body: z.object({ approved: z.boolean(), snapshotHash: z.string().regex(/^[a-f0-9]{64}$/), comment: z.string().max(2000).optional(), revise: z.boolean().optional() }).refine((body) => !body.revise || (!body.approved && !!body.comment?.trim()), { message: 'revise needs approved: false and the feedback as comment', path: ['revise'] }) })), approve);
 export default router;

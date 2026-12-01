@@ -12,6 +12,7 @@ import {
   decideApproval,
   requestChangeRevision,
   requestPlanRevision,
+  retryExecution,
   submitPlan,
 } from "../services/executionService";
 import { getSourceControlAdapter } from "../integrations/sourceControl";
@@ -283,6 +284,12 @@ export const createPlan = asyncHandler(async (req: Request, res: Response) => {
 /** Approve, reject, or answer with feedback (`revise`) so the agent revises the plan, or makes a follow-up round's change again. */
 export const cancel = asyncHandler(async (req: Request, res: Response) => {
   res.json(await cancelExecution(req.params.id, config.apiAuthActor, req.body?.reason));
+});
+
+export const retry = asyncHandler(async (req: Request, res: Response) => {
+  const execution = await retryExecution(req.params.id, config.apiAuthActor);
+  if (!execution) throw AppError.conflict("Only a ticket's newest execution that failed or was blocked can be retried");
+  res.status(202).json(execution);
 });
 
 export const approve = asyncHandler(async (req: Request, res: Response) => {

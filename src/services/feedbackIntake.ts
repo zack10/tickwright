@@ -80,11 +80,11 @@ export const isListedBot = (review: Pick<ReviewFeedback, "author" | "authorIsBot
  * One finding per line comment of a listed bot's review, so each gets its own
  * verdict and reply; the summary of a review that has line comments says
  * nothing they do not (Devin on dynamic-csv PR #38: "found 3 potential issues").
+ * A review with no line comment is not a finding: Devin's "3 flags — Not posted
+ * on this PR" started rounds on PR #45 and #49 that had nothing to answer (row 104).
  */
 const botFindings = (executionId: string, review: ReviewFeedback): FeedbackRow[] => {
   const base = { executionId, source: "PR_REVIEW" as const, author: review.author, requestsChanges: false, fromBot: true };
-  if (!review.comments.length)
-    return review.body.trim() ? [{ ...base, externalId: review.id, body: review.body, writtenAt: review.submittedAt }] : [];
   // Only a new, open point is a finding: PR #39's second Devin review held one, beside three "Resolved" replies (row 88).
   const open = review.comments.filter((comment) => !comment.reply && !comment.resolved);
   return open.slice(0, MAX_LINE_COMMENTS).map((comment, index) => ({

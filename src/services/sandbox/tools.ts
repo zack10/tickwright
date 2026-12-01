@@ -540,6 +540,22 @@ export const PLAN_TOOLS: ToolDefinition[] = [
   },
 ];
 
+// gpt-6.2-sol answered every check "placeholder" after two reads and passed (row 105, PR #46 eeed139f); of 3,034 stored verdicts only that one repeated a text and none was under 15 characters. 8 still lets a bare file and line through.
+const MIN_EVIDENCE_CHARS = 8;
+
+/** Why a verdict says nothing about the diff, or "": evidence too short to name anything, or one text given for every answer. */
+export const emptyEvidence = (args: Pick<z.infer<typeof ARGS.verdict>, "requirements"> & Record<string, unknown>) => {
+  const evidence = [
+    ...Object.keys(REVIEW_CHECKS).map((name) => (args[name] as { evidence: string }).evidence),
+    ...args.requirements.map((answer) => answer.evidence),
+  ].map((text) => text.trim());
+  if (evidence.some((text) => text.length < MIN_EVIDENCE_CHARS))
+    return `Every answer needs its evidence: the file and line, the test, or the search you ran (at least ${MIN_EVIDENCE_CHARS} characters). Call verdict again.`;
+  if (new Set(evidence.map((text) => text.toLowerCase())).size === 1)
+    return "Every answer gives the same evidence. Give each answer its own: the file and line, the test, or the search you ran. Call verdict again.";
+  return "";
+};
+
 /**
  * Turns the reviewer's answers into the decision, so a reviewer that finds
  * a problem cannot still approve: any "no" or listed issue rejects.
@@ -943,6 +959,8 @@ export const executeTool = async (
       case "answer_finding":
         return await answerFinding(ctx, parsed.data as z.infer<typeof ARGS.answer_finding>);
       case "verdict": {
+        const empty = emptyEvidence(parsed.data as z.infer<typeof ARGS.verdict>);
+        if (empty) return failed(empty);
         const verdict = decideReview(parsed.data as z.infer<typeof ARGS.verdict>, ctx.requirements?.list, ctx.testsOnlyChange);
         // finish ends the loop; the verdict carries the decision.
         return {

@@ -4,7 +4,7 @@ import { IssueTrackerAdapter, TrackerComment } from "../integrations/types";
 import { describeError } from "../utils/safeError";
 import type { AgentPlan } from "./agentGraph/planning";
 import { PlanVerification, TestCoverage, describeTestCoverage } from "./toolchain";
-import { decideApproval, requestChangeRevision, requestPlanRevision } from "./executionService";
+import { RETRYABLE, decideApproval, requestChangeRevision, requestPlanRevision, retryExecution } from "./executionService";
 
 /**
  * The conversation about an execution on its ticket: the agent posts its plan
@@ -248,6 +248,52 @@ export const handleTicketReplies = async (adapter: IssueTrackerAdapter, trackerC
       }
     } catch (error) {
       console.error(`Ticket replies for execution ${execution.id} failed: ${describeError(error)}`);
+    }
+  }
+};
+
+/** What a reply on a ticket whose newest execution failed or was blocked asks for: only an approver's `/retry` starts anything. */
+export const retryAction = (comment: TrackerComment, approvers: string[]) => {
+  const text = comment.text.trim();
+  if (!/^\/retry\b/i.test(text) || isAgentComment(text)) return "ignore" as const;
+  return isApprover(comment, approvers) ? ("retry" as const) : ("unauthorized" as const);
+};
+
+/**
+ * Reads replies on the tickets still in a ready list (`externalIds`) whose newest execution failed or
+ * was blocked: polls start nothing for them, since the version they have was already tried (row 100).
+ * An approver's `/retry` plans the ticket again; other replies there are left alone.
+ */
+export const handleRetryReplies = async (adapter: IssueTrackerAdapter, trackerConfig: Record<string, unknown>, externalIds: string[]) => {
+  const approvers = strings(trackerConfig.approvers);
+  if (!approvers.length || !externalIds.length) return;
+  const workItems = await prisma.workItem.findMany({
+    where: { externalSystem: adapter.externalSystem, externalId: { in: externalIds } },
+    include: { executions: { where: { parentExecutionId: null }, orderBy: { createdAt: "desc" }, take: 1 } },
+  });
+  for (const workItem of workItems) {
+    const failed = workItem.executions[0];
+    if (!failed || !RETRYABLE.includes(failed.status) || !failed.completedAt) continue;
+    const say = (text: string) => adapter.comment(trackerConfig, workItem.externalId, signed(text));
+    try {
+      const comments = await adapter.fetchComments(trackerConfig, workItem.externalId, failed.completedAt);
+      for (const comment of comments) {
+        if (comment.createdAt <= failed.completedAt) continue;
+        const action = retryAction(comment, approvers);
+        if (action === "ignore") continue;
+        const messageId = `tracker-reply:${adapter.externalSystem}:${comment.id}`;
+        if (await prisma.inboxReceipt.findUnique({ where: { messageId } })) continue;
+        await prisma.inboxReceipt.create({ data: { messageId, consumer: "ticket-reply" } });
+        if (action === "unauthorized") {
+          await say(`@${comment.authorName}, only this project's approvers can start this ticket again, so this reply was not acted on.`);
+          continue;
+        }
+        const retried = await retryExecution(failed.id, `${adapter.externalSystem.toLowerCase()}:${comment.authorName}`);
+        if (retried) await say("Starting again: I'll post a new plan for you to approve.");
+        break;
+      }
+    } catch (error) {
+      console.error(`Retry replies for execution ${failed.id} failed: ${describeError(error)}`);
     }
   }
 };

@@ -103,3 +103,48 @@ test("Trello comment actions become comments, oldest first", () => {
   assert.equal(comments[0].text, "");
   assert.equal(comments[1].authorName, "zack");
 });
+
+// Row 100: on a ticket whose newest run failed or was blocked, only an approver's /retry starts anything.
+test("on a failed ticket only an approver's /retry acts; other replies are left alone", () => {
+  const { retryAction } = require("../dist/services/ticketConversation");
+  assert.equal(retryAction(reply("/retry"), ["zack"]), "retry");
+  assert.equal(retryAction(reply("/Retry please"), ["@zack"]), "retry");
+  assert.equal(retryAction(reply("/retry", "eve"), ["zack"]), "unauthorized");
+  assert.equal(retryAction(reply("why did it fail?"), ["zack"]), "ignore");
+  assert.equal(retryAction(reply("/retrying later"), ["zack"]), "ignore");
+  assert.equal(retryAction(reply("/approve"), ["zack"]), "ignore");
+  assert.equal(retryAction(reply(signed("/retry")), ["zack"]), "ignore");
+});
+
+test("a /retry after a ticket's run failed plans it again once; earlier replies and a ticket in progress start nothing", async (t) => {
+  const prisma = require("../dist/db").default;
+  const { handleRetryReplies } = require("../dist/services/ticketConversation");
+  const real = { workItem: prisma.workItem, inboxReceipt: prisma.inboxReceipt, $transaction: prisma.$transaction };
+  t.after(() => Object.assign(prisma, real));
+  const failedAt = new Date("2026-12-01T10:00:00Z");
+  const at = (minutes) => new Date(failedAt.getTime() + minutes * 60_000);
+  const runs = { stuck: { id: "f", status: "FAILED", completedAt: failedAt }, busy: { id: "b", status: "RUNNING", completedAt: null } };
+  prisma.workItem = { findMany: async () => Object.entries(runs).map(([externalId, run]) => ({ externalId, executions: [run] })) };
+  const receipts = new Set();
+  prisma.inboxReceipt = { findUnique: async ({ where }) => receipts.has(where.messageId) || null, create: async ({ data }) => receipts.add(data.messageId) };
+  const retried = [];
+  prisma.$transaction = async () => (retried.push("f"), { id: "new" });
+  const said = [];
+  const comments = [
+    { ...reply("/retry"), id: "old", createdAt: at(-5) },
+    { ...reply("/retry", "eve"), id: "eve", createdAt: at(1) },
+    { ...reply("/retry"), id: "go", createdAt: at(2) },
+  ];
+  const adapter = { externalSystem: "TRELLO", fetchComments: async (_c, id) => (id === "stuck" ? comments : [{ ...reply("/retry"), id: "x", createdAt: at(3) }]), comment: async (_c, id, text) => said.push([id, text]) };
+
+  await handleRetryReplies(adapter, { approvers: ["zack"] }, ["stuck", "busy"]);
+  assert.equal(retried.length, 1);
+  assert.deepEqual(said.map(([id, text]) => [id, text.split("\n")[0]]), [
+    ["stuck", "@eve, only this project's approvers can start this ticket again, so this reply was not acted on."],
+    ["stuck", "Starting again: I'll post a new plan for you to approve."],
+  ]);
+  await handleRetryReplies(adapter, { approvers: ["zack"] }, ["stuck", "busy"]);
+  assert.equal(retried.length, 1, "the next poll reads the same /retry once");
+  await handleRetryReplies(adapter, {}, ["stuck"]);
+  assert.equal(retried.length, 1, "without approvers nothing is read");
+});

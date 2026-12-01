@@ -26,7 +26,7 @@ import {
   resolveAgentCalls,
 } from "./agentCalls";
 import type { CallModel, ReasoningEffortConfig } from "./agentCalls";
-import { ANSWER_FINDING_TOOL, RequestedTest, ReviewVerdict, SANDBOX_TOOLS, agentTestCheck, describeReproduction } from "../sandbox/tools";
+import { ANSWER_FINDING_TOOL, RequestedTest, ReviewVerdict, SANDBOX_TOOLS, agentTestCheck, describeLocation, describeReproduction, touchesFinding } from "../sandbox/tools";
 import { REVIEW_MAX_TOKENS, reviewOutcome, runReviewer } from "./reviewer";
 import { describeFailedCheck, keepFailedCheck } from "./failedCheck";
 import {
@@ -39,6 +39,7 @@ import {
   baseFileContent,
   committedChangesSince,
   changedFiles,
+  changedLines,
   changes,
   runDocker,
   cloneWorkspace,
@@ -86,7 +87,7 @@ import { ensureDiskSpace } from "../environmentSweep";
 import { fileActionsError } from "./outputFormat";
 import { RepoContext, collectRepoContext, instructionsOf } from "./repoContext";
 import { describeApprovedPlan, storedPlan } from "./planning";
-import { followUpTicket, onlyAnswers, replyToFindings, roundFindings, saveFindingAnswers } from "../followUps";
+import { describeKeptAnswers, followUpTicket, onlyAnswers, replyToFindings, roundFindings, saveFindingAnswers } from "../followUps";
 import { RepositoryPolicy, checkExistingTests, checkRepositoryPolicy, onlyAddsLines } from "./repoPolicy";
 
 const MAX_ATTEMPTS = 3;
@@ -689,7 +690,7 @@ const agentLoop = async (state: GraphState): Promise<typeof ExecutionGraphState.
   const toolchain = requireToolchain(state);
   const ctx = await executionToolContext(state.executionId, execution.repository, toolchain, state.failingBefore, state.requestedTests);
   // A follow-up round with review bots' findings answers each one (roadmap Phase 7, step 10).
-  if (execution.parentExecutionId) ctx.findings = await roundFindings(state.executionId);
+  if (execution.parentExecutionId) ctx.findings = await roundFindings(state.executionId, state.keepChanges);
   const tools = ctx.findings?.length ? [...SANDBOX_TOOLS, ANSWER_FINDING_TOOL] : SANDBOX_TOOLS;
   const recorder = prismaToolCallRecorder(attempt.id);
   const prompt = renderExecutionPrompt("agent", {
@@ -700,7 +701,7 @@ const agentLoop = async (state: GraphState): Promise<typeof ExecutionGraphState.
     repoOverview:
       state.repoContext?.overview ?? "No repository overview was collected.",
     lastFailure: state.lastFailure
-      ? `${state.lastFailure}\n\n${state.keepChanges ? KEPT_CHANGES : RESET_CHANGES}`
+      ? [state.lastFailure, state.keepChanges ? KEPT_CHANGES : RESET_CHANGES, state.keepChanges ? describeKeptAnswers(ctx.findings) : ""].filter(Boolean).join("\n\n")
       : "None",
     environment: state.environment ?? "Unknown.",
     instructions: state.repoContext?.instructions ?? "None are configured for this repository.",
@@ -941,6 +942,18 @@ const unprovenFindingTests = async (
   return unproven;
 };
 
+/** A "not changed" answer to a finding whose code the final diff edits goes to the person: run_command edits pass answer_finding's check (row 101). */
+const contradictedAnswers = async (executionId: string) => {
+  for (const finding of await roundFindings(executionId, true)) {
+    if (finding.answer?.verdict !== "not_changed" || !finding.location) continue;
+    if (!touchesFinding(await changedLines(executionId, finding.location.path), finding.location)) continue;
+    await prisma.executionFeedback.update({
+      where: { id: finding.feedbackId },
+      data: { verdict: "NEEDS_DECISION", verdictNote: `The change edits the code this finding names (${describeLocation(finding.location)}), but the agent's answer was "not changed": ${finding.answer.reason}`, testCommand: null },
+    });
+  }
+};
+
 export const describeUnprovenFindings = (unproven: Pick<UnprovenFinding, "number" | "test" | "why">[]) =>
   [
     'Your answer "fixed" to these findings is not shown by its test:',
@@ -1028,6 +1041,7 @@ const verifyChange = async (state: typeof ExecutionGraphState.State) => {
         data: { verdict: "NEEDS_DECISION", verdictNote: `Not shown by a test: "${item.test}" ${item.why}. The agent's answer was "fixed": ${item.note ?? ""}`, testCommand: null },
       });
   }
+  if (execution.parentExecutionId) await contradictedAnswers(state.executionId);
 
   // Passing with no checks run means unverified, and the reviewer must see that.
   await graphEvent(state.executionId, "GRAPH_VERIFICATION_PASSED", {

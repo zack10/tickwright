@@ -663,7 +663,7 @@ test("a rejecting verdict carries the missing tests it names; an approving one c
   assert.equal((await review({ ...allYes, issues: [], summary: "s" })).verdict.approved, true, "missingTests is optional");
 });
 
-test("answer_finding is offered only with findings, and marks a finding fixed only after a new test failed and with a test the round wrote", async (t) => {
+test("answer_finding is offered only with findings, and marks a finding fixed only with a test the round wrote and the command that runs only it", async (t) => {
   const { ANSWER_FINDING_TOOL } = require("../dist/services/sandbox/tools");
   assert.ok(!SANDBOX_TOOLS.some((tool) => tool.name === "answer_finding"), "a run without findings does not see the tool");
   const findings = [{ number: 2, feedbackId: "f2" }, { number: 3, feedbackId: "f3" }];
@@ -672,8 +672,6 @@ test("answer_finding is offered only with findings, and marks a finding fixed on
   const answer = (args) => executeTool(ctx, "answer_finding", args, [...SANDBOX_TOOLS, ANSWER_FINDING_TOOL]);
 
   assert.match((await answer({ feedback: 1, verdict: "not_changed", reason: "x" })).output, /not a finding from a review bot\. Findings in this round: 2, 3/);
-  assert.match((await answer({ feedback: 2, verdict: "fixed", reason: "real", test: "reports the header as the header" })).output, /only after a new test failed/);
-  ctx.reproduction.shown = true;
   assert.match((await answer({ feedback: 2, verdict: "fixed", reason: "real" })).output, /names the test/);
   assert.match((await answer({ feedback: 2, verdict: "fixed", reason: "real", test: "a test nobody wrote" })).output, /No new or changed test file/);
   assert.match((await answer({ feedback: 2, verdict: "fixed", reason: "real", test: "reports the header as the header" })).output, /gives the command that runs only the test/);
@@ -686,4 +684,28 @@ test("answer_finding is offered only with findings, and marks a finding fixed on
     { verdict: "fixed", reason: "real", test: "reports the header as the header", command },
     { verdict: "not_changed", reason: "src/math.js:2 already rejects it" },
   ]);
+});
+
+test("answer_finding refuses \"not_changed\" for a finding whose lines the change edits, and a finding without lines counts its whole file", async (t) => {
+  const { ANSWER_FINDING_TOOL } = require("../dist/services/sandbox/tools");
+  const findings = [
+    { number: 1, feedbackId: "f1", location: { path: "src/reader.java", start: 58, end: 59 } },
+    { number: 2, feedbackId: "f2", location: { path: "src/reader.java", start: 10, end: 10 } },
+    { number: 3, feedbackId: "f3", location: { path: "src/reader.java" } },
+    { number: 4, feedbackId: "f4", location: { path: "src/other.java" } },
+  ];
+  const { ctx } = workspace(t, { findings, changedLines: async (file) => (file === "src/reader.java" ? [[40, 50], [54, 75]] : []) });
+  const answer = (args) => executeTool(ctx, "answer_finding", args, [...SANDBOX_TOOLS, ANSWER_FINDING_TOOL]);
+  assert.match((await answer({ feedback: 1, verdict: "not_changed", reason: "not reproducible" })).output, /edits the code this finding names \(src\/reader\.java lines 58-59\)/);
+  assert.equal((await answer({ feedback: 2, verdict: "not_changed", reason: "line 10 is untouched" })).status, "COMPLETED");
+  assert.match((await answer({ feedback: 3, verdict: "not_changed", reason: "x" })).output, /\(src\/reader\.java\)/);
+  assert.equal((await answer({ feedback: 4, verdict: "not_changed", reason: "nothing changed there" })).status, "COMPLETED");
+  assert.equal((await answer({ feedback: 1, verdict: "needs_decision", reason: "a person decides" })).status, "COMPLETED");
+});
+
+test("a -U0 diff's hunks give the old side's changed lines, an insertion as the two lines around it", () => {
+  const { parseChangedLines } = require("../dist/services/workspaceService");
+  const diff = "diff --git a/f b/f\n--- a/f\n+++ b/f\n@@ -39,3 +39,8 @@ class\n@@ -49 +54 @@\n@@ -64,0 +70,3 @@\n@@ -0,0 +1 @@\n";
+  assert.deepEqual(parseChangedLines(diff), [[39, 41], [49, 49], [64, 65], [0, 1]]);
+  assert.deepEqual(parseChangedLines(""), []);
 });

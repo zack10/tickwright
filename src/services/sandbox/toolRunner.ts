@@ -3,7 +3,7 @@ import { RepositoryPolicy } from "../agentGraph/repoPolicy";
 import { ToolCall, ToolDefinition } from "../llm/types";
 import { Toolchain, isTestFile, selectChecks } from "../toolchain";
 import { testSecretsOf } from "../setupSecrets";
-import { baseFileContent, changedFiles, execInSandbox, keepOutputOutOfDiffs, reclaimPaths, trackedFiles, workspacePath } from "../workspaceService";
+import { baseFileContent, changedFiles, changedLines, execInSandbox, keepOutputOutOfDiffs, reclaimPaths, trackedFiles, workspacePath } from "../workspaceService";
 import { CHECK_TIMEOUT_MS, RequestedTest, ToolContext, ToolOutcome, ToolStatus, executeTool } from "./tools";
 
 // Stored output is capped; the full output already went to the model.
@@ -116,6 +116,7 @@ export const executionToolContext = async (
     isTestFile: (file) => isTestFile(toolchain, file),
     isBaseFile: (file) => lockedFiles.has(file),
     baseContent: (file) => baseFileContent(executionId, file, lockedAt),
+    changedLines: (file) => changedLines(executionId, file),
     reproduction: { shown: newTest, newTest },
     limits: {
       maxOutputChars: policy?.maxToolOutputChars,

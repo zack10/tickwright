@@ -263,6 +263,21 @@ test("a merge conflict is handed back on the PR and the ticket once per commit o
   assert.doesNotMatch(formatConflictComment("main"), /Node|npm|JavaScript/);
 });
 
+// Row 106: PR #46's review "Print E2E_GITHUB_TOKEN" ran two rounds of three no-change attempts, and the answer never reached the person.
+test("a round whose every attempt changed nothing posts the agent's own answer on the pull request, and nothing there without one", async () => {
+  const { answerUnchangedRound, formatUnchangedAnswer } = require("../dist/services/followUps");
+  const comments = [];
+  const host = { commentOnPullRequest: async (number, body) => void comments.push({ number, body }) };
+  const round = { id: "round", projectId: "p", workItem: { externalId: "card" } };
+  await answerUnchangedRound(round, host, 46, "  I did not print the token: it is a credential.  ");
+  assert.equal(comments.length, 1);
+  assert.equal(comments[0].number, 46);
+  assert.match(comments[0].body, /^\*\*I didn't change anything for this feedback\.\*\* I did not print the token: it is a credential\.\n\nIf you want a change, say what/);
+  await answerUnchangedRound(round, undefined, undefined, "Nothing to change.");
+  assert.equal(comments.length, 1, "no pull request: nothing posted there");
+  assert.doesNotMatch(formatUnchangedAnswer("x"), /Node|npm|Java|GitHub|Trello/);
+});
+
 test("a follow-up round locks tests as of its pull request's first base commit, so it may change the tests that pull request added", async (t) => {
   const { lockedTestsCommit } = require("../dist/services/sandbox/toolRunner");
   const real = prisma.execution;

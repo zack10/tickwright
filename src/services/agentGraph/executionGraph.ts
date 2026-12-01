@@ -87,7 +87,7 @@ import { ensureDiskSpace } from "../environmentSweep";
 import { fileActionsError } from "./outputFormat";
 import { RepoContext, collectRepoContext, instructionsOf } from "./repoContext";
 import { describeApprovedPlan, storedPlan } from "./planning";
-import { describeKeptAnswers, followUpTicket, onlyAnswers, replyToFindings, roundFindings, saveFindingAnswers } from "../followUps";
+import { answerUnchangedRound, describeKeptAnswers, followUpTicket, onlyAnswers, replyToFindings, roundFindings, saveFindingAnswers } from "../followUps";
 import { RepositoryPolicy, checkExistingTests, checkRepositoryPolicy, onlyAddsLines } from "./repoPolicy";
 
 const MAX_ATTEMPTS = 3;
@@ -193,6 +193,9 @@ const ExecutionGraphState = Annotation.Root({
   }),
   // The command whose failure showed the problem ("" if none); verification runs it again.
   reproductionCommand: Annotation<string>({ reducer: (_current, update) => update, default: () => "" }),
+  // Attempts that finished "done" without changing a file, and the last one's summary: when every attempt did, a round answers instead of blocking (row 106).
+  unchangedFinishes: Annotation<number>({ reducer: (_current, update) => update, default: () => 0 }),
+  unchangedSummary: Annotation<string>({ reducer: (_current, update) => update, default: () => "" }),
 });
 
 type GraphState = typeof ExecutionGraphState.State;
@@ -797,6 +800,7 @@ const agentLoop = async (state: GraphState): Promise<typeof ExecutionGraphState.
   await saveFindingAnswers(ctx.findings);
   let failure: string;
   let keepChanges = false;
+  let unchanged = {};
   if (outcome.stopReason === "done") {
     // Every finding answered and none needed a change: the answers are the round's result.
     if (!changed.length && onlyAnswers(ctx.findings)) {
@@ -814,6 +818,7 @@ const agentLoop = async (state: GraphState): Promise<typeof ExecutionGraphState.
       return { attemptNumber, attemptId: attempt.id, attemptLog, keepChanges, reproduction, reproductionCommand, route: "implemented" as GraphRoute };
     }
     failure = `The agent called finish without changing any files: ${outcome.summary}`;
+    unchanged = { unchangedFinishes: state.unchangedFinishes + 1, unchangedSummary: outcome.summary };
   } else if ((outcome.stopReason === "max_tokens" || outcome.stopReason === "timeout") && !executionSpent) {
     // Stopped part-way, not wrong: the next attempt continues from these
     // changes with a fresh conversation instead of redoing them.
@@ -835,6 +840,7 @@ const agentLoop = async (state: GraphState): Promise<typeof ExecutionGraphState.
     lastFailure: failure,
     attemptLog,
     keepChanges,
+    ...unchanged,
     route: (final ? "blocked" : "retry") as GraphRoute,
   };
 };
@@ -1230,6 +1236,10 @@ const reviewDiff = async (state: typeof ExecutionGraphState.State) => {
 };
 
 const blockExecution = async (state: typeof ExecutionGraphState.State) => {
+  if (state.attemptNumber > 0 && state.unchangedFinishes === state.attemptNumber) {
+    const round = await prisma.execution.findUniqueOrThrow({ where: { id: state.executionId }, select: { parentExecutionId: true } });
+    if (round.parentExecutionId) return answerFindings(state, state.unchangedSummary);
+  }
   await prisma.execution.updateMany({
     where: { id: state.executionId, status: { not: "CANCELED" } },
     data: {
@@ -1247,9 +1257,10 @@ const blockExecution = async (state: typeof ExecutionGraphState.State) => {
 /**
  * A follow-up round that answered every review-bot finding and changed
  * nothing: it ends COMPLETED with its answers posted, no diff to approve
- * (roadmap Phase 7, step 10).
+ * (roadmap Phase 7, step 10). With `unchangedSummary`, a round whose every
+ * attempt changed nothing ends the same way, with that answer posted (row 106).
  */
-const answerFindings = async (state: typeof ExecutionGraphState.State) => {
+const answerFindings = async (state: typeof ExecutionGraphState.State, unchangedSummary = "") => {
   const round = await prisma.execution.findUniqueOrThrow({
     where: { id: state.executionId },
     include: { workItem: true, repository: true, parentExecution: { include: { artifacts: { where: { type: "PULL_REQUEST" }, orderBy: { createdAt: "asc" }, take: 1 } } } },
@@ -1259,10 +1270,13 @@ const answerFindings = async (state: typeof ExecutionGraphState.State) => {
     data: { status: "COMPLETED", branchName: round.parentExecution?.branchName ?? null, completedAt: new Date() },
   });
   if (!count) return {};
-  await graphEvent(state.executionId, "GRAPH_FINDINGS_ANSWERED", { attempts: state.attemptNumber });
-  const number = (round.parentExecution?.artifacts[0]?.metadata as { number?: unknown } | null)?.number;
-  if (typeof number === "number")
-    await replyToFindings(round, await sourceControlFor(round.repository), number, false).catch((error) =>
+  await graphEvent(state.executionId, unchangedSummary ? "GRAPH_FEEDBACK_ANSWERED" : "GRAPH_FINDINGS_ANSWERED", { attempts: state.attemptNumber });
+  const found = (round.parentExecution?.artifacts[0]?.metadata as { number?: unknown } | null)?.number;
+  const number = typeof found === "number" ? found : undefined;
+  const sourceControl = number === undefined ? undefined : await sourceControlFor(round.repository);
+  if (unchangedSummary) await answerUnchangedRound(round, sourceControl, number, unchangedSummary);
+  if (sourceControl && number !== undefined)
+    await replyToFindings(round, sourceControl, number, false).catch((error) =>
       console.error(`Answers to findings failed for ${state.executionId}: ${describeError(error)}`),
     );
   return {};

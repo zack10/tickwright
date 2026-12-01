@@ -65,6 +65,33 @@ export const handBackConflict = async (
   return true;
 };
 
+/** The answer of a round whose every attempt changed nothing: the agent's own last summary (row 106). */
+export const formatUnchangedAnswer = (summary: string) =>
+  `**I didn't change anything for this feedback.** ${summary.trim()}\n\n` +
+  "If you want a change, say what on the pull request or the ticket and I'll start a new round.";
+
+/**
+ * Posts that answer on the ticket and the pull request. Without it such a
+ * round ended BLOCKED and its feedback ran a second round the same way, and
+ * the person never saw the answer (PR #46 rounds 3 and 4, a request to print
+ * a token, 2026-12-01).
+ */
+export const answerUnchangedRound = async (
+  round: { id: string; projectId: string; workItem: Parameters<typeof commentOnWorkItem>[1] },
+  sourceControl: Pick<Awaited<ReturnType<typeof sourceControlFor>>, "commentOnPullRequest"> | undefined,
+  number: number | undefined,
+  summary: string,
+) => {
+  const note = formatUnchangedAnswer(summary);
+  await commentOnWorkItem(round.projectId, round.workItem, note).catch((error) =>
+    console.error(`Answer on the ticket failed for ${round.id}: ${describeError(error)}`),
+  );
+  if (sourceControl && number !== undefined)
+    await sourceControl.commentOnPullRequest(number, signed(note)).catch((error) =>
+      console.error(`Answer on the pull request failed for ${round.id}: ${describeError(error)}`),
+    );
+};
+
 /** The note posted once when a pull request has used its rounds. */
 export const formatRoundLimitComment = (rounds: number) =>
   (rounds

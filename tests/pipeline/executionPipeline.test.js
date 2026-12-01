@@ -104,6 +104,9 @@ const scriptedReply = (body) => {
         ];
     if (steps[done]) return steps[done]();
   }
+  // Round 6 (row 106): a person's question needs no change; every attempt says so and changes nothing.
+  if (tools.includes("finish") && /follow-up round 6 /.test(user) && done === 0)
+    return call("finish", { status: "done", summary: "add() already returns a + b; nothing needs to change for this question." });
   if (!tools.length && system.startsWith("Analyze this failed"))
     return { content: JSON.stringify({ summary: "The finding's test passes without the change.", nextAttemptGuidance: "Name a test that fails without the change.", avoid: [] }) };
   // Round 3 checks a review bot's finding, finds it is not real, and changes nothing.
@@ -338,7 +341,7 @@ test("a ticket goes from the tracker to a completed draft PR through every stage
       verificationConfig: { toolchain: { language: "JavaScript", image: "node:20-bookworm", setup: ["sh", "-c", "test ! -f SETUP_BREAKS"], checks: { test: ["node", "--test"] } } },
       // The review's, the check's, and two bot-finding rounds; a fifth request gets the hand-back note.
       // ticketSettleSeconds: short, so each sync after an edit waits for real (row 96).
-      executionPolicy: { maxFollowUpRounds: 5, ticketSettleSeconds: 2 },
+      executionPolicy: { maxFollowUpRounds: 6, ticketSettleSeconds: 2 },
     },
   });
   repositoryId = repository.id;
@@ -624,18 +627,31 @@ test("a ticket goes from the tracker to a completed draft PR through every stage
   assert.match(published[4].diff, /test\/divide-zero\.test\.js/);
   assert.match(prComments.find((comment) => comment.commentId === "503")?.body ?? "", /^\*\*Fixed in the commit pushed for this round\.\*\* divide\(\) is exported now\. \(test: six divided by three is two\)/);
 
+  // Row 106: a person's question that needs no change. Every attempt changes nothing, so the round answers instead of blocking.
+  reviews = [...reviews, { id: "review-7", requestsChanges: true, author: "alice", authorIsBot: false, body: "Does add() still return a + b?", submittedAt: new Date(), comments: [] }];
+  await recordPullRequestOutcomes();
+  const questionRound = { parentExecutionId: root.id, id: { notIn: [followUp.id, roundTwo.id, roundThree.id, roundFour.id, roundFive.id] } };
+  const roundSix = await waitFor(["COMPLETED", "BLOCKED", "FAILED"], 10, questionRound);
+  assert.equal(roundSix.status, "COMPLETED", "a round whose every attempt changed nothing ends with its answer");
+  assert.equal(await prisma.executionEvent.count({ where: { executionId: roundSix.id, type: "GRAPH_FEEDBACK_ANSWERED" } }), 1);
+  assert.equal(published.length, 5, "nothing is published");
+  assert.match(prComments.map((comment) => comment.body).join("\n"), /\*\*I didn't change anything for this feedback\.\*\* add\(\) already returns a \+ b/);
+  assert.ok(ticketComments.some((text) => text.includes("I didn't change anything for this feedback")), "the ticket gets the answer too");
+  await recordPullRequestOutcomes();
+  assert.equal(await prisma.execution.count({ where: followUpRound }), 6, "an answered request starts no second round");
+
   // A further request: the rounds are used up, so the PR and the ticket are told once and no round starts.
   reviews = [...reviews, { id: "review-3", requestsChanges: true, author: "alice", authorIsBot: false, body: "Rename add() to sum().", submittedAt: new Date(), comments: [] }];
   await recordPullRequestOutcomes();
   await recordPullRequestOutcomes();
-  assert.equal(await prisma.execution.count({ where: followUpRound }), 5);
+  assert.equal(await prisma.execution.count({ where: followUpRound }), 6);
   assert.equal(prComments.filter((comment) => /the limit for this repository/.test(comment.body)).length, 1);
   // The target branch moved and the PR now conflicts with it: handed back once, with no round.
   conflict = { head: git(sourceRepo, "rev-parse", `agent/${root.id}`), base: "main" };
   await recordPullRequestOutcomes();
   await recordPullRequestOutcomes();
   assert.equal(prComments.filter((comment) => /merge conflict with `main`/.test(comment.body)).length, 1);
-  assert.equal(await prisma.execution.count({ where: followUpRound }), 5);
+  assert.equal(await prisma.execution.count({ where: followUpRound }), 6);
   conflict = undefined;
 
   // The merged PR's outcome is recorded on the execution that opened it.

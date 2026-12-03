@@ -265,7 +265,7 @@ export const describeEnvironment = (
     // Row 108: a round's setup failed on its own commit; the environment is what setup got before it stopped.
     ...(setupFailure !== undefined
       ? [
-          `The setup command (${toolchain.setup ? commandText(toolchain.setup) : "setup"}) failed on this commit before your change; everything it fetched before failing is installed. A check that passed when the pull request was opened must pass after your change. The end of its output:\n${setupFailure.slice(-2000)}`,
+          `The setup command (${toolchain.setup ? commandText(toolchain.setup) : "setup"}) failed on this commit before your change. A check that passed when the pull request was opened must pass after your change. The end of its output:\n${setupFailure.slice(-2000)}`,
         ]
       : []),
   ].join("\n");

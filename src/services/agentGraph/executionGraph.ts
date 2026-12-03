@@ -282,8 +282,8 @@ const prepareEnvironment = async (
   repository: Omit<Repository, "encryptedSetupSecrets" | "encryptedTestSecrets">,
   resolution: ToolchainResolution,
   ask: (prompt: RenderedPrompt) => Promise<string>,
-  /** A follow-up round's fallback: a commit setup passed on (the pull request's first base), and the round's own commit. */
-  fallback?: { setupSha: string; roundSha: string },
+  /** A follow-up round's fallbacks: the pull request's first base, the target branch's head, and the round's own commit. */
+  fallback?: { setupSha: string; roundSha: string; targetSha?: string },
 ): Promise<{ toolchain: Toolchain; setup: SetupResult; environmentProposal?: ProposedEnvironment } | { notFound: string }> => {
   await ensureDiskSpace();
   const checksFor = (toolchain: Toolchain) => selectChecks(toolchain, repository.verificationConfig).run;
@@ -298,21 +298,39 @@ const prepareEnvironment = async (
     limits,
     ...(timeout ? { setupTimeoutMs: timeout * 1000 } : {}),
   };
+  // Sets up on another commit, then moves back to the round's own; the fallback event says which.
+  const setUpOn = async (toolchain: Toolchain, sha: string, roundSha: string, keepFailedSetup = false) => {
+    await graphEvent(executionId, "GRAPH_SETUP_FALLBACK", { setupSha: sha, roundSha });
+    await restoreClone(executionId);
+    await checkoutCommit(executionId, sha);
+    try {
+      return await setupWorkspace(executionId, toolchain, checksFor(toolchain), { ...setupOptions, keepFailedSetup });
+    } finally {
+      await checkoutCommit(executionId, roundSha);
+    }
+  };
   const setUp = async (toolchain: Toolchain) => {
-    // A round keeps its own commit's environment when its setup command fails: the first base's lacked the
-    // Maven that #39's updated branch wanted, so no check could run (row 108, c6677524). A red check round
-    // (4b2fc2b7) gets the same: setup ran its tests, so what they fetched is kept, and the baseline shows them failing.
     const setup = await setupWorkspace(executionId, toolchain, checksFor(toolchain), { ...setupOptions, keepFailedSetup: Boolean(fallback) }).catch(async (error) => {
-      // Only setup that could not run at all (the container, the services) moves to the first base.
+      // Setup that could not run at all (the container, the services) moves to the first base.
       if (!(error instanceof SetupFailedError) || !fallback) throw error;
-      await graphEvent(executionId, "GRAPH_SETUP_FALLBACK", { setupSha: fallback.setupSha, roundSha: fallback.roundSha });
-      await restoreClone(executionId);
-      await checkoutCommit(executionId, fallback.setupSha);
-      const fromBase = await setupWorkspace(executionId, toolchain, checksFor(toolchain), setupOptions);
-      await checkoutCommit(executionId, fallback.roundSha);
-      return fromBase;
+      return setUpOn(toolchain, fallback.setupSha, fallback.roundSha);
     });
-    return { toolchain: { ...toolchain, image: setup.image }, setup };
+    if (!fallback || !("setupFailure" in setup) || setup.setupFailure === undefined) return { toolchain: { ...toolchain, image: setup.image }, setup };
+    // A round's setup failed on its own commit. Set up on the target branch's head, which the branch was brought up to
+    // date with: its build tool and dependencies match, and a person's code builds there. The first base had an older
+    // Maven (row 108, c6677524), and the failed setup itself stopped before the test plugin was fetched, so
+    // verification could not run offline (209831cd). The agent is still told the failure; it is the round's to fix.
+    const { setupFailure } = setup;
+    if (fallback.targetSha && fallback.targetSha !== fallback.roundSha) {
+      const fromTarget = await setUpOn(toolchain, fallback.targetSha, fallback.roundSha).catch((error) => {
+        if (error instanceof SetupFailedError) return undefined;
+        throw error;
+      });
+      if (fromTarget) return { toolchain: { ...toolchain, image: fromTarget.image }, setup: { ...fromTarget, setupFailure } };
+    }
+    // Nothing builds: keep what the round's own setup got (a red check round, 4b2fc2b7, has the tests' plugins there).
+    const kept = await setUpOn(toolchain, fallback.roundSha, fallback.roundSha, true);
+    return { toolchain: { ...toolchain, image: kept.image }, setup: kept };
   };
   // The project's Dockerfile is the image; discovery and setup run in what it builds.
   if (resolution.toolchain.build) {
@@ -472,7 +490,14 @@ const loadExecutionContext = async (
     execution.repository,
     resolution,
     ask,
-    root?.baseSha ? { setupSha: root.baseSha, roundSha: baseSha } : undefined,
+    root?.baseSha
+      ? {
+          setupSha: root.baseSha,
+          roundSha: baseSha,
+          // The clone fetched the target branch, so its head is there; no head read just skips that fallback.
+          targetSha: await sourceControl.branchHead(execution.repository.defaultBranch).catch(() => undefined),
+        }
+      : undefined,
   );
   if ("notFound" in prepared) return { lastFailure: prepared.notFound, route: "blocked" as GraphRoute };
   const { toolchain, setup, environmentProposal } = prepared;

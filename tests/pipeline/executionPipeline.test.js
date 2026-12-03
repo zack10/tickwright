@@ -531,9 +531,9 @@ test("a ticket goes from the tracker to a completed draft PR through every stage
   await recordPullRequestOutcomes();
   const checkRound = { parentExecutionId: root.id, baseSha: roundTwoBase };
   let roundTwo = await waitFor(["AWAITING_PUBLISH_APPROVAL"], 10, checkRound);
-  // Setup failed on the round's commit; its environment is kept (row 108), not set up again on the PR's first base, and the agent is told.
-  const fallbacks = await prisma.executionEvent.count({ where: { type: "GRAPH_SETUP_FALLBACK", execution: { OR: [{ id: root.id }, { parentExecutionId: root.id }] } } });
-  assert.equal(fallbacks, 0);
+  // Setup failed on the round's commit, so it ran on the target branch's head (row 108), not the PR's first base; the agent is told the failure.
+  const fallbacks = await prisma.executionEvent.findMany({ where: { type: "GRAPH_SETUP_FALLBACK", execution: { OR: [{ id: root.id }, { parentExecutionId: root.id }] } } });
+  assert.deepEqual(fallbacks.map((event) => [event.executionId, event.payload.setupSha, event.payload.roundSha]), [[roundTwo.id, git(sourceRepo, "rev-parse", "main"), roundTwoBase]]);
   const baseline = await prisma.executionEvent.findFirstOrThrow({ where: { executionId: roundTwo.id, type: "GRAPH_BASELINE_CHECKED" } });
   assert.equal(baseline.payload.setupFailed, true);
   assert.deepEqual(baseline.payload.results, [{ check: "test", passed: true }]);

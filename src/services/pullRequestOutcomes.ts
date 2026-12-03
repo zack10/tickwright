@@ -44,8 +44,50 @@ export const filesChangedByPerson = (published: string, merged: string) => {
     .sort();
 };
 
+/**
+ * A pull request closed and then opened again (or merged) is read again: its CLOSED outcome is kept under another
+ * type, so every poll that skips recorded outcomes reads it and its merge is recorded (row 107:
+ * dynamic-csv #41 was closed only to keep main clean, reopened and merged, and still read CLOSED).
+ */
+export const reopenClosedPullRequests = async () => {
+  const closed = await prisma.executionEvent.findMany({
+    where: {
+      type: OUTCOME_EVENT,
+      payload: { path: ["state"], equals: "CLOSED" },
+      createdAt: { gte: new Date(Date.now() - WATCH_DAYS * 86_400_000) },
+      execution: { parentExecutionId: null },
+    },
+    include: { execution: { include: { repository: true } } },
+  });
+  for (const event of closed)
+    try {
+      const number = (event.payload as { pullRequest?: unknown }).pullRequest;
+      if (typeof number !== "number") continue;
+      const sourceControl = await sourceControlFor(event.execution.repository);
+      // Open again, or reopened and merged between two polls (#41): the outcome loop then records it afresh.
+      if ((await sourceControl.pullRequestOutcome(number)).state === "CLOSED") continue;
+      await prisma.$transaction(async (tx) => {
+        const moved = await tx.executionEvent.updateMany({ where: { id: event.id, type: OUTCOME_EVENT }, data: { type: `${OUTCOME_EVENT}_REOPENED` } });
+        if (!moved.count) return;
+        const latest = await tx.executionEvent.findFirst({ where: { executionId: event.executionId }, orderBy: { sequence: "desc" }, select: { sequence: true } });
+        await tx.executionEvent.create({
+          data: {
+            executionId: event.executionId,
+            sequence: (latest?.sequence ?? 0) + 1,
+            type: "PULL_REQUEST_REOPENED",
+            payload: json({ pullRequest: number }),
+            correlationId: event.execution.correlationId,
+          },
+        });
+      });
+    } catch (error) {
+      console.error(`Reopened pull request check failed for execution ${event.executionId}: ${describeError(error)}`);
+    }
+};
+
 /** Records what happened to the agent's pull requests that were merged or closed since the last check. */
 export const recordPullRequestOutcomes = async () => {
+  await reopenClosedPullRequests();
   const executions = await prisma.execution.findMany({
     where: {
       // A follow-up round shares its root's pull request; the root records it.

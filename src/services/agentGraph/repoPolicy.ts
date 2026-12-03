@@ -32,12 +32,16 @@ export interface RepositoryPolicy {
   maxBotRounds?: number;
   /** Failed or blocked rounds in a row after which their feedback is no longer carried again; default DEFAULT_MAX_FAILED_ROUNDS (2), 0 never retries. */
   maxFailedRounds?: number;
+  /** Earlier commits tried for setup when it fails on the run's own commit; default DEFAULT_SETUP_ANCESTORS (3), 0 tries none. */
+  maxSetupAncestors?: number;
   /** Seconds a ticket's text must stay unchanged before it is planned or replanned; default DEFAULT_TICKET_SETTLE_SECONDS (60), 0 acts at once. */
   ticketSettleSeconds?: number;
 }
 
 // Card 5's title and description were saved 31 s apart and planned as two edits (row 96); 60 s covers two polls.
 export const DEFAULT_TICKET_SETTLE_SECONDS = 60;
+// A red main is usually one bad merge; three earlier commits find the last that builds without long setups (row 111).
+export const DEFAULT_SETUP_ANCESTORS = 3;
 
 /** The policy's container and check limits; what the workspace functions take. */
 export type SandboxLimits = Pick<

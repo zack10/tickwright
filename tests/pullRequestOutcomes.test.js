@@ -59,9 +59,11 @@ registerSourceControlAdapter({
   pullRequestOutcome: async (_target, number) => outcomes.get(number),
 });
 
-const stubDatabase = (t, executions) => {
-  const saved = { artifacts: [], events: [] };
-  const real = { execution: prisma.execution, executionFeedback: prisma.executionFeedback, $transaction: prisma.$transaction };
+const stubDatabase = (t, executions, closed = []) => {
+  const saved = { artifacts: [], events: [], retyped: [] };
+  const real = { execution: prisma.execution, executionEvent: prisma.executionEvent, executionFeedback: prisma.executionFeedback, $transaction: prisma.$transaction };
+  // Outcomes recorded as CLOSED, checked for a pull request opened again (row 107).
+  prisma.executionEvent = { findMany: async () => closed };
   // No round has answers waiting to be posted; followUps.test.js covers them.
   prisma.executionFeedback = { findMany: async () => [] };
   const tx = {
@@ -69,6 +71,7 @@ const stubDatabase = (t, executions) => {
     executionEvent: {
       findFirst: async () => ({ sequence: 4 }),
       create: async ({ data }) => saved.events.push(data),
+      updateMany: async ({ where, data }) => (saved.retyped.push([where.id, data.type]), { count: 1 }),
     },
   };
   // The follow-up query (it filters on feedback) finds nothing here; followUps.test.js covers it.
@@ -170,4 +173,24 @@ test("GitHub reports open, closed and merged pull requests, and a merge too larg
   const tooLarge = Object.assign(new Error("Not Acceptable"), { isAxiosError: true, response: { status: 406 } });
   replies.push({ state: "closed", merged_at: "2026-11-21T11:00:00Z", closed_at: null }, tooLarge);
   assert.deepEqual(await getPullRequestOutcome("i", "acme", "widgets", 1), { state: "MERGED", closedAt: new Date("2026-11-21T11:00:00Z") });
+});
+
+// Row 107: dynamic-csv #41 was closed only to keep main clean, then reopened and merged, and still read CLOSED.
+test("a pull request closed and then opened again, or reopened and merged, is read again: its CLOSED outcome is set aside", async (t) => {
+  outcomes.set(8, { state: "OPEN" });
+  outcomes.set(9, { state: "CLOSED", closedAt: new Date() });
+  outcomes.set(10, { state: "MERGED", closedAt: new Date(), diff: rendered });
+  const closedOutcome = (id, executionId, number) => ({
+    id,
+    executionId,
+    payload: { pullRequest: number, state: "CLOSED" },
+    execution: { correlationId: `corr-${executionId}`, repository: execution(executionId, number).repository },
+  });
+  const saved = stubDatabase(t, [], [closedOutcome("o8", "e8", 8), closedOutcome("o9", "e9", 9), closedOutcome("o10", "e10", 10)]);
+  await recordPullRequestOutcomes();
+  assert.deepEqual(saved.retyped, [["o8", "PULL_REQUEST_OUTCOME_REOPENED"], ["o10", "PULL_REQUEST_OUTCOME_REOPENED"]], "not the PR still closed");
+  assert.deepEqual(saved.events.map((event) => [event.executionId, event.type, event.payload.pullRequest]), [
+    ["e8", "PULL_REQUEST_REOPENED", 8],
+    ["e10", "PULL_REQUEST_REOPENED", 10],
+  ]);
 });

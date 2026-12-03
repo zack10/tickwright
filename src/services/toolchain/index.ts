@@ -240,6 +240,7 @@ export const describeEnvironment = (
   checks: Array<{ name: string; command: string[] }>,
   canRunCommands: boolean,
   failingBefore: string[] = [],
+  setupFailure?: string,
 ) =>
   [
     ...(toolchain.language ? [`Language: ${toolchain.language}`] : []),
@@ -259,6 +260,12 @@ export const describeEnvironment = (
     ...(failingBefore.length
       ? [
           `Already failing before your change, on the unmodified code: ${failingBefore.join(", ")}. A failure there is not caused by you; compare with how it failed before, and fix only what the ticket asks.`,
+        ]
+      : []),
+    // Row 108: a round's setup failed on its own commit; the environment is what setup got before it stopped.
+    ...(setupFailure !== undefined
+      ? [
+          `The setup command (${toolchain.setup ? commandText(toolchain.setup) : "setup"}) failed on this commit before your change; everything it fetched before failing is installed. A check that passed when the pull request was opened must pass after your change. The end of its output:\n${setupFailure.slice(-2000)}`,
         ]
       : []),
   ].join("\n");

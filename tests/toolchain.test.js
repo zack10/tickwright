@@ -416,6 +416,50 @@ test("verification does not block on a check that already failed before the chan
   ], "every command runs after one fails, in order");
 });
 
+// Row 109: dynamic-csv #40 (fd068101) renamed V3__counts.sql to V101, and setup's target/classes copy of V3 failed all 3 verifications.
+test("a file the change deletes is in its diff, and its copy in build output is removed, and nothing else is", { skip: require("node:child_process").spawnSync("docker", ["version"]).status === 0 ? false : "Docker is not available" }, async (t) => {
+  const fs = require("node:fs");
+  const path = require("node:path");
+  const { execFileSync } = require("node:child_process");
+  const { changes, gitDiff, removeStaleCopies, workspacePath } = require("../dist/services/workspaceService");
+  const id = `stale-test-${process.pid}`;
+  const dir = workspacePath(id);
+  const write = (file, text) => {
+    fs.mkdirSync(path.dirname(path.join(dir, file)), { recursive: true });
+    fs.writeFileSync(path.join(dir, file), text);
+  };
+  fs.mkdirSync(dir, { recursive: true });
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const git = (...args) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...args], { cwd: dir });
+  git("init", "-q");
+  const v3 = "create table counts (id int);\n";
+  const v1 = "create table a (id int);\n";
+  write(".gitignore", "target/\nnode_modules/\n");
+  write("src/main/resources/db/migration/V3__counts.sql", v3);
+  write("src/main/resources/db/migration/V1__init.sql", v1);
+  write("src/pkg/py.typed", "");
+  git("add", ".");
+  git("commit", "-q", "-m", "base");
+  // What a build made from the base commit, and files that only look like the deleted ones.
+  write("target/classes/db/migration/V3__counts.sql", v3);
+  write("target/classes/db/migration/V1__init.sql", v1);
+  write("target/other/V3__counts.sql", v3);
+  write("node_modules/dep/migration/V3__counts.sql", "create table counts (id bigint);\n");
+  write("node_modules/other/py.typed", "");
+
+  assert.deepEqual(await removeStaleCopies(id), [], "nothing is deleted while the change deletes nothing");
+  fs.renameSync(path.join(dir, "src/main/resources/db/migration/V3__counts.sql"), path.join(dir, "src/main/resources/db/migration/V101__counts.sql"));
+  fs.rmSync(path.join(dir, "src/pkg/py.typed"));
+  assert.deepEqual(await removeStaleCopies(id), ["target/classes/db/migration/V3__counts.sql"]);
+  // Row 110: `add -N .` staged deletions, so the reviewed and published diff never had one.
+  const diff = await gitDiff(id);
+  assert.match(diff, /^deleted file mode 100644\nindex \w+\.\.0+\n--- a\/src\/main\/resources\/db\/migration\/V3__counts\.sql$/m, "a renamed file's deletion is in the diff");
+  assert.match(diff, /^\+\+\+ b\/src\/main\/resources\/db\/migration\/V101__counts\.sql$/m);
+  assert.deepEqual((await changes(id)).map(({ status, file }) => `${status} ${file}`).sort(), ["A src/main/resources/db/migration/V101__counts.sql", "D src/main/resources/db/migration/V3__counts.sql", "D src/pkg/py.typed"]);
+  for (const kept of ["target/classes/db/migration/V1__init.sql", "target/other/V3__counts.sql", "node_modules/dep/migration/V3__counts.sql", "node_modules/other/py.typed"])
+    assert.ok(fs.existsSync(path.join(dir, kept)), `${kept}: not a copy of a deleted file, or in another directory`);
+});
+
 test("Docker image changes run one at a time, and a failed one does not block the next", async () => {
   const { withImageLock } = require("../dist/services/workspaceService");
   const order = [];
@@ -525,6 +569,34 @@ test("a new environment cache replaces the repository's old one", { skip: requir
   assert.equal(await run(`${scope}-b`, "echo b > /b"), "built");
   assert.equal(images(`agent-cache-${scope}`, "-q").length, 1, "only the new cache is kept");
   assert.deepEqual(images("-q", "--filter", "dangling=true", "--filter", `label=agent.environment-cache=agent-cache-${scope}`), []);
+});
+
+// Row 108: #39's round fell back to the PR's first commit, whose environment had the old Maven, and no check could run (c6677524).
+test("a round's setup that fails keeps what it fetched, runs the baseline, and never becomes the cache", { skip: require("node:child_process").spawnSync("docker", ["version"]).status === 0 ? false : "Docker is not available" }, async (t) => {
+  const fs = require("node:fs");
+  const { execFileSync } = require("node:child_process");
+  const { SetupFailedError, removeEnvironmentSnapshot, setupWorkspace, workspacePath } = require("../dist/services/workspaceService");
+  const { describeEnvironment } = require("../dist/services/toolchain");
+  const scope = `kept-test-${process.pid}`;
+  const id = `${scope}-a`;
+  fs.mkdirSync(workspacePath(id), { recursive: true });
+  execFileSync("git", ["init", "-q"], { cwd: workspacePath(id) });
+  t.after(async () => {
+    await removeEnvironmentSnapshot(id);
+    fs.rmSync(workspacePath(id), { recursive: true, force: true });
+  });
+  const toolchain = { image: "alpine:3.20", env: {}, setup: ["sh", "-c", "echo tool > /opt/tool; echo SECRET=$SETUP_TOKEN; echo does not compile; exit 3"] };
+  const checks = [{ name: "test", command: ["cat", "/opt/tool"] }];
+  const options = { cacheFor: scope, secrets: { SETUP_TOKEN: "s3cr3t-value-123" } };
+
+  await assert.rejects(setupWorkspace(id, toolchain, checks, options), SetupFailedError, "a root run still fails on it");
+  const kept = await setupWorkspace(id, toolchain, checks, { ...options, keepFailedSetup: true });
+  assert.match(kept.setupFailure, /does not compile/);
+  assert.doesNotMatch(kept.setupFailure, /s3cr3t-value-123/, "setup secrets are masked");
+  assert.deepEqual(kept.baseline.map(({ check, passed }) => ({ check, passed })), [{ check: "test", passed: true }], "the check runs with what setup fetched");
+  assert.equal(kept.cache, "none");
+  assert.equal(execFileSync("docker", ["images", "-q", `agent-cache-${scope}*`], { encoding: "utf8" }).trim(), "", "no cache was stored");
+  assert.match(describeEnvironment({ ...toolchain, checks: {} }, checks, true, [], kept.setupFailure), /The setup command \(echo tool .+\) failed on this commit before your change[\s\S]*SECRET=\*\*\*\ndoes not compile$/);
 });
 
 test("the project's devcontainer is built with its features, and nothing reaches or runs on the host", { skip: require("node:child_process").spawnSync("docker", ["version"]).status === 0 ? false : "Docker is not available" }, async (t) => {

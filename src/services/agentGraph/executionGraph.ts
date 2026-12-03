@@ -299,9 +299,12 @@ const prepareEnvironment = async (
     ...(timeout ? { setupTimeoutMs: timeout * 1000 } : {}),
   };
   const setUp = async (toolchain: Toolchain) => {
-    const setup = await setupWorkspace(executionId, toolchain, checksFor(toolchain), setupOptions).catch(async (error) => {
+    // A round keeps its own commit's environment when its setup command fails: the first base's lacked the
+    // Maven that #39's updated branch wanted, so no check could run (row 108, c6677524). A red check round
+    // (4b2fc2b7) gets the same: setup ran its tests, so what they fetched is kept, and the baseline shows them failing.
+    const setup = await setupWorkspace(executionId, toolchain, checksFor(toolchain), { ...setupOptions, keepFailedSetup: Boolean(fallback) }).catch(async (error) => {
+      // Only setup that could not run at all (the container, the services) moves to the first base.
       if (!(error instanceof SetupFailedError) || !fallback) throw error;
-      // A setup that runs the tests fails on the red commit a check round starts from (4b2fc2b7); any build tool's setup passed on the first base.
       await graphEvent(executionId, "GRAPH_SETUP_FALLBACK", { setupSha: fallback.setupSha, roundSha: fallback.roundSha });
       await restoreClone(executionId);
       await checkoutCommit(executionId, fallback.setupSha);
@@ -484,6 +487,7 @@ const loadExecutionContext = async (
     results: setup.baseline.map(({ check, passed }) => ({ check, passed })),
     failing: setup.baseline.filter((result) => !result.passed).map((result) => result.check),
     environmentSnapshot: setup.cache,
+    ...("setupFailure" in setup && setup.setupFailure !== undefined ? { setupFailed: true } : {}),
   });
 
   await prisma.execution.update({
@@ -536,6 +540,7 @@ const loadExecutionContext = async (
       selectChecks(toolchain, execution.repository.verificationConfig).run,
       agentMode === "tool_loop",
       Object.keys(failingBefore),
+      "setupFailure" in setup ? setup.setupFailure : undefined,
     ),
   };
 };

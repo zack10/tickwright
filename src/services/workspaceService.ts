@@ -570,10 +570,13 @@ export const setupWorkspace = async (
     testSecrets?: Record<string, string>;
     progress?: ProgressReporter;
     limits?: SandboxLimits | null;
+    /** A setup command that fails keeps what it fetched and returns its failure, instead of throwing. */
+    keepFailedSetup?: boolean;
   } = {},
 ) => {
   const baseline: BaselineResult[] = [];
   let setupOutputs: string[] = [];
+  let setupFailure: string | undefined;
   if (!toolchain.setup && !checks.length)
     return { image: toolchain.image, baseline, setupOutputs, cache: "none" as CacheUse };
 
@@ -605,10 +608,17 @@ export const setupWorkspace = async (
       await execDocker(args);
       // Setup keeps the bridge for package registries and joins the services' network too.
       if (services) await execDocker(["network", "connect", services, setupContainer(id)]);
-      if (toolchain.setup) await run(toolchain.setup, options.secrets, { step: "setup" });
     } catch (error) {
       throw new SetupFailedError((error as Error).message);
     }
+    if (toolchain.setup)
+      try {
+        await run(toolchain.setup, options.secrets, { step: "setup" });
+      } catch (error) {
+        // The message is already masked with the setup secrets (execDocker).
+        if (!options.keepFailedSetup) throw new SetupFailedError((error as Error).message);
+        setupFailure = (error as Error).message.slice(-4000);
+      }
     if (toolchain.setup) {
       // A fresh clone has no untracked files: these all came from setup.
       setupOutputs = (await untrackedFiles(id, true, "all")).map((entry) => entry.replace(/\/$/, ""));
@@ -638,14 +648,21 @@ export const setupWorkspace = async (
       ]);
       // Only a snapshot built from the plain image becomes the cache, so layers
       // never pile up across runs; a stale cache is rebuilt the same way.
-      if (cache && !reuse) await storeEnvironmentCache(snapshotImage(id), cache);
+      // A failed setup's environment serves this run only: as the cache it would start every later run half set up.
+      if (cache && !reuse && !setupFailure) await storeEnvironmentCache(snapshotImage(id), cache);
     });
   } finally {
     await exec("docker", ["rm", "-f", setupContainer(id)]).catch(() => undefined);
   }
   // A fresh clone has no untracked files, so everything here came from setup.
   await excludeFromDiffs(id, await untrackedFiles(id, true));
-  return { image: snapshotImage(id), baseline, setupOutputs, cache: (cache ? (reuse ? "reused" : "built") : "none") as CacheUse };
+  return {
+    image: snapshotImage(id),
+    baseline,
+    setupOutputs,
+    cache: (cache ? (reuse ? "reused" : setupFailure ? "none" : "built") : "none") as CacheUse,
+    ...(setupFailure !== undefined ? { setupFailure } : {}),
+  };
 };
 
 /**
@@ -737,6 +754,45 @@ export const prepareVerification = async (id: string, image: string, setupOutput
       {},
       SETUP_TIMEOUT_MS,
     );
+  await removeStaleCopies(id);
+};
+
+/**
+ * Deletes, from ignored files (build output, what setup made), exact copies of the files the change
+ * deletes: a build adds and updates its output but never removes it, so a renamed resource or
+ * migration stayed on the path, unlike in a clean build (row 109: dynamic-csv #40, fd068101 renamed
+ * V3__*.sql to V101 and its test found target/classes/.../V3__*.sql in all 3 verifications).
+ * A copy has the same bytes and ends with the deleted file's directory and name.
+ */
+// shortcut: output that is not a copy (a compiled class of a deleted source) stays; that needs the toolchain to name its build output.
+export const removeStaleCopies = async (id: string) => {
+  const deleted = (await changes(id)).filter((change) => change.status === "D").map((change) => change.file);
+  if (!deleted.length) return [];
+  const ignored = (await untrackedFiles(id, true, "ignored")).map((entry) => entry.replace(/\/$/, ""));
+  if (!ignored.length) return [];
+  // "<mode> blob <sha> <size>\t<path>" for each deleted file, as it is at the checked-out commit.
+  const originals = (await runDocker(id, [...SAFE_GIT_ARGS, "ls-tree", "-l", "-z", "HEAD", "--", ...deleted])).stdout
+    .split("\0")
+    .map((line) => /^\d+ blob ([0-9a-f]+) +(\d+)\t(.+)$/.exec(line))
+    .filter((match): match is RegExpExecArray => match !== null)
+    .map(([, blob, size, file]) => ({ blob, size: Number(size), tail: file.split("/").slice(-2).join("/") }));
+  if (!originals.length) return [];
+  const names = [...new Set(originals.map((original) => path.posix.basename(original.tail)))];
+  const nameTests = names.flatMap((name, i) => [...(i ? ["-o"] : []), "-name", name.replace(/[[\]*?\\]/g, "\\$&")]);
+  // An unreadable directory in the output must not fail the checks: find's exit code is ignored.
+  const found = (await runDocker(id, ["sh", "-c", 'find "$@" 2>/dev/null; exit 0', "sh", ...ignored, "-type", "f", "(", ...nameTests, ")", "-printf", "%s %p\\0"])).stdout
+    .split("\0")
+    .map((line) => /^(\d+) (.+)$/.exec(line))
+    .filter((match): match is RegExpExecArray => match !== null)
+    .map(([, size, file]) => ({ size: Number(size), file }));
+  const candidates = found.filter(({ size, file }) =>
+    originals.some((original) => original.size === size && (file === original.tail || file.endsWith(`/${original.tail}`))),
+  );
+  if (!candidates.length) return [];
+  const hashes = (await runDocker(id, [...SAFE_GIT_ARGS, "hash-object", "--no-filters", "--", ...candidates.map((candidate) => candidate.file)])).stdout.split("\n");
+  const stale = candidates.filter((candidate, i) => originals.some((original) => original.blob === hashes[i] && candidate.file.endsWith(original.tail)));
+  if (stale.length) await runDocker(id, ["rm", "-f", "--", ...stale.map((candidate) => candidate.file)]);
+  return stale.map((candidate) => candidate.file);
 };
 /**
  * Commands that return a clone to its checked-out commit: tracked changes,
@@ -779,13 +835,17 @@ export const checkoutCommit = async (id: string, sha: string) => {
   assertSafeRepo(sha);
   await runDocker(id, [...SAFE_GIT_ARGS, "checkout", "-f", "--quiet", sha]);
 };
+// --ignore-removal: a plain `add -N .` stages deletions, so no diff, review or PR showed a deleted file (row 110, dynamic-csv #40).
+const MARK_NEW_FILES = [...SAFE_GIT_ARGS, "add", "-N", "--ignore-removal", "."];
 export const gitDiff = async (id: string) => {
-  await runDocker(id, [...SAFE_GIT_ARGS, "add", "-N", "."]);
+  await runDocker(id, MARK_NEW_FILES);
   return (
     await runDocker(id, [
       ...SAFE_GIT_ARGS,
       "diff",
       "--binary",
+      // A rename as a deletion and an addition, as changes() lists it: nothing here parses "rename from".
+      "--no-renames",
       "--no-ext-diff",
       "--no-textconv",
     ])
@@ -841,7 +901,7 @@ export interface FileChange {
 
 /** The change as the diff shows it; renames appear as a deletion and an addition. */
 export const changes = async (id: string): Promise<FileChange[]> => {
-  await runDocker(id, [...SAFE_GIT_ARGS, "add", "-N", "."]);
+  await runDocker(id, MARK_NEW_FILES);
   const fields = (
     await runDocker(id, [...SAFE_GIT_ARGS, "diff", "--name-status", "--no-renames", "-z", "--no-ext-diff"])
   ).stdout

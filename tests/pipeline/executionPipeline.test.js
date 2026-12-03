@@ -531,10 +531,14 @@ test("a ticket goes from the tracker to a completed draft PR through every stage
   await recordPullRequestOutcomes();
   const checkRound = { parentExecutionId: root.id, baseSha: roundTwoBase };
   let roundTwo = await waitFor(["AWAITING_PUBLISH_APPROVAL"], 10, checkRound);
-  // Setup failed on the round's commit, passed on the PR's first base, and the agent worked on the round's commit.
-  const fallbacks = await prisma.executionEvent.findMany({ where: { type: "GRAPH_SETUP_FALLBACK", execution: { OR: [{ id: root.id }, { parentExecutionId: root.id }] } } });
-  assert.deepEqual(fallbacks.map((event) => [event.executionId, event.payload.roundSha]), [[roundTwo.id, roundTwoBase]]);
+  // Setup failed on the round's commit; its environment is kept (row 108), not set up again on the PR's first base, and the agent is told.
+  const fallbacks = await prisma.executionEvent.count({ where: { type: "GRAPH_SETUP_FALLBACK", execution: { OR: [{ id: root.id }, { parentExecutionId: root.id }] } } });
+  assert.equal(fallbacks, 0);
+  const baseline = await prisma.executionEvent.findFirstOrThrow({ where: { executionId: roundTwo.id, type: "GRAPH_BASELINE_CHECKED" } });
+  assert.equal(baseline.payload.setupFailed, true);
+  assert.deepEqual(baseline.payload.results, [{ check: "test", passed: true }]);
   const checkPrompt = model.prompts.find((text) => text.includes("follow-up round 2 "));
+  assert.match(checkPrompt, /The setup command \(test ! -f SETUP_BREAKS\) failed on this commit before your change/);
   assert.match(checkPrompt, /Feedback 1 \(request\), from the check "lint" on the pull request's latest commit:\n> The check "lint" ended with "failure"/);
   assert.match(checkPrompt, /> src\/math\.js:2 exports\.subtract has no comment above it/);
   assert.match(prComments.at(-1).body, /round 2[\s\S]*The check "lint" failed on the latest commit/);

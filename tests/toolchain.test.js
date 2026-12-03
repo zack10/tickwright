@@ -599,6 +599,29 @@ test("a round's setup that fails keeps what it fetched, runs the baseline, and n
   assert.match(describeEnvironment({ ...toolchain, checks: {} }, checks, true, [], kept.setupFailure), /The setup command \(echo tool .+\) failed on this commit before your change[\s\S]*SECRET=\*\*\*\ndoes not compile$/);
 });
 
+test("setup falls back to the commits before a red one on its branch's own line, newest first, skipping merged branches' commits", { skip: require("node:child_process").spawnSync("docker", ["version"]).status === 0 ? false : "Docker is not available" }, async (t) => {
+  const fs = require("node:fs");
+  const { execFileSync } = require("node:child_process");
+  const { firstParents, workspacePath } = require("../dist/services/workspaceService");
+  const id = `parents-test-${process.pid}`;
+  const dir = workspacePath(id);
+  fs.mkdirSync(dir, { recursive: true });
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const git = (...args) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...args], { cwd: dir, encoding: "utf8" }).trim();
+  git("init", "-q", "-b", "main");
+  for (const n of [1, 2]) git("commit", "-q", "--allow-empty", "-m", `c${n}`);
+  git("checkout", "-q", "-b", "side");
+  git("commit", "-q", "--allow-empty", "-m", "side");
+  git("checkout", "-q", "main");
+  git("commit", "-q", "--allow-empty", "-m", "c3");
+  git("merge", "-q", "--no-ff", "-m", "merge side", "side");
+  const subjects = (shas) => shas.map((sha) => git("log", "-1", "--format=%s", sha));
+
+  assert.deepEqual(subjects(await firstParents(id, git("rev-parse", "HEAD"), 3)), ["c3", "c2", "c1"]);
+  assert.deepEqual(subjects(await firstParents(id, git("rev-parse", "HEAD"), 1)), ["c3"]);
+  assert.deepEqual(await firstParents(id, git("rev-parse", "HEAD"), 0), []);
+});
+
 test("the project's devcontainer is built with its features, and nothing reaches or runs on the host", { skip: require("node:child_process").spawnSync("docker", ["version"]).status === 0 ? false : "Docker is not available" }, async (t) => {
   const fs = require("node:fs");
   const path = require("node:path");

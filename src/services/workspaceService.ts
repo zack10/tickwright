@@ -835,6 +835,15 @@ export const checkoutCommit = async (id: string, sha: string) => {
   assertSafeRepo(sha);
   await runDocker(id, [...SAFE_GIT_ARGS, "checkout", "-f", "--quiet", sha]);
 };
+/** Up to `count` commits before `sha` on its first-parent line (a branch's own merges), newest first. */
+export const firstParents = async (id: string, sha: string, count: number) => {
+  assertSafeRepo(sha);
+  if (count <= 0) return [];
+  return (await runDocker(id, [...SAFE_GIT_ARGS, "rev-list", "--first-parent", "--skip=1", "-n", String(count), sha])).stdout
+    .split("\n")
+    .map((line) => line.trim())
+    .filter(Boolean);
+};
 // --ignore-removal: a plain `add -N .` stages deletions, so no diff, review or PR showed a deleted file (row 110, dynamic-csv #40).
 const MARK_NEW_FILES = [...SAFE_GIT_ARGS, "add", "-N", "--ignore-removal", "."];
 export const gitDiff = async (id: string) => {

@@ -197,6 +197,7 @@ Request flow for the API: `routes/` → `controllers/` (wrapped in `asyncHandler
 - Never build or commit an environment (Dockerfile, devcontainer) for the user's project unless the ticket asks for it.
 - Prompts say "a checked-out repository" and receive the language, task type and check commands as variables. They do not assume the task is a bug fix.
 - Vendor logic (GitHub, Trello, a model provider) stays inside its adapter. Everything else goes through the adapter interfaces.
+- Never tune a prompt, tool or code path to one model. Failures that come from a model's reasoning go to the human approvals, not to a per-model fix. Evals use one model only as a fixed measuring stick (the user's rule, 2026-12-03).
 - Limits (sizes, timeouts, resources) are configurable per repository (`Repository.executionPolicy`), with today's values as defaults.
 - When changing Node-specific code (`workspaceService.ts`, `run_check`, `verifyWorkspace`, `repoContext.ts`, default protected paths), move it toward the toolchain model. Do not extend the npm path.
 - A newly found limitation of this kind is a new row in the roadmap's "Known limitations" table, with where it is in the code, its effect, and how it was found.

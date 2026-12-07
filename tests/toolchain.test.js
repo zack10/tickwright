@@ -468,6 +468,20 @@ test("a file the change deletes is in its diff, and its copy in build output is 
   assert.deepEqual((await changes(id)).map(({ status, file }) => `${status} ${file}`).sort(), ["A src/main/resources/db/migration/V101__counts.sql", "D src/main/resources/db/migration/V3__counts.sql", "D src/pkg/py.typed"]);
   for (const kept of ["target/classes/db/migration/V1__init.sql", "target/other/V3__counts.sql", "node_modules/dep/migration/V3__counts.sql", "node_modules/other/py.typed"])
     assert.ok(fs.existsSync(path.join(dir, kept)), `${kept}: not a copy of a deleted file, or in another directory`);
+
+  // Row 119: a file seen by a diff and then removed stayed in the index and showed as deleted (catch2-2723 e70ba5c0).
+  const listed = async () => (await changes(id)).map(({ status, file }) => `${status} ${file}`).sort();
+  const before = await listed();
+  write("tests/scratch.test", "x\n");
+  assert.deepEqual(await listed(), [...before, "A tests/scratch.test"].sort());
+  fs.rmSync(path.join(dir, "tests/scratch.test"));
+  assert.deepEqual(await listed(), before, "a file created and then removed leaves no trace");
+  assert.doesNotMatch(await gitDiff(id), /scratch\.test/);
+  // What the agent stages itself is still part of the change.
+  write("staged.txt", "x\n");
+  git("add", "staged.txt");
+  git("rm", "-q", "src/main/resources/db/migration/V1__init.sql");
+  assert.deepEqual(await listed(), [...before, "A staged.txt", "D src/main/resources/db/migration/V1__init.sql"].sort());
 });
 
 test("Docker image changes run one at a time, and a failed one does not block the next", async () => {

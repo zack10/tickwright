@@ -845,9 +845,14 @@ export const firstParents = async (id: string, sha: string, count: number) => {
     .filter(Boolean);
 };
 // --ignore-removal: a plain `add -N .` stages deletions, so no diff, review or PR showed a deleted file (row 110, dynamic-csv #40).
-const MARK_NEW_FILES = [...SAFE_GIT_ARGS, "add", "-N", "--ignore-removal", "."];
+/** Makes the index the checked-out commit plus the files that are new now, so a diff against it is the whole change. */
+const markNewFiles = async (id: string) => {
+  // Reset first: a marked file removed later stayed in the index and showed as deleted (row 119), and what the agent staged was hidden.
+  await runDocker(id, [...SAFE_GIT_ARGS, "reset", "--quiet"]);
+  await runDocker(id, [...SAFE_GIT_ARGS, "add", "-N", "--ignore-removal", "."]);
+};
 export const gitDiff = async (id: string) => {
-  await runDocker(id, MARK_NEW_FILES);
+  await markNewFiles(id);
   return (
     await runDocker(id, [
       ...SAFE_GIT_ARGS,
@@ -910,7 +915,7 @@ export interface FileChange {
 
 /** The change as the diff shows it; renames appear as a deletion and an addition. */
 export const changes = async (id: string): Promise<FileChange[]> => {
-  await runDocker(id, MARK_NEW_FILES);
+  await markNewFiles(id);
   const fields = (
     await runDocker(id, [...SAFE_GIT_ARGS, "diff", "--name-status", "--no-renames", "-z", "--no-ext-diff"])
   ).stdout

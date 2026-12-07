@@ -1026,7 +1026,8 @@ export interface CheckResult {
 export const verifyWorkspace = async (
   id: string,
   toolchain: Toolchain,
-  checks: { run: Array<{ name: string; command: string[] }>; unavailable: string[] },
+  // An optional check is evidence only: failing it is reported, never fails verification (row 113).
+  checks: { run: Array<{ name: string; command: string[]; optional?: boolean }>; unavailable: string[] },
   failingBefore: string[] = [],
   report?: ProgressReporter,
   limits?: SandboxLimits | null,
@@ -1062,13 +1063,17 @@ export const verifyWorkspace = async (
   const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
   // The whole output of the check that blocked the change, for the attempt's artifacts (row 87).
   let failure: { script: string; output: string } | undefined;
-  for (const { name, command } of checks.run)
+  for (const { name, command, optional } of checks.run)
     try {
       results.push({ script: name, passed: true, output: await run(name, command) });
     } catch (error) {
       const output = message(error);
       if (failingBefore.includes(name)) {
         results.push({ script: name, passed: false, failingBefore: true, output });
+        continue;
+      }
+      if (optional) {
+        results.push({ script: name, passed: false, output });
         continue;
       }
       try {
@@ -1116,7 +1121,8 @@ export const describeVerification = (verification: unknown) => {
     results?: CheckResult[];
   };
   const ran = (results ?? []).filter((result) => !result.unavailable).map((result) => result.script);
-  const passed = (results ?? []).filter((result) => !result.unavailable && !result.failingBefore).map((result) => result.script);
+  // An optional agent test that failed (row 113) is neither passed nor failing before.
+  const passed = (results ?? []).filter((result) => !result.unavailable && result.passed).map((result) => result.script);
   const unavailable = (results ?? []).filter((result) => result.unavailable).map((result) => result.script);
   const objections = describeReviewObjections(verification);
   const failing = describeFailingBefore(verification);

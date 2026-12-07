@@ -26,7 +26,7 @@ import {
   resolveAgentCalls,
 } from "./agentCalls";
 import type { CallModel, ReasoningEffortConfig } from "./agentCalls";
-import { ANSWER_FINDING_TOOL, RequestedTest, ReviewVerdict, SANDBOX_TOOLS, agentTestCheck, describeLocation, describeReproduction, touchesFinding } from "../sandbox/tools";
+import { ANSWER_FINDING_TOOL, RequestedTest, ReviewVerdict, SANDBOX_TOOLS, agentTestCheck, describeLocation, describeReproduction, otherTestCommands, touchesFinding } from "../sandbox/tools";
 import { REVIEW_MAX_TOKENS, reviewOutcome, runReviewer } from "./reviewer";
 import { describeFailedCheck, keepFailedCheck } from "./failedCheck";
 import {
@@ -194,6 +194,8 @@ const ExecutionGraphState = Annotation.Root({
   }),
   // The command whose failure showed the problem ("" if none); verification runs it again.
   reproductionCommand: Annotation<string>({ reducer: (_current, update) => update, default: () => "" }),
+  /** The agent's passing commands for its other test files; verification replays them too (row 113). */
+  testCommands: Annotation<string[]>({ reducer: (_current, update) => update, default: () => [] }),
   // Attempts that finished "done" without changing a file, and the last one's summary: when every attempt did, a round answers instead of blocking (row 106).
   unchangedFinishes: Annotation<number>({ reducer: (_current, update) => update, default: () => 0 }),
   unchangedSummary: Annotation<string>({ reducer: (_current, update) => update, default: () => "" }),
@@ -852,7 +854,14 @@ const agentLoop = async (state: GraphState): Promise<typeof ExecutionGraphState.
         (unmet ? `\nThe last review asked for tests the agent's test files still do not reach:\n${unmet.join("\n")}` : "");
       // Continuing from kept changes, the command that showed the problem may be the last attempt's.
       const reproductionCommand = ctx.reproduction.command ?? (state.keepChanges ? state.reproductionCommand : "");
-      return { attemptNumber, attemptId: attempt.id, attemptLog, keepChanges, reproduction, reproductionCommand, route: "implemented" as GraphRoute };
+      const testFiles = changed.filter((file) => isTestFile(toolchain, file));
+      const testCommands = [
+        ...new Set([
+          ...(state.keepChanges ? state.testCommands : []),
+          ...otherTestCommands(ctx.reproduction.passed, testFiles, reproductionCommand, changed.filter((file) => !testFiles.includes(file))),
+        ]),
+      ].filter((command) => command !== reproductionCommand);
+      return { attemptNumber, attemptId: attempt.id, attemptLog, keepChanges, reproduction, reproductionCommand, testCommands, route: "implemented" as GraphRoute };
     }
     failure = `The agent called finish without changing any files: ${outcome.summary}`;
     unchanged = { unchangedFinishes: state.unchangedFinishes + 1, unchangedSummary: outcome.summary };
@@ -1020,13 +1029,16 @@ const verifyChange = async (state: typeof ExecutionGraphState.State) => {
   await prepareVerification(state.executionId, toolchain.image, state.setupOutputs);
   const checks = selectChecks(toolchain, execution.repository.verificationConfig);
   // The agent's own test runs too, after the repository's checks have built the change.
-  const agentTest = agentTestCheck({ command: state.reproductionCommand });
+  // The first command must pass, as before; the others are evidence for the reviewer, as a command the agent
+  // ran by hand may need what its sandbox had (CLAUDE.md mistake 11), and failing one must not block a correct fix.
+  const first = agentTestCheck({ command: state.reproductionCommand });
+  const agentTests = [...(first ? [first] : []), ...state.testCommands.map((command) => ({ ...agentTestCheck({ command })!, optional: true }))];
   const runsAlready = (command: string[]) => checks.run.some((check) => check.command.join(" ") === command.join(" ") || check.command.join(" ") === command[2]);
   // The failed check's whole output goes to the attempt's artifacts, never into the graph's state.
   const { failure, ...verification } = await verifyWorkspace(
     state.executionId,
     toolchain,
-    agentTest && !runsAlready(agentTest.command) ? { ...checks, run: [...checks.run, agentTest] } : checks,
+    { ...checks, run: [...checks.run, ...agentTests.filter((test) => !runsAlready(test.command))] },
     Object.keys(state.failingBefore),
     reportProgress(state.executionId),
     execution.repository.executionPolicy as RepositoryPolicy | null,
@@ -1191,7 +1203,7 @@ export const describeChecksRun = (verification: unknown) => {
   const ran = (results ?? []).filter((result) => !result.unavailable);
   if (!ran.length) return "No checks ran: nothing about this change was tested.";
   return ran
-    .map((result) => `- ${result.script}: ${result.failingBefore ? "failed, as it already did on the unmodified code" : "passed"}`)
+    .map((result) => `- ${result.script}: ${result.passed ? "passed" : result.failingBefore ? "failed, as it already did on the unmodified code" : "failed"}`)
     .join("\n");
 };
 

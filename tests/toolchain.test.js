@@ -386,6 +386,16 @@ test("verification does not block on a check that already failed before the chan
     "the failure is recorded and the next check still runs",
   );
 
+  // Row 113: the agent's other test commands are evidence only; one that fails is reported, the next still runs.
+  const evidence = await verifyWorkspace(id, toolchain, { run: [{ ...check("agent's test (other)", "exit 1"), optional: true }, check("lint", "true")], unavailable: [] });
+  assert.equal(evidence.passed, true, "an optional check never blocks");
+  assert.deepEqual(evidence.results.map(({ script, passed, failingBefore }) => ({ script, passed, failingBefore })), [
+    { script: "agent's test (other)", passed: false, failingBefore: undefined },
+    { script: "lint", passed: true, failingBefore: undefined },
+  ]);
+  const { describeChecksRun } = require("../dist/services/agentGraph/executionGraph");
+  assert.equal(describeChecksRun(evidence), "- agent's test (other): failed\n- lint: passed", "the reviewer sees it failed, so it is no evidence");
+
   const broken = await verifyWorkspace(id, toolchain, { run: [check("lint", "exit 2"), check("test", "true")], unavailable: [] }, ["test"]);
   assert.equal(broken.passed, false, "a check that passed before still blocks");
   assert.deepEqual(broken.results.map((result) => result.script), ["lint"]);

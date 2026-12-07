@@ -278,3 +278,8 @@ test("the PR body says the checks were proposed by the agent and how to approve 
   assert.match(text, /POST \/api\/repositories\/repo-1\/environment\/approve` with `\{ "proposalHash": "a{64}" \}`/);
   assert.doesNotMatch(describeVerification({ checksRun: 1, results: [] }), /proposed/);
 });
+
+test("the PR body lists as passed only the checks that passed, not an agent test that failed as evidence (row 113)", () => {
+  const text = describeVerification({ checksRun: 2, results: [{ script: "test", passed: true, output: "" }, { script: "agent's test (other)", passed: false, output: "" }] });
+  assert.match(text, /^Checks passed: test\.$/m);
+});

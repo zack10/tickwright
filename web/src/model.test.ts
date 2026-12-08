@@ -1,0 +1,126 @@
+// All data here is made up: the repository is public, and real runs hold other projects' tickets and code.
+import { describe, expect, it } from "vitest";
+import { refusal } from "../relay";
+import { buildSteps, callOutcome, parseDiff, pullRequestUrl, RunEvent, statusInfo, ToolCall } from "./model";
+
+const at = (second: number) => `2026-01-01T00:00:${String(second).padStart(2, "0")}.000Z`;
+const event = (sequence: number, type: string, payload: Record<string, unknown> = {}): RunEvent => ({ sequence, type, payload, createdAt: at(sequence) });
+const call = (over: Partial<ToolCall>): ToolCall => ({ id: "c", attemptId: "one", name: "run_command", status: "COMPLETED", input: {}, output: "", truncated: false, createdAt: at(0), ...over });
+
+describe("the relay", () => {
+  const id = "00000000-0000-4000-8000-000000000000";
+  it("passes only the reads the page makes", () => {
+    for (const url of ["/api/executions", "/api/repositories", `/api/executions?repositoryId=${id}`, `/api/executions/${id}`, `/api/executions/${id}/tool-calls`, `/api/executions/${id}/diff`])
+      expect(refusal("GET", url, "localhost:5180")).toBeNull();
+    for (const url of ["/api/integrations", "/api/agents", `/api/repositories/${id}`, `/api/executions/${id}/cancel`, "/api/executions?x=1", `/api/executions?repositoryId=${id}&x=1`, `/api/executions/${id}/../agents`, "/api/executions/%2e%2e"])
+      expect(refusal("GET", url, "localhost:5180")?.status).toBe(404);
+  });
+  it("refuses every write", () => {
+    for (const method of ["POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS", undefined])
+      expect(refusal(method, "/api/executions", "127.0.0.1:5180")?.status).toBe(405);
+  });
+  it("refuses another name for this machine", () => {
+    for (const host of ["evil.example", "localhost.evil.example:5180", undefined]) expect(refusal("GET", "/api/executions", host)?.status).toBe(403);
+  });
+});
+
+describe("a run's steps", () => {
+  const plans = [{ version: 1, summary: "Do it", acceptanceCriteria: ["works"], tasks: [{ attempts: [{ id: "one", error: "the test check failed" }, { id: "two", error: null }] }] }];
+  const events = [
+    event(1, "EXECUTION_CREATED"),
+    event(2, "PLAN_WRITTEN", { version: 1 }),
+    event(3, "GRAPH_CONTEXT_LOADED"),
+    event(4, "GRAPH_ATTEMPT_STARTED", { attemptId: "one", attemptNumber: 1 }),
+    event(5, "GRAPH_AGENT_STEP"),
+    event(6, "GRAPH_AGENT_FINISHED", { attemptNumber: 1 }),
+    event(7, "GRAPH_VERIFICATION_FAILED"),
+    event(8, "GRAPH_ATTEMPT_STARTED", { attemptId: "two", attemptNumber: 2 }),
+    event(9, "SOMETHING_NEW", { reason: "later" }),
+  ];
+  const calls = [call({ id: "a", createdAt: at(5) }), call({ id: "review", createdAt: at(7) }), call({ id: "b", attemptId: "two", createdAt: at(9) })];
+  const groups = buildSteps({ events, plans, status: "RUNNING" }, calls);
+
+  it("groups the plan, the setup and each attempt", () => {
+    expect(groups.map((group) => group.name)).toEqual(["Plan", "Setup", "Run, attempt 1", "Run, attempt 2"]);
+  });
+  it("gives the agent only the calls it made before finishing", () => {
+    expect(groups[2].steps[0].calls?.map((item) => item.id)).toEqual(["a"]);
+    expect(groups[3].steps[0].calls?.map((item) => item.id)).toEqual(["b"]);
+  });
+  it("says what failed on a failed step", () => {
+    const failed = groups[2].steps.find((step) => step.label === "Verify in a new container");
+    expect(failed?.status).toBe("Failed");
+    expect(failed?.facts).toContainEqual({ name: "what failed", value: "the test check failed" });
+  });
+  it("keeps two attempts numbered 1 apart, as after a rejected change", () => {
+    const again = buildSteps(
+      {
+        plans,
+        status: "COMPLETED",
+        events: [
+          event(1, "GRAPH_ATTEMPT_STARTED", { attemptId: "one", attemptNumber: 1 }),
+          event(2, "GRAPH_AGENT_FINISHED", { attemptNumber: 1 }),
+          event(3, "GRAPH_ATTEMPT_STARTED", { attemptId: "redo", attemptNumber: 1 }),
+          event(5, "GRAPH_AGENT_FINISHED", { attemptNumber: 1 }),
+        ],
+      },
+      [call({ id: "old", createdAt: at(1) }), call({ id: "new", attemptId: "redo", createdAt: at(4) })],
+    );
+    expect(again.map((group) => group.steps[0].calls?.map((item) => item.id))).toEqual([["old"], ["new"]]);
+    expect(new Set(again.map((group) => group.id)).size).toBe(2);
+  });
+  it("puts the reviewer's calls under the review, and files a rejected change's new plan apart", () => {
+    const rejected = buildSteps(
+      {
+        plans,
+        status: "RUNNING",
+        events: [
+          event(1, "GRAPH_ATTEMPT_STARTED", { attemptId: "one", attemptNumber: 1 }),
+          event(2, "GRAPH_AGENT_FINISHED", { attemptNumber: 1 }),
+          event(4, "GRAPH_DIFF_REVIEW_PASSED"),
+          event(5, "CHANGE_REVISION_REQUESTED"),
+          event(6, "PLAN_APPROVED"),
+          event(7, "GRAPH_TOOLCHAIN_RESOLVED"),
+        ],
+      },
+      [call({ id: "read", name: "read_file", createdAt: at(3) })],
+    );
+    expect(rejected.map((group) => group.name)).toEqual(["Run, attempt 1", "Plan again", "Setup"]);
+    expect(rejected[0].steps.find((step) => step.label === "Review the diff")?.calls?.map((item) => item.id)).toEqual(["read"]);
+  });
+  it("shows an event it does not know by its name, with its fields", () => {
+    expect(groups[3].steps[1]).toMatchObject({ label: "SOMETHING_NEW", facts: [{ name: "reason", value: "later" }] });
+  });
+});
+
+describe("what a call is labelled", () => {
+  it("reads a command's own verdict, since a failed test is still a completed call", () => {
+    expect(callOutcome(call({ output: "$ make test\nFAILED (exit code 2)\nboom" }))?.label).toBe("Failed");
+    expect(callOutcome(call({ name: "run_check", output: "test check: PASSED\nok" }))?.label).toBe("Passed");
+    expect(callOutcome(call({ output: "$ sleep 999\nTIMED OUT after 120s" }))?.label).toBe("Timed out");
+    expect(callOutcome(call({ output: "$ echo\nnothing to say" }))).toBeNull();
+  });
+  it("shows a refused call and makes no claim about a file read", () => {
+    expect(callOutcome(call({ name: "edit_file", status: "DENIED" }))?.label).toBe("Refused");
+    expect(callOutcome(call({ name: "read_file", output: "PASSED" }))).toBeNull();
+  });
+});
+
+describe("the diff", () => {
+  it("numbers each side and counts what was added and removed", () => {
+    const [changed, added] = parseDiff("diff --git a/a.txt b/a.txt\nindex 1..2 100644\n--- a/a.txt\n+++ b/a.txt\n@@ -1,2 +1,2 @@\n same\n-old\n+new\ndiff --git a/b.txt b/b.txt\nnew file mode 100644\n--- /dev/null\n+++ b/b.txt\n@@ -0,0 +1 @@\n++plus\n\\ No newline at end of file\n");
+    expect(changed).toMatchObject({ path: "a.txt", kind: "Changed", added: 1, removed: 1 });
+    expect(changed.lines.slice(1)).toEqual([
+      { type: "ctx", old: 1, new: 1, text: "same" },
+      { type: "del", old: 2, text: "old" },
+      { type: "add", new: 2, text: "new" },
+    ]);
+    expect(added).toMatchObject({ path: "b.txt", kind: "New", added: 1, removed: 0 });
+    expect(added.lines[1].text).toBe("+plus");
+  });
+});
+
+it("links only to an https pull request and keeps an unknown status readable", () => {
+  expect(pullRequestUrl({ artifacts: [{ type: "PULL_REQUEST", storagePath: "javascript:alert(1)" }] })).toBeUndefined();
+  expect(statusInfo("SOMETHING").label).toBe("SOMETHING");
+});

@@ -1,0 +1,309 @@
+// Turns what the API stores into what the screens show. Nothing here claims more than the records say.
+
+export interface RunRow {
+  id: string;
+  status: string;
+  ticketTitle: string | null;
+  workItem?: { title: string } | null;
+  repository?: { owner: string; name: string } | null;
+  parentExecutionId: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface RunEvent {
+  sequence: number;
+  type: string;
+  payload: Record<string, unknown>;
+  createdAt: string;
+}
+
+export interface Run extends RunRow {
+  lastError: string | null;
+  branchName: string | null;
+  events: RunEvent[];
+  plans: Array<{ version: number; summary: string; acceptanceCriteria: unknown; tasks: Array<{ attempts: Array<{ id: string; error: string | null }> }> }>;
+  approvals: Array<{ type: string; status: string; actor: string | null; comment: string | null; requestedAt: string; decidedAt: string | null }>;
+  artifacts: Array<{ type: string; storagePath: string }>;
+  usage: Array<{ model: string; calls: number; inputTokens: number; cachedInputTokens: number; outputTokens: number }>;
+}
+
+export interface ToolCall {
+  id: string;
+  attemptId: string;
+  name: string;
+  status: string;
+  input: Record<string, unknown> | null;
+  output: string | null;
+  truncated: boolean;
+  createdAt: string;
+}
+
+export type Tone = "ok" | "warn" | "danger" | "accent" | "muted";
+export type Group = "running" | "waiting" | "blocked" | "done";
+
+const STATUSES: Record<string, [string, Group, Tone]> = {
+  INGESTED: ["Picked up", "running", "muted"],
+  PLANNING: ["Planning", "running", "accent"],
+  AWAITING_PLAN_APPROVAL: ["Plan waiting for you", "waiting", "warn"],
+  QUEUED: ["Queued", "running", "muted"],
+  RUNNING: ["Agent working", "running", "accent"],
+  VERIFYING: ["Verifying", "running", "accent"],
+  AWAITING_PUBLISH_APPROVAL: ["Change waiting for you", "waiting", "warn"],
+  PUBLISHING: ["Publishing", "running", "accent"],
+  COMPLETED: ["Done", "done", "ok"],
+  BLOCKED: ["Blocked", "blocked", "danger"],
+  FAILED: ["Failed", "blocked", "danger"],
+  CANCELED: ["Canceled", "done", "muted"],
+};
+
+export const statusInfo = (status: string) => {
+  const [label, group, tone] = STATUSES[status] ?? [status, "running", "muted"];
+  return { label, group, tone };
+};
+
+export const hasEnded = (status: string) => ["COMPLETED", "BLOCKED", "FAILED", "CANCELED"].includes(status);
+
+export const titleOf = (run: RunRow) => run.ticketTitle || run.workItem?.title || "(no title)";
+export const repositoryOf = (run: RunRow) => (run.repository ? `${run.repository.owner}/${run.repository.name}` : "");
+
+export const ago = (iso: string, now = Date.now()) => {
+  const minutes = Math.max(0, Math.round((now - Date.parse(iso)) / 60_000));
+  if (minutes < 1) return "now";
+  if (minutes < 60) return `${minutes} min`;
+  if (minutes < 48 * 60) return `${Math.round(minutes / 60)} h`;
+  return `${Math.round(minutes / 1440)} d`;
+};
+
+const TITLES: Record<string, string> = {
+  EXECUTION_CREATED: "Ticket picked up",
+  GRAPH_TICKET_TRIAGED: "Triage",
+  PLAN_REQUIREMENTS_LISTED: "Requirements listed",
+  PLAN_WRITTEN: "Plan written",
+  PLAN_SUBMITTED: "Plan submitted",
+  PLAN_REVISION_REQUESTED: "Changes to the plan asked for",
+  GRAPH_CONTEXT_LOADED: "Load context",
+  GRAPH_TOOLCHAIN_RESOLVED: "Resolve the environment",
+  GRAPH_ENVIRONMENT_BUILT: "Build the environment",
+  GRAPH_ENVIRONMENT_DISCOVERED: "Discover the environment",
+  GRAPH_SETUP_FALLBACK: "Setup fell back",
+  GRAPH_REPOSITORY_INSPECTED: "Inspect repository",
+  GRAPH_BASELINE_CHECKED: "Checks before the change",
+  GRAPH_INTERNAL_PLAN_CREATED: "Internal plan",
+  GRAPH_AGENT_FINISHED: "Agent finished",
+  GRAPH_OUTPUT_REJECTED: "Agent output rejected",
+  GRAPH_POLICY_PASSED: "Check policy on the diff",
+  GRAPH_POLICY_FAILED: "Check policy on the diff",
+  GRAPH_VERIFICATION_PASSED: "Verify in a new container",
+  GRAPH_VERIFICATION_FAILED: "Verify in a new container",
+  GRAPH_FAILURE_ANALYZED: "Analyse the failure",
+  GRAPH_DIFF_REVIEW_PASSED: "Review the diff",
+  GRAPH_DIFF_REVIEW_FAILED: "Review the diff",
+  GRAPH_DIFF_ARTIFACT_CREATED: "Change ready",
+  GRAPH_BLOCKED: "Blocked",
+  GRAPH_RESUMED: "Resumed",
+  EXECUTION_FAILED: "Failed",
+  EXECUTION_CANCELED: "Canceled",
+  PUBLISHED: "Draft pull request opened",
+  PULL_REQUEST_OUTCOME: "Pull request outcome",
+  PULL_REQUEST_OUTCOME_REOPENED: "Outcome read again",
+  PULL_REQUEST_REOPENED: "Pull request reopened",
+  PULL_REQUEST_CONFLICT: "Conflict with the target branch",
+  PLAN_APPROVED: "Plan approved",
+  PUBLISH_APPROVED: "Change approved",
+  PUBLISH_REJECTED: "Change rejected",
+  CHANGE_REVISION_REQUESTED: "Changes to the change asked for",
+  EXECUTION_RETRIED: "Tried again",
+  FOLLOW_UP_CREATED: "Follow-up round created",
+  FOLLOW_UP_STARTED: "Follow-up round started",
+  FOLLOW_UP_FAILED_FEEDBACK: "Feedback handed back",
+  FOLLOW_UP_LIMIT_REACHED: "Round limit reached",
+  GRAPH_FEEDBACK_ANSWERED: "Feedback answered",
+  GRAPH_FINDINGS_ANSWERED: "Findings answered",
+  GRAPH_FINDING_TESTS_UNPROVEN: "Finding tests did not prove the fix",
+};
+
+const SETUP = new Set(["GRAPH_TOOLCHAIN_RESOLVED", "GRAPH_ENVIRONMENT_DISCOVERED", "GRAPH_SETUP_FALLBACK", "GRAPH_CONTEXT_LOADED"]);
+
+// Counted or folded into another step, not listed one by one.
+const FOLDED = new Set(["GRAPH_AGENT_STEP", "GRAPH_REVIEW_STEP", "PLAN_STEP", "GRAPH_STEP_PROGRESS", "GRAPH_ATTEMPT_STARTED"]);
+const HIDDEN_KEYS = new Set(["attemptId", "planId", "workItemId", "promptVersion", "promptVersions", "usage", "snapshotHash", "sha256", "attemptNumber", "attemptBudget"]);
+
+const text = (value: unknown): string => {
+  if (typeof value === "string") return value;
+  if (Array.isArray(value) && value.every((item) => typeof item === "string")) return value.join("\n");
+  return JSON.stringify(value, null, 1);
+};
+
+/** An event's own fields, so nothing is lost for an event this page does not know. */
+export const factsOf = (payload: Record<string, unknown> = {}) =>
+  Object.entries(payload)
+    .filter(([key, value]) => !HIDDEN_KEYS.has(key) && value !== null && value !== "" && !(Array.isArray(value) && !value.length))
+    .map(([key, value]) => ({ name: key.replace(/([a-z])([A-Z])/g, "$1 $2").toLowerCase(), value: text(value) }));
+
+export interface Step {
+  id: string;
+  label: string;
+  status: string;
+  tone: Tone;
+  at: string;
+  facts: Array<{ name: string; value: string }>;
+  calls?: ToolCall[];
+}
+
+export interface StepGroup {
+  id: string;
+  name: string;
+  attempt?: number;
+  steps: Step[];
+}
+
+const stepOf = (event: RunEvent): Step => {
+  const declined = event.payload.decision === "decline";
+  const failed = /_FAILED$|_BLOCKED$|_OUTPUT_REJECTED$/.test(event.type);
+  const passed = /_PASSED$/.test(event.type);
+  return {
+    id: String(event.sequence),
+    label: TITLES[event.type] ?? event.type,
+    status: declined ? "Declined" : failed && event.type !== "GRAPH_BLOCKED" ? "Failed" : passed ? "Passed" : "",
+    tone: failed || declined || event.type === "PUBLISH_REJECTED" ? "danger" : passed ? "ok" : "muted",
+    at: event.createdAt,
+    facts: factsOf(event.payload),
+  };
+};
+
+/** The run's steps in order: the plan, then one group per attempt, then what came after. */
+export const buildSteps = (run: Pick<Run, "events" | "plans" | "status">, calls: ToolCall[]): StepGroup[] => {
+  const events = [...run.events].sort((a, b) => a.sequence - b.sequence);
+  const groups: StepGroup[] = [{ id: "plan", name: "Plan", steps: [] }];
+  // By id, not number: after a rejected change or a retry, a run has a second "attempt 1".
+  const errors = new Map(run.plans.flatMap((plan) => plan.tasks.flatMap((task) => task.attempts.map((attempt) => [attempt.id, attempt.error] as const))));
+  let attempt = "";
+
+  const unclaimed = (group: StepGroup, id: string) => {
+    const claimed = new Set(group.steps.flatMap((step) => step.calls ?? []));
+    return calls.filter((call) => call.attemptId === id && !claimed.has(call));
+  };
+
+  const attemptSteps = (id: string, number: number, started: RunEvent) => {
+    const finished = events.find((event) => event.sequence > started.sequence && event.type === "GRAPH_AGENT_FINISHED" && event.payload.attemptNumber === number);
+    const mine = calls.filter((call) => call.attemptId === id);
+    // The reviewer's reads are recorded under the same attempt; the agent's end at its finish event.
+    const worked = finished ? mine.filter((call) => call.createdAt <= finished.createdAt) : mine;
+    return {
+      id: `work-${id}`,
+      label: "Agent works",
+      status: `${worked.length} tool call${worked.length === 1 ? "" : "s"}`,
+      tone: "muted" as Tone,
+      at: started.createdAt,
+      facts: [],
+      calls: worked,
+    };
+  };
+
+  for (const event of events) {
+    const last = groups[groups.length - 1];
+    if (event.type === "CHANGE_REVISION_REQUESTED") groups.push({ id: `plan-${event.sequence}`, name: "Plan again", steps: [] });
+    else if (SETUP.has(event.type) && last.name !== "Setup") groups.push({ id: `setup-${event.sequence}`, name: "Setup", steps: [] });
+    if (event.type === "GRAPH_ATTEMPT_STARTED") {
+      attempt = String(event.payload.attemptId);
+      const number = Number(event.payload.attemptNumber);
+      groups.push({ id: attempt, name: `Run, attempt ${number}`, attempt: number, steps: [attemptSteps(attempt, number, event)] });
+      continue;
+    }
+    if (FOLDED.has(event.type)) continue;
+    const step = stepOf(event);
+    const group = groups[groups.length - 1];
+    const error = group.attempt ? errors.get(attempt) : null;
+    // An attempt can fail with no failed check; its error then shows only where it was analysed.
+    if (error && (step.tone === "danger" || event.type === "GRAPH_FAILURE_ANALYZED")) step.facts.push({ name: "what failed", value: error });
+    // The reviewer reads files under the same attempt, after the agent finished.
+    if (event.type.startsWith("GRAPH_DIFF_REVIEW_") && group.attempt) step.calls = unclaimed(group, attempt).filter((call) => call.createdAt <= event.createdAt);
+    if (event.type === "PLAN_WRITTEN") {
+      const plan = run.plans.find((candidate) => candidate.version === event.payload.version);
+      if (plan) step.facts.unshift({ name: "summary", value: plan.summary }, { name: "must hold", value: text(plan.acceptanceCriteria) });
+    }
+    groups[groups.length - 1].steps.push(step);
+  }
+
+  // A review still going has calls and no result yet.
+  for (const group of groups.filter((candidate) => candidate.attempt)) {
+    const rest = unclaimed(group, group.id);
+    if (rest.length)
+      group.steps.push({ id: `review-${group.id}`, label: "Review the diff", status: `${rest.length} tool calls`, tone: "muted", at: rest[0].createdAt, facts: [], calls: rest });
+  }
+
+  // A long setup or check reports progress; show the latest while the run is going.
+  const progress = events.filter((event) => event.type === "GRAPH_STEP_PROGRESS").pop();
+  if (progress && !hasEnded(run.status) && progress.sequence === events[events.length - 1].sequence)
+    groups[groups.length - 1].steps.push({ ...stepOf(progress), label: "In progress", status: "Running", tone: "accent" });
+  return groups.filter((group) => group.steps.length);
+};
+
+/** What a call did, for its one-line summary. */
+export const callSummary = (call: ToolCall) => {
+  const input = call.input ?? {};
+  return String(input.command ?? input.path ?? input.check ?? input.query ?? input.status ?? input.reason ?? "");
+};
+
+/** The label of a call. A command that ran is COMPLETED whether its tests passed or not, so read its own verdict. */
+export const callOutcome = (call: ToolCall): { label: string; tone: Tone } | null => {
+  if (call.status === "DENIED") return { label: "Refused", tone: "warn" };
+  if (call.status === "FAILED") return { label: "Error", tone: "danger" };
+  if (call.status !== "COMPLETED") return { label: "Running", tone: "accent" };
+  if (call.name !== "run_command" && call.name !== "run_check") return null;
+  const verdict = /(?:^|check: )(PASSED|FAILED \(exit code -?\d+\)|TIMED OUT after [\d.]+s)$/m.exec(call.output ?? "")?.[1];
+  if (!verdict) return null;
+  if (verdict === "PASSED") return { label: "Passed", tone: "ok" };
+  return { label: verdict.startsWith("FAILED") ? "Failed" : "Timed out", tone: "danger" };
+};
+
+export const pullRequestUrl = (run: Pick<Run, "artifacts">) =>
+  run.artifacts.filter((artifact) => artifact.type === "PULL_REQUEST" && artifact.storagePath.startsWith("https://")).pop()?.storagePath;
+
+export interface DiffLine {
+  type: "hunk" | "add" | "del" | "ctx";
+  old?: number;
+  new?: number;
+  text: string;
+}
+
+export interface DiffFile {
+  path: string;
+  kind: "New" | "Deleted" | "Changed";
+  added: number;
+  removed: number;
+  lines: DiffLine[];
+}
+
+export const parseDiff = (diff: string): DiffFile[] =>
+  diff
+    .split(/^(?=diff --git )/m)
+    .filter((part) => part.startsWith("diff --git "))
+    .map((part) => {
+      const rows = part.replace(/\n$/, "").split("\n");
+      const path = /^diff --git a\/.+ b\/(.+)$/.exec(rows[0])?.[1] ?? rows[0];
+      const header = rows.slice(0, rows.findIndex((row) => row.startsWith("@@")) >>> 0);
+      const kind = header.some((row) => row.startsWith("new file")) ? "New" : header.some((row) => row.startsWith("deleted file")) ? "Deleted" : "Changed";
+      const file: DiffFile = { path, kind, added: 0, removed: 0, lines: [] };
+      let before = 0;
+      let after = 0;
+      let inHunk = false;
+      for (const row of rows) {
+        const hunk = /^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/.exec(row);
+        if (hunk) {
+          before = Number(hunk[1]);
+          after = Number(hunk[2]);
+          inHunk = true;
+          file.lines.push({ type: "hunk", text: row });
+        } else if (!inHunk || row.startsWith("\\")) continue;
+        else if (row.startsWith("+")) {
+          file.added += 1;
+          file.lines.push({ type: "add", new: after++, text: row.slice(1) });
+        } else if (row.startsWith("-")) {
+          file.removed += 1;
+          file.lines.push({ type: "del", old: before++, text: row.slice(1) });
+        } else file.lines.push({ type: "ctx", old: before++, new: after++, text: row.slice(1) });
+      }
+      return file;
+    });

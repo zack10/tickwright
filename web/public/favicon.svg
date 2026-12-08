@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#3F4FD9" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+  <!-- The tab bar follows the system's theme, not the page's. -->
+  <style>@media (prefers-color-scheme: dark) { path { stroke: #8E9BFF; } }</style>
+  <path d="M4 7h10M4 12h16M4 17h7M16 15l2.5 2.5L22 13"/>
+</svg>

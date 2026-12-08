@@ -3,7 +3,7 @@ import { all, createLowlight } from "lowlight";
 import { describe, expect, it } from "vitest";
 import { refusal } from "../relay";
 import { colour, languageOf } from "./highlight";
-import { buildSteps, callOutcome, parseDiff, pullRequestUrl, RunEvent, statusInfo, ToolCall, verdictOf } from "./model";
+import { buildSteps, byTicket, callOutcome, outcomeInfo, parseDiff, pullRequestUrl, RunEvent, RunRow, statusInfo, ToolCall, verdictOf } from "./model";
 
 const at = (second: number) => `2026-01-01T00:00:${String(second).padStart(2, "0")}.000Z`;
 const event = (sequence: number, type: string, payload: Record<string, unknown> = {}): RunEvent => ({ sequence, type, payload, createdAt: at(sequence) });
@@ -12,7 +12,7 @@ const call = (over: Partial<ToolCall>): ToolCall => ({ id: "c", attemptId: "one"
 describe("the relay", () => {
   const id = "00000000-0000-4000-8000-000000000000";
   it("passes only the reads the page makes", () => {
-    for (const url of ["/api/executions", "/api/repositories", `/api/executions?repositoryId=${id}`, `/api/executions/${id}`, `/api/executions/${id}/tool-calls`, `/api/executions/${id}/diff`])
+    for (const url of ["/api/executions", "/api/repositories", `/api/executions?repositoryId=${id}`, `/api/executions?workItemId=${id}`, `/api/executions/${id}`, `/api/executions/${id}/tool-calls`, `/api/executions/${id}/diff`])
       expect(refusal("GET", url, "localhost:5180")).toBeNull();
     for (const url of ["/api/integrations", "/api/agents", `/api/repositories/${id}`, `/api/executions/${id}/cancel`, "/api/executions?x=1", `/api/executions?repositoryId=${id}&x=1`, `/api/executions/${id}/../agents`, "/api/executions/%2e%2e"])
       expect(refusal("GET", url, "localhost:5180")?.status).toBe(404);
@@ -148,6 +148,35 @@ it("colours each side of a hunk whole, and keeps every line's text", () => {
   const tokens = colour(file.lines, (code) => lowlight.highlight(languageOf(file.path), code));
   for (const line of file.lines.slice(1)) expect(tokens.get(line)?.map((token) => token.text).join("")).toBe(line.text);
   expect(tokens.get(file.lines[3])?.[0].className).toBe("hljs-comment");
+});
+
+it("shows a ticket once, spoken for by the run waiting for a person, else the newest", () => {
+  const row = (id: string, workItemId: string, status: string, day: number) => ({ id, workItemId, status, createdAt: `2026-12-0${day}T00:00:00Z` }) as RunRow;
+  const tickets = byTicket([
+    row("old-waiting", "a", "AWAITING_PUBLISH_APPROVAL", 1),
+    row("first", "b", "COMPLETED", 2),
+    row("newer", "a", "BLOCKED", 3),
+    row("last", "b", "CANCELED", 4),
+  ]);
+  expect(tickets.map(({ lead, runs }) => [lead.id, runs.map((run) => run.id)])).toEqual([
+    ["last", ["last", "first"]],
+    ["old-waiting", ["newer", "old-waiting"]],
+  ]);
+});
+
+it("says what became of a ticket's pull request, and counts runs the list did not load", () => {
+  const outcome = { state: "MERGED", mergedAsWritten: true };
+  const runs = [
+    { id: "round", workItemId: "a", status: "CANCELED", createdAt: "2026-12-02", outcome: null },
+    { id: "root", workItemId: "a", status: "COMPLETED", createdAt: "2026-12-01", outcome, workItem: { title: "t", _count: { executions: 5 } } },
+  ] as RunRow[];
+  expect(byTicket(runs)[0]).toMatchObject({ outcome, total: 5 });
+  expect([outcome, { state: "MERGED", mergedAsWritten: false }, { state: "MERGED", mergedAsWritten: null }, { state: "CLOSED", mergedAsWritten: false }].map((item) => outcomeInfo(item).label)).toEqual([
+    "Merged as written",
+    "Merged with edits",
+    "Merged",
+    "Closed unmerged",
+  ]);
 });
 
 it("links only to an https pull request and keeps an unknown status readable", () => {

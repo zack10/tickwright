@@ -5,7 +5,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 const ID = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
 const READS = [
   new RegExp("^/api/repositories$"),
-  new RegExp(`^/api/executions(\\?repositoryId=${ID})?$`),
+  new RegExp(`^/api/executions(\\?(repositoryId|workItemId)=${ID})?$`),
   new RegExp(`^/api/executions/${ID}(/tool-calls|/diff)?$`),
 ];
 // A site that points its own domain at this machine sends its own name here.

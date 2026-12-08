@@ -1,10 +1,18 @@
 // Turns what the API stores into what the screens show. Nothing here claims more than the records say.
 
+/** What became of a run's pull request. `mergedAsWritten` is null when it could not be told. */
+export interface Outcome {
+  state: string;
+  mergedAsWritten: boolean | null;
+}
+
 export interface RunRow {
   id: string;
+  workItemId: string;
   status: string;
   ticketTitle: string | null;
-  workItem?: { title: string } | null;
+  workItem?: { title: string; _count?: { executions: number } } | null;
+  outcome?: Outcome | null;
   repository?: { owner: string; name: string } | null;
   parentExecutionId: string | null;
   createdAt: string;
@@ -66,6 +74,30 @@ export const hasEnded = (status: string) => ["COMPLETED", "BLOCKED", "FAILED", "
 
 export const titleOf = (run: RunRow) => run.ticketTitle || run.workItem?.title || "(no title)";
 export const repositoryOf = (run: RunRow) => (run.repository ? `${run.repository.owner}/${run.repository.name}` : "");
+
+/**
+ * One entry per ticket, newest activity first, each with its runs newest first. The run that speaks for the
+ * ticket is one waiting for a person, else one still going, else the newest.
+ */
+export const byTicket = (runs: RunRow[]) => {
+  const tickets = new Map<string, RunRow[]>();
+  for (const run of [...runs].sort((a, b) => b.createdAt.localeCompare(a.createdAt)))
+    tickets.set(run.workItemId, [...(tickets.get(run.workItemId) ?? []), run]);
+  return [...tickets.values()].map((all) => {
+    const inGroup = (group: Group) => all.find((run) => statusInfo(run.status).group === group);
+    return {
+      lead: inGroup("waiting") ?? inGroup("running") ?? all[0],
+      runs: all,
+      outcome: all.find((run) => run.outcome)?.outcome ?? null,
+      total: Math.max(all.length, all.find((run) => run.workItem?._count)?.workItem?._count?.executions ?? 0),
+    };
+  });
+};
+
+export const outcomeInfo = ({ state, mergedAsWritten }: Outcome): { label: string; tone: Tone } =>
+  state === "MERGED"
+    ? { label: mergedAsWritten === null ? "Merged" : mergedAsWritten ? "Merged as written" : "Merged with edits", tone: "ok" }
+    : { label: "Closed unmerged", tone: "muted" };
 
 export const ago = (iso: string, now = Date.now()) => {
   const minutes = Math.max(0, Math.round((now - Date.parse(iso)) / 60_000));

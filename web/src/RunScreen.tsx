@@ -2,7 +2,7 @@ import { useMemo, useRef, useState } from "react";
 import { useRead } from "./api";
 import { DiffView } from "./DiffView";
 import { Icon } from "./Icon";
-import { ago, buildSteps, callOutcome, callSummary, hasEnded, parseDiff, pullRequestUrl, repositoryOf, Run, statusInfo, titleOf, ToolCall, verdictOf } from "./model";
+import { ago, buildSteps, byTicket, callOutcome, callSummary, hasEnded, outcomeInfo, parseDiff, pullRequestUrl, repositoryOf, Run, RunRow, statusInfo, titleOf, ToolCall, verdictOf } from "./model";
 
 // Everything shown here comes from tickets and repositories nobody here controls: React renders it as text only.
 
@@ -48,10 +48,14 @@ const Notes = ({ title, items }: { title: string; items: string[] }) =>
 /** The run as a workspace: its steps, what is picked, and what a person needs to judge it. Each scrolls on its own. */
 export const RunScreen = ({ id }: { id: string }) => {
   const [picked, setPicked] = useState<string | null>(null);
-  const [ended, setEnded] = useState(false);
+  const [every, setEvery] = useState<number | null>(5_000);
   const content = useRef<HTMLElement>(null);
-  const { data: run, error } = useRead<Run>(`/api/executions/${id}`, ended ? null : 5_000);
-  if (run && hasEnded(run.status) !== ended) setEnded(hasEnded(run.status));
+  const { data: run, error } = useRead<Run>(`/api/executions/${id}`, every);
+  // A done run's pull request is still to be merged or closed, which the server records minutes later.
+  const wanted = !run || !hasEnded(run.status) ? 5_000 : run.status === "COMPLETED" && !run.outcome && pullRequestUrl(run) ? 60_000 : null;
+  if (wanted !== every) setEvery(wanted);
+  // Read slowly even when this run is over: a later round of the ticket may start.
+  const { data: ofTicket } = useRead<RunRow[]>(run ? `/api/executions?workItemId=${run.workItemId}` : null, 60_000, run?.status);
   // Calls and the diff are read again only when the run records something new.
   const events = run?.events.length ?? 0;
   const { data: calls } = useRead<ToolCall[]>(run ? `/api/executions/${id}/tool-calls` : null, null, events);
@@ -87,6 +91,7 @@ export const RunScreen = ({ id }: { id: string }) => {
   const modelCalls = run.usage.reduce((total, row) => total + row.calls, 0);
   const tokens = run.usage.reduce((total, row) => total + row.inputTokens + row.outputTokens, 0);
   const pullRequest = pullRequestUrl(run);
+  const became = run.outcome && outcomeInfo(run.outcome);
   const pick = (choice: string) => {
     setPicked(choice);
     // On a narrow screen the content is below the list, so a tap would look like it did nothing.
@@ -168,11 +173,16 @@ export const RunScreen = ({ id }: { id: string }) => {
               <pre>{run.lastError}</pre>
             </div>
           )}
-          {pullRequest && (
-            <p>
-              <a href={pullRequest} target="_blank" rel="noreferrer">
-                Open the pull request
-              </a>
+          {(pullRequest || became) && (
+            <p className="check">
+              {pullRequest ? (
+                <a href={pullRequest} target="_blank" rel="noreferrer">
+                  Open the pull request
+                </a>
+              ) : (
+                <span>Pull request</span>
+              )}
+              {became && <span className={`chip ${became.tone}`}>{became.label}</span>}
             </p>
           )}
           {verdict.checks.length > 0 && (
@@ -194,6 +204,22 @@ export const RunScreen = ({ id }: { id: string }) => {
           )}
           <Notes title="Reviewer objected" items={verdict.objections} />
           <Notes title="Reviewer suggests" items={verdict.suggestions} />
+          {ofTicket && ofTicket.length > 1 && (
+            <>
+              <h2 className="label">Runs of this ticket</h2>
+              {byTicket(ofTicket)[0].runs.map((other) => {
+                const info = statusInfo(other.status);
+                return (
+                  <p key={other.id} className="check">
+                    <a href={`#/runs/${other.id}`} aria-current={other.id === id ? "page" : undefined}>
+                      {other.parentExecutionId ? "Follow-up round" : "Run from the ticket"} · {ago(other.createdAt)}
+                    </a>
+                    <span className={`chip ${info.tone}`}>{info.label}</span>
+                  </p>
+                );
+              })}
+            </>
+          )}
           <h2 className="label">Run</h2>
           <p className="muted">
             Started {ago(run.createdAt)} ago

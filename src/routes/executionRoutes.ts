@@ -27,7 +27,7 @@ router.post('/integrations/:id/sync', validate(z.object({ params: z.object({ id:
 router.get('/work-items', listWorkItems);
 router.get('/work-items/:id', validate(z.object({ params: z.object({ id: uuid }) })), getWorkItem);
 router.post('/executions', validate(z.object({ body: z.object({ projectId: uuid, workItemId: uuid, repositoryId: uuid }) })), startExecution);
-router.get('/executions', validate(z.object({ query: z.object({ projectId: z.string().optional(), repositoryId: uuid.optional() }) })), listExecutions);
+router.get('/executions', validate(z.object({ query: z.object({ projectId: z.string().optional(), repositoryId: uuid.optional(), workItemId: uuid.optional() }) })), listExecutions);
 router.get('/executions/:id', validate(z.object({ params: z.object({ id: uuid }) })), getExecution);
 router.get('/executions/:id/tool-calls', validate(z.object({ params: z.object({ id: uuid }) })), getToolCalls);
 router.get('/executions/:id/diff', validate(z.object({ params: z.object({ id: uuid }) })), getDiff);

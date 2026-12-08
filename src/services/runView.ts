@@ -1,6 +1,7 @@
-// What the web page reads about one run. Read-only: nothing here changes an execution.
+// What the web page reads about runs. Read-only: nothing here changes an execution.
 import { promises as fs } from "node:fs";
 import prisma from "../db";
+import { OUTCOME_EVENT } from "./pullRequestOutcomes";
 
 /** An edit_file call can carry a whole file; a run has hundreds of calls and the page reads them again and again. */
 const MAX_INPUT_CHARS = 10_000;
@@ -13,6 +14,22 @@ const capStrings = (value: unknown): unknown => {
   if (value && typeof value === "object")
     return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, capStrings(item)]));
   return value;
+};
+
+/** Each run with what became of its pull request, or null. A follow-up round shares its root's, which records it. */
+export const withOutcomes = async <T extends { id: string; parentExecutionId: string | null }>(executions: T[]) => {
+  const root = (execution: T) => execution.parentExecutionId ?? execution.id;
+  const events = await prisma.executionEvent.findMany({
+    where: { type: OUTCOME_EVENT, executionId: { in: [...new Set(executions.map(root))] } },
+    select: { executionId: true, payload: true },
+  });
+  const outcomes = new Map(
+    events.map(({ executionId, payload }) => {
+      const { state, mergedAsWritten } = payload as { state: string; mergedAsWritten: boolean | null };
+      return [executionId, { state, mergedAsWritten }];
+    }),
+  );
+  return executions.map((execution) => ({ ...execution, outcome: outcomes.get(root(execution)) ?? null }));
 };
 
 /** Every tool call of an execution's attempts, oldest first. Through the plan: an attempt has no execution id. */

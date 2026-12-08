@@ -74,11 +74,16 @@ main > p.muted { margin: 6px 0 20px; }
 
 .card { background: var(--surface); border: 1px solid var(--border); border-radius: 16px; box-shadow: var(--shadow); box-sizing: border-box; }
 .list { overflow: hidden; }
-a.row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 20px; padding: 16px 20px; border-bottom: 1px solid var(--border); color: var(--text); text-decoration: none; }
+.ticket { border-bottom: 1px solid var(--border); }
+a.row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 20px; padding: 16px 20px; color: var(--text); text-decoration: none; }
+a.row.round { padding: 8px 20px 8px 44px; border-top: 1px solid var(--border); }
+.more { display: flex; align-items: center; gap: 6px; min-height: 32px; margin: -10px 0 6px 12px; padding: 0 8px; border: 0; border-radius: 8px; background: transparent; color: var(--accent-text); font-size: 12px; }
+.more[aria-expanded="true"] .fold { transform: rotate(90deg); }
+.more .fold { color: inherit; }
 a.row:hover { color: var(--text); background: var(--raised); }
 .what { flex: 999 1 380px; min-width: 0; }
 .title { display: block; font-size: 16px; font-weight: 600; letter-spacing: -0.01em; overflow-wrap: anywhere; }
-.state { flex: 1 1 260px; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; }
+.state { flex: 1 1 340px; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; }
 .when { min-width: 60px; text-align: right; font-size: 13px; color: var(--muted); }
 .chevron { color: var(--muted); }
 .empty { margin: 0; padding: 28px 20px; color: var(--muted); }
@@ -97,7 +102,8 @@ main.run > .notice { margin: 0; border-radius: 0; }
 .summary .notice pre { max-height: none; }
 .summary p, .summary ul { margin: 0 0 8px; }
 .summary ul { padding-left: 18px; }
-.check { display: flex; justify-content: space-between; align-items: center; }
+.check { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.check a[aria-current] { color: var(--text); font-weight: 600; text-decoration: none; }
 .rail button { width: 100%; min-height: 36px; display: flex; align-items: center; gap: 8px; text-align: left; border: 0; border-radius: 8px; padding: 6px 10px; background: transparent; font-weight: 500; }
 .rail button[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent-text); font-weight: 600; }
 .rail .name { flex: 1; min-width: 0; overflow-wrap: anywhere; }

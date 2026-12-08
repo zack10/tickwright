@@ -18,7 +18,7 @@ import {
 import { getSourceControlAdapter } from "../integrations/sourceControl";
 import { getTrackerAdapter } from "../integrations/trackerRegistry";
 import { syncIntegrationConnection } from "../services/ingestionService";
-import { latestDiffOf, toolCallsOf } from "../services/runView";
+import { latestDiffOf, toolCallsOf, withOutcomes } from "../services/runView";
 import { sealSetupSecrets, sealTestSecrets } from "../services/setupSecrets";
 import {
   openIntegrationConfig,
@@ -229,13 +229,18 @@ export const startExecution = asyncHandler(
     res.status(202).json(execution);
   },
 );
-const named = { repository: { select: { owner: true, name: true } }, workItem: { select: { title: true } } };
+// The count is every run the ticket ever had, so a list cut off by its limit cannot understate it.
+const named = { repository: { select: { owner: true, name: true } }, workItem: { select: { title: true, _count: { select: { executions: true } } } } };
 export const listExecutions = asyncHandler(
   async (req: Request, res: Response) => {
-    const where = { projectId: req.query.projectId as string | undefined, repositoryId: req.query.repositoryId as string | undefined };
+    const where = {
+      projectId: req.query.projectId as string | undefined,
+      repositoryId: req.query.repositoryId as string | undefined,
+      workItemId: req.query.workItemId as string | undefined,
+    };
     const [newest, waiting] = await Promise.all([
       // One repository's history goes further back: a busy neighbour pushed it out of the newest 100 (eval runs, 2026-12-08).
-      prisma.execution.findMany({ where, orderBy: { createdAt: "desc" }, take: where.repositoryId ? 500 : 100, include: named }),
+      prisma.execution.findMany({ where, orderBy: { createdAt: "desc" }, take: where.repositoryId || where.workItemId ? 500 : 100, include: named }),
       // A run waiting for a person must not drop off the list because newer ones pushed it past the limit.
       prisma.execution.findMany({
         where: { ...where, status: { in: ["AWAITING_PLAN_APPROVAL", "AWAITING_PUBLISH_APPROVAL"] } },
@@ -245,7 +250,7 @@ export const listExecutions = asyncHandler(
       }),
     ]);
     const listed = new Set(newest.map((execution) => execution.id));
-    res.json([...newest, ...waiting.filter((execution) => !listed.has(execution.id))]);
+    res.json(await withOutcomes([...newest, ...waiting.filter((execution) => !listed.has(execution.id))]));
   },
 );
 export const getToolCalls = asyncHandler(async (req: Request, res: Response) => {
@@ -280,8 +285,9 @@ export const getExecution = asyncHandler(
         _sum: { inputTokens: true, cachedInputTokens: true, outputTokens: true, reasoningTokens: true },
       }),
     ]);
+    const [read] = await withOutcomes([execution]);
     res.json({
-      ...execution,
+      ...read,
       usage: usage.map((row) => ({
         provider: row.provider,
         model: row.model,

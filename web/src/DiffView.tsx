@@ -14,9 +14,12 @@ const File = ({ file, highlighter }: { file: DiffFile; highlighter?: Highlighter
     return highlighter?.registered(language) ? colour(file.lines, (code) => highlighter.highlight(language, code)) : undefined;
   }, [file.path, file.lines, highlighter]);
 
+  const [open, setOpen] = useState(true);
+
+  // A button, not <details>: with that, a person's wheel stuck part way through the files (Edge 158, never reproduced).
   return (
-    <details open className="file">
-      <summary className="filename mono">
+    <div className="file">
+      <button className="filename mono" aria-expanded={open} onClick={() => setOpen(!open)}>
         <span className="fold">
           <Icon name="chevron" />
         </span>
@@ -24,28 +27,30 @@ const File = ({ file, highlighter }: { file: DiffFile; highlighter?: Highlighter
         <span className="muted">
           {file.kind} · +{file.added} −{file.removed}
         </span>
-      </summary>
-      <div className="scroll">
-        <div className="lines mono">
-          {file.lines.map((line, index) => (
-            <div key={index} className={`line ${line.type}`}>
-              <span className="num">{line.old}</span>
-              <span className="num">{line.new}</span>
-              <span className="sign" aria-hidden="true">
-                {line.type === "add" ? "+" : line.type === "del" ? "−" : ""}
-              </span>
-              <span className="code">
-                {tokens?.get(line)?.map((token, part) => (
-                  <span key={part} className={token.className}>
-                    {token.text}
-                  </span>
-                )) ?? line.text}
-              </span>
-            </div>
-          ))}
+      </button>
+      {open && (
+        <div className="scroll">
+          <div className="lines mono">
+            {file.lines.map((line, index) => (
+              <div key={index} className={`line ${line.type}`}>
+                <span className="num">{line.old}</span>
+                <span className="num">{line.new}</span>
+                <span className="sign" aria-hidden="true">
+                  {line.type === "add" ? "+" : line.type === "del" ? "−" : ""}
+                </span>
+                <span className="code">
+                  {tokens?.get(line)?.map((token, part) => (
+                    <span key={part} className={token.className}>
+                      {token.text}
+                    </span>
+                  )) ?? line.text}
+                </span>
+              </div>
+            ))}
+          </div>
         </div>
-      </div>
-    </details>
+      )}
+    </div>
   );
 };
 

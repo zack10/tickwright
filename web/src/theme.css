@@ -134,13 +134,11 @@ main.run > .notice { margin: 0; border-radius: 0; }
 .call .body { padding: 12px 14px; border-top: 1px solid var(--border); }
 
 .filename { position: sticky; top: 0; display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; margin: 0; padding: 8px 20px; border-bottom: 1px solid var(--border); background: var(--raised); font-weight: 500; overflow-wrap: anywhere; }
-.filename { cursor: pointer; list-style: none; align-items: center; justify-content: flex-start; min-height: 24px; }
-.filename::-webkit-details-marker { display: none; }
-.filename:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.filename { width: 100%; align-items: center; justify-content: flex-start; min-height: 41px; border-width: 0 0 1px; text-align: left; }
+.filename:focus-visible { outline-offset: -2px; }
 .filename .path { flex: 1 1 200px; min-width: 0; }
 .fold { display: inline-flex; color: var(--muted); }
-details[open] > summary .fold { transform: rotate(90deg); }
-details:not([open]) { border-bottom: 0; }
+.filename[aria-expanded="true"] .fold { transform: rotate(90deg); }
 
 .scroll { overflow-x: auto; background: var(--code-bg); color: var(--code-text); }
 .lines { width: max-content; min-width: 100%; line-height: 20px; }

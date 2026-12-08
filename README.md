@@ -58,6 +58,19 @@ curl.exe http://localhost:3001/health
 # {"status":"healthy","version":"0.1.0","checks":{"database":"ok","rabbitmq":"ok"}}
 ```
 
+### Watch runs in the browser
+
+A local, read-only page lists the runs and shows each one's steps, tool calls and diff. It does not approve or change anything.
+
+```powershell
+cd web
+Copy-Item .env.example .env.local   # set TICKWRIGHT_API_TOKEN to the API's API_AUTH_TOKEN
+npm install
+npm run dev                         # http://localhost:5180
+```
+
+The token stays in the local server that serves the page; the browser never receives it. Keep the page on your own machine: there are no users or roles yet.
+
 If your database was created earlier with `prisma db push`, `prisma migrate dev` will offer to reset it, which deletes all data. Don't accept. If the schema already matches the init migration, baseline it instead:
 
 ```powershell

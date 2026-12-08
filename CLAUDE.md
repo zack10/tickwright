@@ -40,6 +40,7 @@ src/
     ticketConversation.ts   plan and change comments on the ticket; /approve, /reject, feedback
     workspaceService.ts     everything that shells out to docker and git: clone, setup, snapshot, sandbox, verify, diff, publish
     environmentSweep.ts     removes what ended runs left behind (containers, snapshots, clones)
+    runView.ts              what the web page reads about one run: its tool calls and latest diff
     feedbackIntake.ts       stores approvers' ticket replies, listed reviewers' reviews and PR comments, listed review bots' findings (`reviewBots`, one per new line comment in an unresolved thread), and failed checks on open PRs (ExecutionFeedback); the rules for whose text is read
     followUps.ts            starts a follow-up round on an open PR from stored feedback; how the feedback is quoted for the agent; the answers to review bots' findings (`replyToFindings`)
     pullRequestOutcomes.ts  records whether the agent's PRs were merged as written, edited or closed (PULL_REQUEST_OUTCOME, MERGED_DIFF); a closed PR that is open again, or was reopened and merged, is read again (`reopenClosedPullRequests`, row 107)
@@ -82,6 +83,7 @@ tests/
     reviewerEval.js         replays stored diffs through the reviewer alone
     coding-scenarios/<suite>/   one benchmark project per stack: suite.json, repo/, NN-*/ (scenario.json, bug/, hidden/)
     reference-projects/     projects.json and tickets/
+web/                        local read-only page on the runs (React, Vite; own package.json): `npm run dev`, `npm run verify`. `relay.ts` holds the API token and passes only the page's reads
 docs/
   plans/AGENTIC_ROADMAP.md  the plan of record: phases, Known limitations table, reference projects, results log
   testing/                  eval reports (coding-eval-*.md, reference-*.md), written by the evals; TESTING_PRACTICES.md: which test to run for which change

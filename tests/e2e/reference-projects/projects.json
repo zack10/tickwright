@@ -136,6 +136,7 @@
   },
   {
     "id": "go/go-zero-1969",
+    "environment": {"toolchain": {"env": {"GOPROXY": "off", "GOSUMDB": "off"}, "setup": ["sh", "-c", "GOPROXY=https://proxy.golang.org,direct go mod download"], "checks": {"test": ["sh", "-c", "go test -race ./..."]}}},
     "language": "Go",
     "source": {
       "dataset": "ByteDance-Seed/Multi-SWE-bench",
@@ -170,6 +171,7 @@
   },
   {
     "id": "go/go-zero-1783",
+    "environment": {"toolchain": {"env": {"GOPROXY": "off", "GOSUMDB": "off"}, "setup": ["sh", "-c", "GOPROXY=https://proxy.golang.org,direct go mod download"], "checks": {"test": ["sh", "-c", "go test -race ./..."]}}},
     "language": "Go",
     "source": {
       "dataset": "ByteDance-Seed/Multi-SWE-bench",
@@ -204,6 +206,7 @@
   },
   {
     "id": "rust/fd-590",
+    "environment": {"toolchain": {"setup": ["sh", "-c", "DEBIAN_FRONTEND=noninteractive apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y cargo rustc && cargo fetch --locked"], "checks": {"test": ["sh", "-c", "CARGO_NET_OFFLINE=true cargo build --locked --offline --verbose && CARGO_NET_OFFLINE=true cargo test --locked --offline --verbose"]}}},
     "language": "Rust",
     "source": {
       "dataset": "ByteDance-Seed/Multi-SWE-bench",
@@ -229,6 +232,7 @@
   },
   {
     "id": "rust/fd-1121",
+    "environment": {"toolchain": {"setup": ["sh", "-c", "DEBIAN_FRONTEND=noninteractive apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y cargo rustc && cargo fetch --locked"], "checks": {"test": ["sh", "-c", "CARGO_NET_OFFLINE=true cargo build --locked --offline --verbose && CARGO_NET_OFFLINE=true cargo test --locked --offline --verbose"]}}},
     "language": "Rust",
     "source": {
       "dataset": "ByteDance-Seed/Multi-SWE-bench",
@@ -254,6 +258,7 @@
   },
   {
     "id": "rust/fd-1079",
+    "environment": {"toolchain": {"setup": ["sh", "-c", "DEBIAN_FRONTEND=noninteractive apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y cargo rustc && cargo fetch --locked"], "checks": {"test": ["sh", "-c", "CARGO_NET_OFFLINE=true cargo build --locked --offline --verbose && CARGO_NET_OFFLINE=true cargo test --locked --offline --verbose"]}}},
     "language": "Rust",
     "source": {
       "dataset": "ByteDance-Seed/Multi-SWE-bench",
@@ -279,6 +284,7 @@
   },
   {
     "id": "rust/fd-1162",
+    "environment": {"toolchain": {"setup": ["sh", "-c", "DEBIAN_FRONTEND=noninteractive apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y cargo rustc && cargo fetch --locked"], "checks": {"test": ["sh", "-c", "CARGO_NET_OFFLINE=true cargo build --locked --offline --verbose && CARGO_NET_OFFLINE=true cargo test --locked --offline --verbose"]}}},
     "language": "Rust",
     "source": {
       "dataset": "ByteDance-Seed/Multi-SWE-bench",
@@ -304,6 +310,7 @@
   },
   {
     "id": "rust/fd-497",
+    "environment": {"toolchain": {"setup": ["sh", "-c", "DEBIAN_FRONTEND=noninteractive apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y cargo rustc && cargo fetch --locked"], "checks": {"test": ["sh", "-c", "CARGO_NET_OFFLINE=true cargo build --locked --offline --verbose && CARGO_NET_OFFLINE=true cargo test --locked --offline --verbose"]}}},
     "language": "Rust",
     "source": {
       "dataset": "ByteDance-Seed/Multi-SWE-bench",
@@ -329,6 +336,7 @@
   },
   {
     "id": "rust/fd-1394",
+    "environment": {"toolchain": {"setup": ["sh", "-c", "DEBIAN_FRONTEND=noninteractive apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y cargo rustc && cargo fetch --locked"], "checks": {"test": ["sh", "-c", "CARGO_NET_OFFLINE=true cargo build --locked --offline --verbose && CARGO_NET_OFFLINE=true cargo test --locked --offline --verbose"]}}},
     "language": "Rust",
     "source": {
       "dataset": "ByteDance-Seed/Multi-SWE-bench",

@@ -493,6 +493,22 @@ test("the command whose failure showed the problem becomes a check verification 
   assert.equal(agentTestCheck({}), undefined);
 });
 
+test("verification also gets the last passing command that names each other test file of the change, and nothing for a file never run (row 113)", async (t) => {
+  const { otherTestCommands } = require("../dist/services/sandbox/tools");
+  const { ctx } = workspace(t, { reproduction: { shown: false, newTest: false } });
+  ctx.runCommand = async (command) => ({ exitCode: command.includes("fails") ? 1 : 0, timedOut: false, output: "" });
+  for (const command of ["run NullSafeTest", "run NonNullTest --old", "run NonNullTest fails", "run NonNullTest", "run NullSafeTest"])
+    await run(ctx, "run_command", { command });
+  assert.deepEqual(ctx.reproduction.passed, ["run NonNullTest --old", "run NonNullTest", "run NullSafeTest"], "each passing command once, at its latest place");
+
+  const files = ["src/test/a/NullSafeTest.java", "src/test/a/NonNullTest.java", "src/test/a/NeverRunTest.java", "tests/by_path.py"];
+  assert.deepEqual(otherTestCommands([...ctx.reproduction.passed, "pytest tests/by_path.py"], files, "run NullSafeTest"), ["run NonNullTest", "pytest tests/by_path.py"]);
+  assert.deepEqual(otherTestCommands(undefined, files, "run NullSafeTest"), []);
+  // gson-1555: `git diff` over the change named every test file and passed; it reads the change, it tests nothing.
+  const diff = "git diff -- src/main/a/Adapter.java src/test/a/NonNullTest.java";
+  assert.deepEqual(otherTestCommands(["run NonNullTest", diff], files, "run NullSafeTest", ["src/main/a/Adapter.java"]), ["run NonNullTest"]);
+});
+
 test("finish waits until the agent's test command has passed; a command that cannot pass is replaced (limitation 34)", async (t) => {
   const { ctx } = workspace(t, { reproduction: { shown: false, newTest: false } });
   // "broken" never passes (built outside the project's build); the others do.

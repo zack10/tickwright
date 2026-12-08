@@ -386,6 +386,16 @@ test("verification does not block on a check that already failed before the chan
     "the failure is recorded and the next check still runs",
   );
 
+  // Row 113: the agent's other test commands are evidence only; one that fails is reported, the next still runs.
+  const evidence = await verifyWorkspace(id, toolchain, { run: [{ ...check("agent's test (other)", "exit 1"), optional: true }, check("lint", "true")], unavailable: [] });
+  assert.equal(evidence.passed, true, "an optional check never blocks");
+  assert.deepEqual(evidence.results.map(({ script, passed, failingBefore }) => ({ script, passed, failingBefore })), [
+    { script: "agent's test (other)", passed: false, failingBefore: undefined },
+    { script: "lint", passed: true, failingBefore: undefined },
+  ]);
+  const { describeChecksRun } = require("../dist/services/agentGraph/executionGraph");
+  assert.equal(describeChecksRun(evidence), "- agent's test (other): failed\n- lint: passed", "the reviewer sees it failed, so it is no evidence");
+
   const broken = await verifyWorkspace(id, toolchain, { run: [check("lint", "exit 2"), check("test", "true")], unavailable: [] }, ["test"]);
   assert.equal(broken.passed, false, "a check that passed before still blocks");
   assert.deepEqual(broken.results.map((result) => result.script), ["lint"]);
@@ -458,6 +468,20 @@ test("a file the change deletes is in its diff, and its copy in build output is 
   assert.deepEqual((await changes(id)).map(({ status, file }) => `${status} ${file}`).sort(), ["A src/main/resources/db/migration/V101__counts.sql", "D src/main/resources/db/migration/V3__counts.sql", "D src/pkg/py.typed"]);
   for (const kept of ["target/classes/db/migration/V1__init.sql", "target/other/V3__counts.sql", "node_modules/dep/migration/V3__counts.sql", "node_modules/other/py.typed"])
     assert.ok(fs.existsSync(path.join(dir, kept)), `${kept}: not a copy of a deleted file, or in another directory`);
+
+  // Row 119: a file seen by a diff and then removed stayed in the index and showed as deleted (catch2-2723 e70ba5c0).
+  const listed = async () => (await changes(id)).map(({ status, file }) => `${status} ${file}`).sort();
+  const before = await listed();
+  write("tests/scratch.test", "x\n");
+  assert.deepEqual(await listed(), [...before, "A tests/scratch.test"].sort());
+  fs.rmSync(path.join(dir, "tests/scratch.test"));
+  assert.deepEqual(await listed(), before, "a file created and then removed leaves no trace");
+  assert.doesNotMatch(await gitDiff(id), /scratch\.test/);
+  // What the agent stages itself is still part of the change.
+  write("staged.txt", "x\n");
+  git("add", "staged.txt");
+  git("rm", "-q", "src/main/resources/db/migration/V1__init.sql");
+  assert.deepEqual(await listed(), [...before, "A staged.txt", "D src/main/resources/db/migration/V1__init.sql"].sort());
 });
 
 test("Docker image changes run one at a time, and a failed one does not block the next", async () => {

@@ -845,9 +845,14 @@ export const firstParents = async (id: string, sha: string, count: number) => {
     .filter(Boolean);
 };
 // --ignore-removal: a plain `add -N .` stages deletions, so no diff, review or PR showed a deleted file (row 110, dynamic-csv #40).
-const MARK_NEW_FILES = [...SAFE_GIT_ARGS, "add", "-N", "--ignore-removal", "."];
+/** Makes the index the checked-out commit plus the files that are new now, so a diff against it is the whole change. */
+const markNewFiles = async (id: string) => {
+  // Reset first: a marked file removed later stayed in the index and showed as deleted (row 119), and what the agent staged was hidden.
+  await runDocker(id, [...SAFE_GIT_ARGS, "reset", "--quiet"]);
+  await runDocker(id, [...SAFE_GIT_ARGS, "add", "-N", "--ignore-removal", "."]);
+};
 export const gitDiff = async (id: string) => {
-  await runDocker(id, MARK_NEW_FILES);
+  await markNewFiles(id);
   return (
     await runDocker(id, [
       ...SAFE_GIT_ARGS,
@@ -910,7 +915,7 @@ export interface FileChange {
 
 /** The change as the diff shows it; renames appear as a deletion and an addition. */
 export const changes = async (id: string): Promise<FileChange[]> => {
-  await runDocker(id, MARK_NEW_FILES);
+  await markNewFiles(id);
   const fields = (
     await runDocker(id, [...SAFE_GIT_ARGS, "diff", "--name-status", "--no-renames", "-z", "--no-ext-diff"])
   ).stdout
@@ -1026,7 +1031,8 @@ export interface CheckResult {
 export const verifyWorkspace = async (
   id: string,
   toolchain: Toolchain,
-  checks: { run: Array<{ name: string; command: string[] }>; unavailable: string[] },
+  // An optional check is evidence only: failing it is reported, never fails verification (row 113).
+  checks: { run: Array<{ name: string; command: string[]; optional?: boolean }>; unavailable: string[] },
   failingBefore: string[] = [],
   report?: ProgressReporter,
   limits?: SandboxLimits | null,
@@ -1062,13 +1068,17 @@ export const verifyWorkspace = async (
   const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
   // The whole output of the check that blocked the change, for the attempt's artifacts (row 87).
   let failure: { script: string; output: string } | undefined;
-  for (const { name, command } of checks.run)
+  for (const { name, command, optional } of checks.run)
     try {
       results.push({ script: name, passed: true, output: await run(name, command) });
     } catch (error) {
       const output = message(error);
       if (failingBefore.includes(name)) {
         results.push({ script: name, passed: false, failingBefore: true, output });
+        continue;
+      }
+      if (optional) {
+        results.push({ script: name, passed: false, output });
         continue;
       }
       try {
@@ -1116,7 +1126,8 @@ export const describeVerification = (verification: unknown) => {
     results?: CheckResult[];
   };
   const ran = (results ?? []).filter((result) => !result.unavailable).map((result) => result.script);
-  const passed = (results ?? []).filter((result) => !result.unavailable && !result.failingBefore).map((result) => result.script);
+  // An optional agent test that failed (row 113) is neither passed nor failing before.
+  const passed = (results ?? []).filter((result) => !result.unavailable && result.passed).map((result) => result.script);
   const unavailable = (results ?? []).filter((result) => result.unavailable).map((result) => result.script);
   const objections = describeReviewObjections(verification);
   const failing = describeFailingBefore(verification);

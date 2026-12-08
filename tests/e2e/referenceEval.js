@@ -295,7 +295,7 @@ const pushProject = async (files, message, repo) => {
  * JUnit XML reports the test run leaves behind, or from the test log when
  * the project sets grader.resultPattern (a regex with name and status groups).
  */
-const gradeDiff = async (project, instance, diff) => {
+const gradeOnce = async (project, instance, diff) => {
   if (project.case) return gradeCase(project, [diff]);
   const patchDir = fs.mkdtempSync(path.join(os.tmpdir(), "reference-patch-"));
   try {
@@ -352,10 +352,22 @@ const gradeDiff = async (project, instance, diff) => {
     // n2p: tests the fix adds that do not exist before it (some instances have only these, e.g. gson-1703).
     const failToPass = failing(graded({ ...instance.f2p_tests, ...instance.n2p_tests }));
     const passToPass = failing(graded(instance.p2p_tests));
-    return { applied: true, failToPass, passToPass, passed: !failToPass.length && !passToPass.length, output: stdout.slice(-1500) };
+    return { applied: true, failToPass, passToPass, passed: !failToPass.length && !passToPass.length, noResults: suites.size === 0, output: stdout.slice(-1500) };
   } finally {
     fs.rmSync(patchDir, { recursive: true, force: true });
   }
+};
+
+/**
+ * A grading that produced no test result at all means the grader's build failed, not that the fix is wrong:
+ * four jq diffs were graded "wrong fix" with every test MISSING (`yacc: command not found`) and passed all tests
+ * when graded again by hand (2026-12-07). It is graded once more; a second empty result stands, with its output.
+ */
+const gradeDiff = async (project, instance, diff) => {
+  const first = await gradeOnce(project, instance, diff);
+  if (!first.applied || !first.noResults) return first;
+  log(`${project.id}: no test reported anything, grading again`);
+  return { ...(await gradeOnce(project, instance, diff)), regraded: true };
 };
 
 // Each sandbox repository's own policy, put back after the projects ran.
@@ -391,7 +403,7 @@ const runProject = async (fixtures, project, publish, ticket) => {
     const files = await projectFiles(project, instance);
     // The environment a person approved once, if the project has one; else none,
     // and discovery has to find out how the project is built and tested.
-    await useEnvironment(fixtures, project.environment ?? {});
+    await useEnvironment(fixtures, fixtures.approved?.[project.id] ?? project.environment ?? {});
     await usePolicy(fixtures, { ...ORIGINAL_POLICY(fixtures), ...project.executionPolicy });
     // The sandbox repository held another project before: discovery would first
     // retry the environment that project's run stored. Runs of the same project keep it,
@@ -412,6 +424,18 @@ const runProject = async (fixtures, project, publish, ticket) => {
     await approvePlan(result.executionId, PLAN_TIMEOUT_MS);
     const execution = await waitForAnyStatus(result.executionId, RUN_END_STATES, RUN_TIMEOUT_MS);
     Object.assign(result, eventMetrics(execution.events), usageMetrics(execution.usage));
+    // A person approves a proven environment once. Unapproved, every run proves it again, and one flaky test
+    // blocks the run (go-zero-1969, 2026-12-05). --fresh-environment measures discovery, so it approves nothing.
+    if (!process.argv.includes("--fresh-environment")) {
+      const { data: repositories } = await api("GET", "/api/repositories", { expectStatus: 200 });
+      const proposal = repositories.find((repository) => repository.id === fixtures.repository.id)?.environmentProposal;
+      if (proposal) {
+        const { data } = await api("POST", `/api/repositories/${fixtures.repository.id}/environment/approve`, { body: { proposalHash: proposal.hash }, expectStatus: 200 });
+        fixtures.repository = data; // so the next project's reset sees what is stored now
+        (fixtures.approved ??= {})[project.id] = data.verificationConfig;
+        log(`${project.id}: approved the proposed environment for the next runs`);
+      }
+    }
     if (execution.baseSha && execution.baseSha !== baseSha) throw new Error(`run used base ${execution.baseSha}, expected ${baseSha}`);
     const event = (type) => execution.events.find((candidate) => candidate.type === type)?.payload;
     result.environment = event("GRAPH_TOOLCHAIN_RESOLVED");

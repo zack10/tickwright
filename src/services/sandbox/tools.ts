@@ -132,6 +132,8 @@ export interface Reproduction {
   asked?: boolean;
   /** The latest run_command, when it passed. */
   lastPassed?: string;
+  /** Every run_command that passed, oldest first, each once at its latest place. */
+  passed?: string[];
   /** The command that showed the problem, when it never passed and another took its place. */
   replaced?: string;
 }
@@ -146,6 +148,28 @@ export const agentTestCheck = (reproduction: Pick<Reproduction, "command">) =>
   reproduction.command
     ? { name: `agent's test (${reproduction.command.slice(0, 200)})`, command: ["sh", "-c", reproduction.command] }
     : undefined;
+
+/**
+ * For each changed test file the agent's test command does not name, the last
+ * passing run_command that names it (by path or by file name without its
+ * extension). Verification replays these too: with a check already failing
+ * before the change, tests of the plan's other cases in other files were
+ * never evidence, and the reviewer rejected every attempt (gson-1555, row 113).
+ */
+export const otherTestCommands = (passed: string[] | undefined, testFiles: string[], first: string | undefined, codeFiles: string[] = []) => {
+  const names = (file: string, command: string) =>
+    command.includes(file) || command.includes(path.posix.basename(file).replace(/\.[^.]*$/, ""));
+  // A command that also names the changed code reads the change (git diff, cat), it does not test it: gson-1555's
+  // `git diff -- <the change's files>` passed and named every test file.
+  const runsTests = (command: string) => !codeFiles.some((file) => command.includes(file));
+  const commands = new Set<string>();
+  for (const file of testFiles) {
+    if (first && names(file, first)) continue;
+    const last = [...(passed ?? [])].reverse().find((command) => names(file, command) && runsTests(command));
+    if (last && last !== first) commands.add(last);
+  }
+  return [...commands];
+};
 
 /**
  * How the problem was shown, for the reviewer. run_command can change files
@@ -886,6 +910,7 @@ const runCommand = async (ctx: ToolContext, args: z.infer<typeof ARGS.run_comman
   const note = noteReproduction(ctx, result, args.command);
   const passed = result.exitCode === 0 && !result.timedOut;
   ctx.reproduction.lastPassed = passed ? args.command : undefined;
+  if (passed) ctx.reproduction.passed = [...(ctx.reproduction.passed ?? []).filter((command) => command !== args.command), args.command];
   if (args.command === ctx.reproduction.command) ctx.reproduction.confirmed = passed;
   return completed(cap(ctx, `$ ${args.command}\n${verdict(result, timeoutMs)}\n${result.output.trim()}`, "ends") + note);
 };

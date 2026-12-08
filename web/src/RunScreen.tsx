@@ -1,10 +1,13 @@
-import { useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { useRead } from "./api";
 import { DiffView } from "./DiffView";
 import { Icon } from "./Icon";
-import { ago, buildSteps, callOutcome, callSummary, hasEnded, pullRequestUrl, repositoryOf, Run, statusInfo, titleOf, ToolCall } from "./model";
+import { ago, buildSteps, callOutcome, callSummary, hasEnded, parseDiff, pullRequestUrl, repositoryOf, Run, statusInfo, titleOf, ToolCall, verdictOf } from "./model";
 
 // Everything shown here comes from tickets and repositories nobody here controls: React renders it as text only.
+
+// Step ids are sequence numbers or "work-…" and "review-…", so this cannot be one.
+const CHANGES = "changes";
 
 const Call = ({ call, number }: { call: ToolCall; number: number }) => {
   const [open, setOpen] = useState(false);
@@ -30,9 +33,23 @@ const Call = ({ call, number }: { call: ToolCall; number: number }) => {
   );
 };
 
+const Notes = ({ title, items }: { title: string; items: string[] }) =>
+  items.length ? (
+    <>
+      <h2 className="label">{title}</h2>
+      <ul>
+        {items.map((item, index) => (
+          <li key={index}>{item}</li>
+        ))}
+      </ul>
+    </>
+  ) : null;
+
+/** The run as a workspace: its steps, what is picked, and what a person needs to judge it. Each scrolls on its own. */
 export const RunScreen = ({ id }: { id: string }) => {
   const [picked, setPicked] = useState<string | null>(null);
   const [ended, setEnded] = useState(false);
+  const content = useRef<HTMLElement>(null);
   const { data: run, error } = useRead<Run>(`/api/executions/${id}`, ended ? null : 5_000);
   if (run && hasEnded(run.status) !== ended) setEnded(hasEnded(run.status));
   // Calls and the diff are read again only when the run records something new.
@@ -40,6 +57,9 @@ export const RunScreen = ({ id }: { id: string }) => {
   const { data: calls } = useRead<ToolCall[]>(run ? `/api/executions/${id}/tool-calls` : null, null, events);
   const hasDiff = run?.artifacts.some((artifact) => artifact.type === "DIFF");
   const { data: diff } = useRead<{ diff: string | null; truncated: boolean }>(hasDiff ? `/api/executions/${id}/diff` : null, null, events);
+
+  // Parsed once per diff, so a live run's polls do not colour it all again.
+  const files = useMemo(() => (diff?.diff ? parseDiff(diff.diff) : []), [diff?.diff]);
 
   if (!run)
     return (
@@ -51,51 +71,55 @@ export const RunScreen = ({ id }: { id: string }) => {
   const status = statusInfo(run.status);
   const groups = buildSteps(run, calls ?? []);
   const steps = groups.flatMap((group) => group.steps);
-  // Open on what a person came to read: the last failure, else what the agent did.
-  const current =
-    steps.find((step) => step.id === picked) ??
-    [...steps].reverse().find((step) => step.status === "Failed" || step.status === "Declined") ??
-    [...steps].reverse().find((step) => step.label === "Agent works") ??
-    steps[steps.length - 1];
+  // Open on what a person came to read: the change once it is theirs to read, else the last failure, else what the agent did.
+  const showChanges = files.length > 0 && (picked === CHANGES || (!picked && (status.group === "waiting" || status.group === "done")));
+  const current = showChanges
+    ? undefined
+    : (steps.find((step) => step.id === picked) ??
+      [...steps].reverse().find((step) => step.status === "Failed" || step.status === "Declined") ??
+      [...steps].reverse().find((step) => step.label === "Agent works") ??
+      steps[steps.length - 1]);
+  const added = files.reduce((total, file) => total + file.added, 0);
+  const removed = files.reduce((total, file) => total + file.removed, 0);
+  const fileCount = `${files.length} ${files.length === 1 ? "file" : "files"}`;
+  const verdict = verdictOf(run.events);
   const attempt = [...groups].reverse().find((group) => group.attempt)?.attempt;
   const modelCalls = run.usage.reduce((total, row) => total + row.calls, 0);
   const tokens = run.usage.reduce((total, row) => total + row.inputTokens + row.outputTokens, 0);
   const pullRequest = pullRequestUrl(run);
+  const pick = (choice: string) => {
+    setPicked(choice);
+    // On a narrow screen the content is below the list, so a tap would look like it did nothing.
+    if (window.matchMedia("(max-width: 999px)").matches) content.current?.scrollIntoView({ behavior: "smooth" });
+  };
 
   return (
-    <main className="wide">
-      <div className="crumbs">
-        <a href="#/">Runs</a> / {repositoryOf(run)}
-      </div>
-      <h1>{titleOf(run)}</h1>
-      <div className="facts">
+    <main className="run">
+      <div className="runbar">
+        <span className="crumbs">
+          <a href="#/">Runs</a> / {repositoryOf(run)}
+        </span>
+        <h1>{titleOf(run)}</h1>
         <span className={`chip ${status.tone}`}>{status.label}</span>
-        <span>Started {ago(run.createdAt)} ago</span>
-        {attempt && <span>Attempt {attempt} of 3</span>}
-        <span>{modelCalls} model {modelCalls === 1 ? "call" : "calls"}</span>
-        <span>{tokens.toLocaleString("en")} tokens</span>
-        {pullRequest && (
-          <a href={pullRequest} target="_blank" rel="noreferrer">
-            Open the pull request
-          </a>
-        )}
       </div>
       {error && <p role="alert" className="notice danger">Not up to date: {error}</p>}
-      {run.lastError && (
-        <div className="notice danger" role="status">
-          <strong>Why it stopped</strong>
-          <pre>{run.lastError}</pre>
-        </div>
-      )}
-      {status.group === "waiting" && <p className="notice warn">Waiting for you. Answer on the ticket with /approve or /reject.</p>}
 
-      <div className="columns">
-        <section aria-label="Steps" className="card steps">
+      <div className="workspace">
+        <nav aria-label="Run" className="pane rail">
+          {files.length > 0 && (
+            <>
+              <h2 className="label">Result</h2>
+              <button type="button" aria-pressed={showChanges} onClick={() => pick(CHANGES)}>
+                <span className="name">Changes</span>
+                <span className="sub">{fileCount}</span>
+              </button>
+            </>
+          )}
           {groups.map((group) => (
             <div key={group.id}>
               <h2 className="label">{group.name}</h2>
               {group.steps.map((step) => (
-                <button key={step.id} type="button" aria-pressed={step.id === current?.id} onClick={() => setPicked(step.id)}>
+                <button key={step.id} type="button" aria-pressed={step.id === current?.id} onClick={() => pick(step.id)}>
                   <span aria-hidden="true" className={`mark ${step.tone}`}>
                     <Icon name={step.tone === "danger" ? "cross" : step.tone === "accent" ? "dot" : "check"} width={2.8} />
                   </span>
@@ -105,29 +129,87 @@ export const RunScreen = ({ id }: { id: string }) => {
               ))}
             </div>
           ))}
+        </nav>
+
+        <section ref={content} aria-label="Detail" className="pane content">
+          <div className="contentbar">
+            <h2>{showChanges ? "Changes" : (current?.label ?? "Nothing has happened yet")}</h2>
+            <span className="muted">{showChanges ? `${fileCount} · +${added} −${removed}` : current && new Date(current.at).toLocaleString()}</span>
+          </div>
+          {/* Keyed, so picking something else starts at its top. */}
+          <div key={showChanges ? CHANGES : current?.id} className="scroller">
+            {showChanges && <DiffView files={files} truncated={diff?.truncated ?? false} />}
+            {current && (
+              <div className="step">
+                {current.facts.map((fact) => (
+                  <div key={fact.name}>
+                    <p className="sub">{fact.name}</p>
+                    <pre className="wrap">{fact.value}</pre>
+                  </div>
+                ))}
+                {current.calls?.map((call, index) => <Call key={call.id} call={call} number={index + 1} />)}
+                {current.calls && !current.calls.length && <p className="muted">{calls ? "No tool call yet." : "Reading the tool calls…"}</p>}
+              </div>
+            )}
+          </div>
         </section>
 
-        <section aria-label="Step detail" className="card detail">
-          {current ? (
-            <>
-              <h2>{current.label}</h2>
-              <p className="muted">{new Date(current.at).toLocaleString()}</p>
-              {current.facts.map((fact) => (
-                <div key={fact.name} className="fact">
-                  <p className="sub">{fact.name}</p>
-                  <pre className="wrap">{fact.value}</pre>
-                </div>
-              ))}
-              {current.calls?.map((call, index) => <Call key={call.id} call={call} number={index + 1} />)}
-              {current.calls && !current.calls.length && <p className="muted">No tool call yet.</p>}
-            </>
-          ) : (
-            <p className="muted">Nothing has happened yet.</p>
+        <aside aria-label="Summary" className={`pane summary${status.group === "waiting" || status.group === "blocked" ? " urgent" : ""}`}>
+          {status.group === "waiting" && (
+            <div className="notice warn">
+              <strong>Waiting for you</strong>
+              <br />
+              Answer on the ticket with /approve or /reject.
+            </div>
           )}
-        </section>
+          {run.lastError && (
+            <div className="notice danger" role="status">
+              <strong>Why it stopped</strong>
+              <pre>{run.lastError}</pre>
+            </div>
+          )}
+          {pullRequest && (
+            <p>
+              <a href={pullRequest} target="_blank" rel="noreferrer">
+                Open the pull request
+              </a>
+            </p>
+          )}
+          {verdict.checks.length > 0 && (
+            <>
+              <h2 className="label">Checks</h2>
+              {verdict.checks.map((check) => (
+                <p key={check.name} className="check">
+                  <span>{check.name}</span>
+                  <span className={`chip ${check.passed ? "ok" : "danger"}`}>{check.passed ? "Passed" : "Failed"}</span>
+                </p>
+              ))}
+            </>
+          )}
+          {verdict.summary && (
+            <>
+              <h2 className="label">Reviewer</h2>
+              <p>{verdict.summary}</p>
+            </>
+          )}
+          <Notes title="Reviewer objected" items={verdict.objections} />
+          <Notes title="Reviewer suggests" items={verdict.suggestions} />
+          <h2 className="label">Run</h2>
+          <p className="muted">
+            Started {ago(run.createdAt)} ago
+            <br />
+            {attempt && (
+              <>
+                Attempt {attempt} of 3
+                <br />
+              </>
+            )}
+            {modelCalls} model {modelCalls === 1 ? "call" : "calls"}
+            <br />
+            {tokens.toLocaleString("en")} tokens
+          </p>
+        </aside>
       </div>
-
-      {diff?.diff && <DiffView diff={diff.diff} truncated={diff.truncated} />}
     </main>
   );
 };

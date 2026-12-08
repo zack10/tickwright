@@ -1,7 +1,9 @@
 // All data here is made up: the repository is public, and real runs hold other projects' tickets and code.
+import { all, createLowlight } from "lowlight";
 import { describe, expect, it } from "vitest";
 import { refusal } from "../relay";
-import { buildSteps, callOutcome, parseDiff, pullRequestUrl, RunEvent, statusInfo, ToolCall } from "./model";
+import { colour, languageOf } from "./highlight";
+import { buildSteps, callOutcome, parseDiff, pullRequestUrl, RunEvent, statusInfo, ToolCall, verdictOf } from "./model";
 
 const at = (second: number) => `2026-01-01T00:00:${String(second).padStart(2, "0")}.000Z`;
 const event = (sequence: number, type: string, payload: Record<string, unknown> = {}): RunEvent => ({ sequence, type, payload, createdAt: at(sequence) });
@@ -93,6 +95,26 @@ describe("a run's steps", () => {
   });
 });
 
+describe("the verdict beside a run", () => {
+  const events = [
+    event(1, "GRAPH_ATTEMPT_STARTED"),
+    event(2, "GRAPH_VERIFICATION_FAILED"),
+    event(3, "GRAPH_ATTEMPT_STARTED"),
+    event(4, "GRAPH_VERIFICATION_PASSED"),
+    event(5, "GRAPH_DIFF_REVIEW_FAILED", { issues: ["No case for an empty name"], suggestions: ["Rename"] }),
+  ];
+  it("is the latest attempt's, with the reviewer's objections", () => {
+    expect(verdictOf(events)).toMatchObject({
+      checks: [{ name: "Verification", passed: true }, { name: "Review", passed: false }],
+      objections: ["No case for an empty name"],
+      suggestions: ["Rename"],
+    });
+  });
+  it("shows nothing of a change that was rejected", () => {
+    expect(verdictOf([...events, event(6, "CHANGE_REVISION_REQUESTED")]).checks).toEqual([]);
+  });
+});
+
 describe("what a call is labelled", () => {
   it("reads a command's own verdict, since a failed test is still a completed call", () => {
     expect(callOutcome(call({ output: "$ make test\nFAILED (exit code 2)\nboom" }))?.label).toBe("Failed");
@@ -118,6 +140,14 @@ describe("the diff", () => {
     expect(added).toMatchObject({ path: "b.txt", kind: "New", added: 1, removed: 0 });
     expect(added.lines[1].text).toBe("+plus");
   });
+});
+
+it("colours each side of a hunk whole, and keeps every line's text", () => {
+  const lowlight = createLowlight(all);
+  const [file] = parseDiff("diff --git a/a.java b/a.java\n--- a/a.java\n+++ b/a.java\n@@ -1,3 +1,3 @@\n /* one\n-   two */ int a;\n+   three */ int b;\n x();\n");
+  const tokens = colour(file.lines, (code) => lowlight.highlight(languageOf(file.path), code));
+  for (const line of file.lines.slice(1)) expect(tokens.get(line)?.map((token) => token.text).join("")).toBe(line.text);
+  expect(tokens.get(file.lines[3])?.[0].className).toBe("hljs-comment");
 });
 
 it("links only to an https pull request and keeps an unknown status readable", () => {

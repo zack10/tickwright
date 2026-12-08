@@ -240,6 +240,31 @@ export const buildSteps = (run: Pick<Run, "events" | "plans" | "status">, calls:
   return groups.filter((group) => group.steps.length);
 };
 
+/** How the change now on the table did, and what the reviewer said. A rejected change's results are not it. */
+export const verdictOf = (events: RunEvent[]) => {
+  const sorted = [...events].sort((a, b) => a.sequence - b.sequence);
+  const types = sorted.map((event) => event.type);
+  const from = types.lastIndexOf("GRAPH_ATTEMPT_STARTED");
+  const current = from > types.lastIndexOf("CHANGE_REVISION_REQUESTED") ? sorted.slice(from) : [];
+  const last = (prefix: string) => [...current].reverse().find((event) => event.type === `${prefix}_PASSED` || event.type === `${prefix}_FAILED`);
+  const checks = [
+    ["Policy", "GRAPH_POLICY"],
+    ["Verification", "GRAPH_VERIFICATION"],
+    ["Review", "GRAPH_DIFF_REVIEW"],
+  ].flatMap(([name, prefix]) => {
+    const event = last(prefix);
+    return event ? [{ name, passed: event.type.endsWith("_PASSED") }] : [];
+  });
+  const review = last("GRAPH_DIFF_REVIEW")?.payload ?? {};
+  const list = (value: unknown) => (Array.isArray(value) ? value.map(text) : []);
+  return {
+    checks,
+    summary: typeof review.summary === "string" ? review.summary : "",
+    objections: list(review.issues),
+    suggestions: list(review.suggestions),
+  };
+};
+
 /** What a call did, for its one-line summary. */
 export const callSummary = (call: ToolCall) => {
   const input = call.input ?? {};

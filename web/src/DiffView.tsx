@@ -1,50 +1,68 @@
-import { useState } from "react";
-import { parseDiff } from "./model";
+import { useEffect, useMemo, useState } from "react";
+import { colour, languageOf } from "./highlight";
+import { Icon } from "./Icon";
+import { DiffFile } from "./model";
 
-/** The change, laid out as the change approval screen of the design: files on the left, one file's lines on the right. */
-export const DiffView = ({ diff, truncated }: { diff: string; truncated: boolean }) => {
-  const [picked, setPicked] = useState(0);
-  const files = parseDiff(diff);
-  const current = files[picked] ?? files[0];
-  if (!current) return null;
-  const added = files.reduce((total, file) => total + file.added, 0);
-  const removed = files.reduce((total, file) => total + file.removed, 0);
+// Every language it knows, so none is picked here. Loaded only when a diff is shown: it is large.
+const load = () => import("lowlight").then(({ all, createLowlight }) => createLowlight(all));
+let loading: ReturnType<typeof load> | undefined;
+type Highlighter = Awaited<ReturnType<typeof load>>;
+
+const File = ({ file, highlighter }: { file: DiffFile; highlighter?: Highlighter }) => {
+  const tokens = useMemo(() => {
+    const language = languageOf(file.path);
+    return highlighter?.registered(language) ? colour(file.lines, (code) => highlighter.highlight(language, code)) : undefined;
+  }, [file.path, file.lines, highlighter]);
 
   return (
-    <div className="columns change">
-      <section aria-label="Changed files" className="card steps">
-        <h2 className="label">Changed files · {files.length}</h2>
-        {files.map((file, index) => (
-          <button key={file.path} type="button" aria-pressed={file === current} onClick={() => setPicked(index)}>
-            <span className="name mono">
-              {file.path}
-              <span className="sub">
-                {file.kind} · +{file.added} −{file.removed}
+    <details open className="file">
+      <summary className="filename mono">
+        <span className="fold">
+          <Icon name="chevron" />
+        </span>
+        <span className="path">{file.path}</span>
+        <span className="muted">
+          {file.kind} · +{file.added} −{file.removed}
+        </span>
+      </summary>
+      <div className="scroll">
+        <div className="lines mono">
+          {file.lines.map((line, index) => (
+            <div key={index} className={`line ${line.type}`}>
+              <span className="num">{line.old}</span>
+              <span className="num">{line.new}</span>
+              <span className="sign" aria-hidden="true">
+                {line.type === "add" ? "+" : line.type === "del" ? "−" : ""}
               </span>
-            </span>
-          </button>
-        ))}
-        <p className="sub total">
-          +{added} −{removed} in {files.length} {files.length === 1 ? "file" : "files"}{truncated ? ". The diff is too long to show whole." : ""}
-        </p>
-      </section>
-      <section aria-label="Diff" className="card diff">
-        <div className="filename mono">{current.path}</div>
-        <div className="scroll">
-          <div className="lines mono">
-            {current.lines.map((line, index) => (
-              <div key={index} className={`line ${line.type}`}>
-                <span className="num">{line.old}</span>
-                <span className="num">{line.new}</span>
-                <span className="sign" aria-hidden="true">
-                  {line.type === "add" ? "+" : line.type === "del" ? "−" : ""}
-                </span>
-                <span className="code">{line.text}</span>
-              </div>
-            ))}
-          </div>
+              <span className="code">
+                {tokens?.get(line)?.map((token, part) => (
+                  <span key={part} className={token.className}>
+                    {token.text}
+                  </span>
+                )) ?? line.text}
+              </span>
+            </div>
+          ))}
         </div>
-      </section>
-    </div>
+      </div>
+    </details>
+  );
+};
+
+/** The change: every file under its own name, in one scroll, each of which folds away. */
+export const DiffView = ({ files, truncated }: { files: DiffFile[]; truncated: boolean }) => {
+  const [highlighter, setHighlighter] = useState<Highlighter>();
+  useEffect(() => {
+    // Without it the diff still reads, in one colour.
+    (loading ??= load()).then(setHighlighter, () => (loading = undefined));
+  }, []);
+
+  return (
+    <>
+      {truncated && <p className="notice warn">The diff is too long to show whole.</p>}
+      {files.map((file) => (
+        <File key={file.path} file={file} highlighter={highlighter} />
+      ))}
+    </>
   );
 };

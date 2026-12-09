@@ -11,5 +11,5 @@
     "skipLibCheck": true,
     "types": ["node", "vite/client"]
   },
-  "include": ["src", "relay.ts", "vite.config.ts"]
+  "include": ["src", "relay.ts", "static.ts", "server.ts", "vite.config.ts"]
 }

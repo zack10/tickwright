@@ -68,6 +68,23 @@ services:
       migrate: { condition: service_completed_successfully }
       rabbitmq: { condition: service_healthy }
 
+  # The read-only page on the runs (web/). It holds the API token itself and passes only reads on,
+  # so it is for one person on this machine: never publish it beyond 127.0.0.1 (no users or roles yet).
+  web:
+    build: { context: ./web }
+    restart: unless-stopped
+    environment:
+      TICKWRIGHT_API_URL: http://app:3001
+      TICKWRIGHT_API_TOKEN: ${API_AUTH_TOKEN:?set API_AUTH_TOKEN in .env.prod}
+    ports:
+      - "127.0.0.1:${WEB_PORT:-5180}:5180"
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:5180/').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
+      interval: 10s
+      retries: 5
+    depends_on:
+      app: { condition: service_started }
+
 volumes:
   postgres_data:
   rabbitmq_data:

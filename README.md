@@ -69,6 +69,8 @@ npm install
 npm run dev                         # http://localhost:5180
 ```
 
+The production stack (`docker-compose.prod.yml`) serves the same page by itself at http://localhost:5180, on this machine only, with the token from `.env.prod`.
+
 The token stays in the local server that serves the page; the browser never receives it. Keep the page on your own machine: there are no users or roles yet.
 
 If your database was created earlier with `prisma db push`, `prisma migrate dev` will offer to reset it, which deletes all data. Don't accept. If the schema already matches the init migration, baseline it instead:

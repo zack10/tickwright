@@ -44,6 +44,8 @@ jobs:
           cache-dependency-path: web/package-lock.json
       - run: npm ci
       - run: npm run verify
+      # The production image (docker-compose.prod.yml, service `web`) must build too.
+      - run: docker build .
 
   pipeline:
     # A ticket to a completed draft PR on a real Postgres, RabbitMQ and Docker, with a scripted

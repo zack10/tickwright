@@ -60,7 +60,7 @@ curl.exe http://localhost:3001/health
 
 ### Watch runs in the browser
 
-A local, read-only page lists the runs and shows each one's steps, tool calls and diff. It does not approve or change anything.
+A local page lists the runs and shows each one's steps, tool calls and diff. On a run waiting for you it can approve the plan or the change, ask for changes, or reject the run: the same decisions as replying on the ticket.
 
 ```powershell
 cd web

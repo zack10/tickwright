@@ -1,8 +1,9 @@
 import { useMemo, useRef, useState } from "react";
 import { useRead } from "./api";
+import { Decision } from "./Decision";
 import { DiffView } from "./DiffView";
 import { Icon } from "./Icon";
-import { ago, buildSteps, byTicket, callOutcome, callSummary, hasEnded, outcomeInfo, parseDiff, pullRequestUrl, repositoryOf, Run, RunRow, statusInfo, titleOf, ToolCall, verdictOf } from "./model";
+import { ago, buildSteps, byTicket, callOutcome, callSummary, hasEnded, outcomeInfo, parseDiff, pendingApproval, pullRequestUrl, repositoryOf, Run, RunRow, statusInfo, titleOf, ToolCall, verdictOf } from "./model";
 
 // Everything shown here comes from tickets and repositories nobody here controls: React renders it as text only.
 
@@ -50,7 +51,9 @@ export const RunScreen = ({ id }: { id: string }) => {
   const [picked, setPicked] = useState<string | null>(null);
   const [every, setEvery] = useState<number | null>(5_000);
   const content = useRef<HTMLElement>(null);
-  const { data: run, error } = useRead<Run>(`/api/executions/${id}`, every);
+  // Bumped after a decision, so the run is read again at once.
+  const [decided, setDecided] = useState(0);
+  const { data: run, error } = useRead<Run>(`/api/executions/${id}`, every, decided);
   // A done run's pull request is still to be merged or closed, which the server records minutes later.
   const wanted = !run || !hasEnded(run.status) ? 5_000 : run.status === "COMPLETED" && !run.outcome && pullRequestUrl(run) ? 60_000 : null;
   if (wanted !== every) setEvery(wanted);
@@ -91,6 +94,10 @@ export const RunScreen = ({ id }: { id: string }) => {
   const modelCalls = run.usage.reduce((total, row) => total + row.calls, 0);
   const tokens = run.usage.reduce((total, row) => total + row.inputTokens + row.outputTokens, 0);
   const pullRequest = pullRequestUrl(run);
+  const pending = pendingApproval(run);
+  const publishing = run.parentExecutionId
+    ? `Adds a commit with ${fileCount} to the open pull request on ${repositoryOf(run)}.`
+    : `Opens a draft pull request on ${repositoryOf(run)} with ${fileCount}.`;
   const became = run.outcome && outcomeInfo(run.outcome);
   const pick = (choice: string) => {
     setPicked(choice);
@@ -163,8 +170,15 @@ export const RunScreen = ({ id }: { id: string }) => {
           {status.group === "waiting" && (
             <div className="notice warn">
               <strong>Waiting for you</strong>
-              <br />
-              Answer on the ticket with /approve or /reject.
+              {pending ? (
+                // Keyed by the approval, so a new plan or change starts with fresh buttons.
+                <Decision key={pending.snapshotHash} id={id} pending={pending} publishing={publishing} onSent={() => setDecided((count) => count + 1)} />
+              ) : (
+                <>
+                  <br />
+                  Answer on the ticket with /approve or /reject.
+                </>
+              )}
             </div>
           )}
           {run.lastError && (

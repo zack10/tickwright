@@ -1,9 +1,9 @@
 // All data here is made up: the repository is public, and real runs hold other projects' tickets and code.
 import { all, createLowlight } from "lowlight";
 import { describe, expect, it } from "vitest";
-import { refusal } from "../relay";
+import { decisionOf, refusal } from "../relay";
 import { colour, languageOf } from "./highlight";
-import { buildSteps, byTicket, callOutcome, outcomeInfo, parseDiff, pullRequestUrl, RunEvent, RunRow, statusInfo, ToolCall, verdictOf } from "./model";
+import { buildSteps, byTicket, callOutcome, outcomeInfo, parseDiff, pendingApproval, pullRequestUrl, RunEvent, RunRow, statusInfo, ToolCall, verdictOf } from "./model";
 
 const at = (second: number) => `2026-01-01T00:00:${String(second).padStart(2, "0")}.000Z`;
 const event = (sequence: number, type: string, payload: Record<string, unknown> = {}): RunEvent => ({ sequence, type, payload, createdAt: at(sequence) });
@@ -17,9 +17,29 @@ describe("the relay", () => {
     for (const url of ["/api/integrations", "/api/agents", `/api/repositories/${id}`, `/api/executions/${id}/cancel`, "/api/executions?x=1", `/api/executions?repositoryId=${id}&x=1`, `/api/executions/${id}/../agents`, "/api/executions/%2e%2e"])
       expect(refusal("GET", url, "localhost:5180")?.status).toBe(404);
   });
-  it("refuses every write", () => {
+  it("refuses every write except deciding an approval", () => {
     for (const method of ["POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS", undefined])
       expect(refusal(method, "/api/executions", "127.0.0.1:5180")?.status).toBe(405);
+    for (const method of ["PUT", "PATCH", "DELETE"]) expect(refusal(method, `/api/executions/${id}/approvals/plan`, "localhost:5180", "http://localhost:5180", "application/json")?.status).toBe(405);
+    for (const url of [`/api/executions/${id}/cancel`, `/api/executions/${id}/retry`, `/api/executions/${id}/approvals/other`, `/api/executions/${id}/approvals/plan/x`, "/api/integrations"])
+      expect(refusal("POST", url, "localhost:5180", "http://localhost:5180", "application/json")?.status).toBe(405);
+  });
+  it("passes a decision only from this page, as JSON", () => {
+    for (const type of ["plan", "publish"]) expect(refusal("POST", `/api/executions/${id}/approvals/${type}`, "localhost:5180", "http://localhost:5180", "application/json; charset=utf-8")).toBeNull();
+    const url = `/api/executions/${id}/approvals/plan`;
+    // A page on another site, a form post, and a request that names no origin at all.
+    for (const origin of ["http://evil.example", "http://localhost:5181", "https://localhost:5180", "null", undefined])
+      expect(refusal("POST", url, "localhost:5180", origin, "application/json")?.status).toBe(403);
+    for (const type of ["text/plain", "application/x-www-form-urlencoded", undefined]) expect(refusal("POST", url, "localhost:5180", "http://localhost:5180", type)?.status).toBe(415);
+    expect(refusal("POST", url, "evil.example", "http://evil.example", "application/json")?.status).toBe(403);
+  });
+  it("sends on only the four fields of a decision", () => {
+    const hash = "a".repeat(64);
+    expect(decisionOf(JSON.stringify({ approved: false, snapshotHash: hash, comment: "no", revise: true, extra: 1 }))).toBeNull();
+    expect(decisionOf(JSON.stringify({ approved: true, snapshotHash: hash }))).toEqual({ approved: true, snapshotHash: hash, comment: undefined, revise: undefined });
+    expect(decisionOf(JSON.stringify({ approved: false, snapshotHash: hash, comment: "x".repeat(2001) }))).toBeNull();
+    for (const bad of ["not json", "[]", "null", JSON.stringify({ approved: "yes", snapshotHash: hash }), JSON.stringify({ approved: true, snapshotHash: "abc" }), JSON.stringify({ approved: true, snapshotHash: hash, revise: "x" })])
+      expect(decisionOf(bad)).toBeNull();
   });
   it("refuses another name for this machine", () => {
     for (const host of ["evil.example", "localhost.evil.example:5180", undefined]) expect(refusal("GET", "/api/executions", host)?.status).toBe(403);
@@ -177,6 +197,16 @@ it("says what became of a ticket's pull request, and counts runs the list did no
     "Merged",
     "Closed, not merged",
   ]);
+});
+
+it("offers a decision only on the newest pending approval of the kind the run waits for", () => {
+  const approval = (type: string, status: string, snapshotHash: string, requestedAt: string) => ({ type, status, snapshotHash, actor: null, comment: null, requestedAt, decidedAt: null });
+  const approvals = [approval("PLAN", "APPROVED", "old", "2026-01-01"), approval("PLAN", "PENDING", "new", "2026-01-03"), approval("PLAN", "PENDING", "older", "2026-01-02"), approval("PUBLISH", "PENDING", "change", "2026-01-04")];
+  expect(pendingApproval({ status: "AWAITING_PLAN_APPROVAL", approvals })).toEqual({ type: "plan", snapshotHash: "new" });
+  expect(pendingApproval({ status: "AWAITING_PUBLISH_APPROVAL", approvals })).toEqual({ type: "publish", snapshotHash: "change" });
+  // A status that waits for nobody, and a wait with no pending record, offer nothing.
+  expect(pendingApproval({ status: "RUNNING", approvals })).toBeNull();
+  expect(pendingApproval({ status: "AWAITING_PLAN_APPROVAL", approvals: approvals.slice(0, 1) })).toBeNull();
 });
 
 it("links only to an https pull request and keeps an unknown status readable", () => {

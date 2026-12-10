@@ -1,4 +1,4 @@
-// The page in production: the built files, and the same read-only relay as the dev server.
+// The page in production: the built files, and the same relay as the dev server.
 // Run by node itself (types stripped), so the image needs no build step for it.
 import { createReadStream } from "node:fs";
 import { createServer } from "node:http";

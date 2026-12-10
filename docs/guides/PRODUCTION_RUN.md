@@ -11,7 +11,7 @@ tests stay on `npm run dev:local`.
 | Production | `docker compose --env-file .env.prod -f docker-compose.prod.yml up -d --build` | agent runs on real projects, evals, release checks |
 
 Don't run both at once: both listen on port 3001 (set `APP_PORT` to move the production one).
-The production stack also serves the read-only page on the runs (`web/`) at http://localhost:5180; `npm run dev` in `web/` uses the same port, so stop one or set `WEB_PORT`.
+The production stack also serves the page on the runs (`web/`) at http://localhost:5180; `npm run dev` in `web/` uses the same port, so stop one or set `WEB_PORT`.
 
 ## Where to run it
 
@@ -65,8 +65,10 @@ deletes the database.
   (no internet, only the run's services, resource limits, `.git` read-only).
 - **Nothing is exposed but the API and the page**, and those only on `127.0.0.1`. PostgreSQL and
   RabbitMQ are reachable only from inside the stack, with the passwords from `.env.prod`.
-- **The page (`web` service) holds `API_AUTH_TOKEN` and passes on only reads.** Whoever can open
-  it can read every run, ticket text and diff, and there are no users or roles. Never publish its
+- **The page (`web` service) holds `API_AUTH_TOKEN` and passes on only reads and approval decisions.**
+  Whoever can open it can read every run, ticket text and diff, and approve, change or reject
+  what waits for a person; every decision is recorded under the API token's one actor, and there
+  are no users or roles. Never publish its
   port beyond `127.0.0.1`, and do not put it behind a tunnel or a shared address until the API has
   users (roadmap limitation 41). Its token is the same one as the API's, from `.env.prod`: after
   changing it, run step 3 again.

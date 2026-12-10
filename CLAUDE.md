@@ -83,7 +83,7 @@ tests/
     reviewerEval.js         replays stored diffs through the reviewer alone
     coding-scenarios/<suite>/   one benchmark project per stack: suite.json, repo/, NN-*/ (scenario.json, bug/, hidden/)
     reference-projects/     projects.json and tickets/
-web/                        local read-only page on the runs (React, Vite; own package.json): `npm run dev`, `npm run verify`. `relay.ts` holds the API token and passes only the page's reads; in production `server.ts` and `Dockerfile` run it as the `web` service of `docker-compose.prod.yml` (127.0.0.1 only)
+web/                        local page on the runs (React, Vite; own package.json): `npm run dev`, `npm run verify`. `relay.ts` holds the API token and passes on only the page's reads and one write, a decision on an approval (same origin, JSON, four fields); in production `server.ts` and `Dockerfile` run it as the `web` service of `docker-compose.prod.yml` (127.0.0.1 only)
 docs/
   plans/AGENTIC_ROADMAP.md  the plan of record: phases, Known limitations table, reference projects, results log
   testing/                  eval reports (coding-eval-*.md, reference-*.md), written by the evals; TESTING_PRACTICES.md: which test to run for which change

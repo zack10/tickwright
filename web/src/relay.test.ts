@@ -1,0 +1,53 @@
+import { createServer, type Server } from "node:http";
+import type { AddressInfo } from "node:net";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { relay } from "../relay";
+
+// The relay itself, between a made-up API and a made-up page: what reaches the API, and with what.
+describe("deciding an approval through the relay", () => {
+  const id = "00000000-0000-4000-8000-000000000000";
+  const hash = "b".repeat(64);
+  const seen: Array<{ method?: string; url?: string; authorization?: string; body: string }> = [];
+  let api: Server;
+  let page: Server;
+  let host = "";
+
+  beforeAll(async () => {
+    api = createServer(async (req, res) => {
+      let body = "";
+      for await (const chunk of req) body += chunk;
+      seen.push({ method: req.method, url: req.url, authorization: req.headers.authorization, body });
+      res.writeHead(200, { "content-type": "application/json" }).end("{}");
+    });
+    await new Promise<void>((resolve) => api.listen(0, "127.0.0.1", resolve));
+    const forward = relay(`http://127.0.0.1:${(api.address() as AddressInfo).port}`, "secret-token");
+    page = createServer((req, res) => forward(req, res, () => res.writeHead(404).end()));
+    await new Promise<void>((resolve) => page.listen(0, "127.0.0.1", resolve));
+    host = `127.0.0.1:${(page.address() as AddressInfo).port}`;
+  });
+  afterAll(() => {
+    api.close();
+    page.close();
+  });
+
+  const post = (path: string, body: string, headers: Record<string, string> = {}) =>
+    fetch(`http://${host}${path}`, { method: "POST", body, headers: { origin: `http://${host}`, "content-type": "application/json", ...headers } });
+
+  it("sends on only the decision, with the token the page never sees", async () => {
+    const response = await post(`/api/executions/${id}/approvals/publish`, JSON.stringify({ approved: false, snapshotHash: hash, comment: "no", revise: true }));
+    expect(response.status).toBe(200);
+    expect(seen.at(-1)).toMatchObject({ method: "POST", url: `/api/executions/${id}/approvals/publish`, authorization: "Bearer secret-token" });
+    expect(JSON.parse(seen.at(-1)!.body)).toEqual({ approved: false, snapshotHash: hash, comment: "no", revise: true });
+  });
+
+  it("sends nothing on when the request is not a decision from this page", async () => {
+    const before = seen.length;
+    const url = `/api/executions/${id}/approvals/plan`;
+    expect((await post(url, JSON.stringify({ approved: true, snapshotHash: hash }), { origin: "http://evil.example" })).status).toBe(403);
+    expect((await post(url, JSON.stringify({ approved: true, snapshotHash: hash }), { "content-type": "text/plain" })).status).toBe(415);
+    expect((await post(url, JSON.stringify({ approved: true, snapshotHash: hash, cancel: true }))).status).toBe(400);
+    expect((await post(url, "x".repeat(9_000))).status).toBe(400);
+    expect((await post(`/api/executions/${id}/cancel`, "{}")).status).toBe(405);
+    expect(seen.length).toBe(before);
+  });
+});

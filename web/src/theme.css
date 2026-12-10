@@ -103,6 +103,13 @@ main.run > .notice { margin: 0; border-radius: 0; }
 .summary p, .summary ul { margin: 0 0 8px; }
 .summary ul { padding-left: 18px; }
 .check { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.decision { margin-top: 10px; }
+.decision textarea { width: 100%; box-sizing: border-box; padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--text); font: inherit; resize: vertical; }
+.decision .buttons { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.decision button { min-height: 44px; padding: 0 16px; border: 1px solid var(--border); border-radius: 999px; background: var(--surface); color: var(--text); font-weight: 500; }
+.decision button.primary { border-color: var(--accent); background: var(--accent); color: var(--on-accent); font-weight: 600; }
+.decision button.danger { border-color: var(--danger); color: var(--danger); }
+.decision button:disabled { opacity: 0.5; cursor: default; }
 .check a[aria-current] { color: var(--text); font-weight: 600; text-decoration: none; }
 .rail button { width: 100%; min-height: 36px; display: flex; align-items: center; gap: 8px; text-align: left; border: 0; border-radius: 8px; padding: 6px 10px; background: transparent; font-weight: 500; }
 .rail button[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent-text); font-weight: 600; }

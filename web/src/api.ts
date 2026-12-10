@@ -12,6 +12,24 @@ const get = async <T>(path: string) => {
   return { data: body as T, busy };
 };
 
+export interface Decision {
+  approved: boolean;
+  snapshotHash: string;
+  comment?: string;
+  revise?: boolean;
+}
+
+/** Decides an approval. The hash is the one the page read, so a plan or diff that changed since is refused. */
+export const decide = async (executionId: string, type: "plan" | "publish", decision: Decision) => {
+  const response = await fetch(`/api/executions/${executionId}/approvals/${type}`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(decision),
+  });
+  const body = await response.json().catch(() => null);
+  if (!response.ok) throw new Error(body?.error?.message ?? `The API answered ${response.status}`);
+};
+
 /**
  * Reads a path, and again every `every` ms while it is set and the tab is shown.
  * `version` forces a new read when something else shows the data changed.

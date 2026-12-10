@@ -96,8 +96,8 @@ export const byTicket = (runs: RunRow[]) => {
 
 export const outcomeInfo = ({ state, mergedAsWritten }: Outcome): { label: string; tone: Tone } =>
   state === "MERGED"
-    ? { label: mergedAsWritten === null ? "Merged" : mergedAsWritten ? "Merged unchanged" : "Merged after edits", tone: "ok" }
-    : { label: "Closed, not merged", tone: "muted" };
+    ? { label: mergedAsWritten === null ? "Merged" : mergedAsWritten ? "Merged as written" : "Merged with edits", tone: "ok" }
+    : { label: "Closed unmerged", tone: "muted" };
 
 export const ago = (iso: string, now = Date.now()) => {
   const minutes = Math.max(0, Math.round((now - Date.parse(iso)) / 60_000));

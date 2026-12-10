@@ -92,6 +92,7 @@ export const RunScreen = ({ id }: { id: string }) => {
   const verdict = verdictOf(run.events);
   const attempt = [...groups].reverse().find((group) => group.attempt)?.attempt;
   const modelCalls = run.usage.reduce((total, row) => total + row.calls, 0);
+  const models = [...new Set(run.usage.map((row) => row.model))].join(", ");
   const tokens = run.usage.reduce((total, row) => total + row.inputTokens + row.outputTokens, 0);
   const pullRequest = pullRequestUrl(run);
   const pending = pendingApproval(run);
@@ -242,6 +243,12 @@ export const RunScreen = ({ id }: { id: string }) => {
               </>
             )}
             {modelCalls} model {modelCalls === 1 ? "call" : "calls"}
+            {models && (
+              <>
+                {" "}
+                on {models}
+              </>
+            )}
             <br />
             {tokens.toLocaleString("en")} tokens
           </p>

@@ -172,10 +172,10 @@ it("says what became of a ticket's pull request, and counts runs the list did no
   ] as RunRow[];
   expect(byTicket(runs)[0]).toMatchObject({ outcome, total: 5 });
   expect([outcome, { state: "MERGED", mergedAsWritten: false }, { state: "MERGED", mergedAsWritten: null }, { state: "CLOSED", mergedAsWritten: false }].map((item) => outcomeInfo(item).label)).toEqual([
-    "Merged as written",
-    "Merged with edits",
+    "Merged unchanged",
+    "Merged after edits",
     "Merged",
-    "Closed unmerged",
+    "Closed, not merged",
   ]);
 });
 

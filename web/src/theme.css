@@ -103,13 +103,28 @@ main.run > .notice { margin: 0; border-radius: 0; }
 .summary p, .summary ul { margin: 0 0 8px; }
 .summary ul { padding-left: 18px; }
 .check { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
-.decision { margin-top: 10px; }
+.decision { margin: 0 0 16px; padding: 14px; background: var(--surface); border: 1px solid var(--border); border-radius: 12px; }
+.decision .head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.decision h2 { margin: 0; font-size: 15px; }
+.decision > .sub { margin: 4px 0 12px; font-size: 13px; color: var(--muted); }
+.decision fieldset { margin: 0; padding: 0; border: 0; min-width: 0; }
+.decision .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.decision .opt { display: flex; align-items: flex-start; gap: 10px; min-height: 44px; box-sizing: border-box; margin-bottom: 8px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px; cursor: pointer; }
+.decision .opt.on { border: 2px solid var(--accent); padding: 9px 11px; }
+.decision .opt.bad.on { border-color: var(--danger); }
+.decision .opt input { margin-top: 3px; accent-color: var(--accent); }
+.decision .opt .sub { display: block; font-size: 12px; color: var(--muted); }
+.decision .field { display: block; margin: 6px 0 4px; font-size: 12px; font-weight: 600; color: var(--muted); }
 .decision textarea { width: 100%; box-sizing: border-box; padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--text); font: inherit; resize: vertical; }
 .decision .buttons { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.decision .confirm { margin-top: 12px; }
+.decision .confirm p { margin: 0; }
 .decision button { min-height: 44px; padding: 0 16px; border: 1px solid var(--border); border-radius: 999px; background: var(--surface); color: var(--text); font-weight: 500; }
-.decision button.primary { border-color: var(--accent); background: var(--accent); color: var(--on-accent); font-weight: 600; }
-.decision button.danger { border-color: var(--danger); color: var(--danger); }
-.decision button:disabled { opacity: 0.5; cursor: default; }
+.decision .submit { width: 100%; margin-top: 12px; font-weight: 600; background: var(--raised); color: var(--muted); }
+.decision button.primary { border-color: var(--accent); background: var(--accent); color: var(--on-accent); }
+.decision button.danger { border-color: var(--danger); background: var(--surface); color: var(--danger); }
+.decision .submit.danger { background: var(--danger); color: var(--on-accent); }
+.decision button:disabled { opacity: 0.6; cursor: default; }
 .check a[aria-current] { color: var(--text); font-weight: 600; text-decoration: none; }
 .rail button { width: 100%; min-height: 36px; display: flex; align-items: center; gap: 8px; text-align: left; border: 0; border-radius: 8px; padding: 6px 10px; background: transparent; font-weight: 500; }
 .rail button[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent-text); font-weight: 600; }

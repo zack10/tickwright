@@ -167,20 +167,17 @@ export const RunScreen = ({ id }: { id: string }) => {
         </section>
 
         <aside aria-label="Summary" className={`pane summary${status.group === "waiting" || status.group === "blocked" ? " urgent" : ""}`}>
-          {status.group === "waiting" && (
-            <div className="notice warn">
-              <strong>Waiting for you</strong>
-              {pending ? (
-                // Keyed by the approval, so a new plan or change starts with fresh buttons.
-                <Decision key={pending.snapshotHash} id={id} pending={pending} publishing={publishing} onSent={() => setDecided((count) => count + 1)} />
-              ) : (
-                <>
-                  <br />
-                  Answer on the ticket with /approve or /reject.
-                </>
-              )}
-            </div>
-          )}
+          {status.group === "waiting" &&
+            (pending ? (
+              // Keyed by the approval, so a new plan or change starts with a fresh form.
+              <Decision key={pending.snapshotHash} id={id} pending={pending} publishing={publishing} onSent={() => setDecided((count) => count + 1)} />
+            ) : (
+              <div className="notice warn">
+                <strong>Waiting for you</strong>
+                <br />
+                Answer on the ticket with /approve or /reject.
+              </div>
+            ))}
           {run.lastError && (
             <div className="notice danger" role="status">
               <strong>Why it stopped</strong>

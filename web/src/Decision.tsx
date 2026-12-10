@@ -46,6 +46,8 @@ export const Decision = ({ id, pending, publishing, onSent }: { id: string; pend
   // Rejecting stops the run, so it asks once more; the other decisions are already deliberate (a choice, then the button).
   const submit = () => (choice === "reject" ? setConfirming(true) : send());
   const pick = (next: Choice) => {
+    // A note written for one decision must not go out with another, such as feedback as a reject reason.
+    if (next !== choice) setComment("");
     setChoice(next);
     setConfirming(false);
     setError(null);

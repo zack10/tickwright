@@ -1,5 +1,5 @@
-// The only way the page reaches the API. The token stays in this Node process, and only the reads
-// the page makes are passed on, so the page cannot change anything even if its code tries to.
+// The only way the page reaches the API. The token stays in this Node process. The page reads, and
+// it makes one kind of change: deciding an approval. Nothing else is passed on, even if its code tries.
 import type { IncomingMessage, ServerResponse } from "node:http";
 
 const ID = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
@@ -8,15 +8,49 @@ const READS = [
   new RegExp(`^/api/executions(\\?(repositoryId|workItemId)=${ID})?$`),
   new RegExp(`^/api/executions/${ID}(/tool-calls|/diff)?$`),
 ];
+const DECISION = new RegExp(`^/api/executions/${ID}/approvals/(plan|publish)$`);
 // A site that points its own domain at this machine sends its own name here.
 const LOCAL_HOST = /^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/;
+const MAX_BODY = 8_000;
 
 /** Why a request is refused, or null when it may be passed on. */
-export const refusal = (method: string | undefined, url: string, host: string | undefined) => {
+export const refusal = (method: string | undefined, url: string, host: string | undefined, origin?: string, contentType?: string) => {
   if (!LOCAL_HOST.test(host ?? "")) return { status: 403, message: "This page only answers on this machine" };
-  if (method !== "GET") return { status: 405, message: "This page can only read" };
+  if (method === "POST" && DECISION.test(url)) {
+    // Any site you visit can make your browser POST to this machine; only the page itself sends its own origin.
+    if (origin !== `http://${host}`) return { status: 403, message: "A decision must come from this page" };
+    if (!contentType?.startsWith("application/json")) return { status: 415, message: "A decision is sent as JSON" };
+    return null;
+  }
+  if (method !== "GET") return { status: 405, message: "This page can only read and decide approvals" };
   if (!READS.some((pattern) => pattern.test(url))) return { status: 404, message: "Not something this page reads" };
   return null;
+};
+
+/** The four fields of a decision the API accepts, or null when the body is anything else. */
+export const decisionOf = (raw: string) => {
+  let body: unknown;
+  try {
+    body = JSON.parse(raw);
+  } catch {
+    return null;
+  }
+  if (!body || typeof body !== "object" || Array.isArray(body)) return null;
+  const { approved, snapshotHash, comment, revise, ...rest } = body as Record<string, unknown>;
+  if (Object.keys(rest).length || typeof approved !== "boolean" || typeof snapshotHash !== "string" || !/^[a-f0-9]{64}$/.test(snapshotHash)) return null;
+  if (comment !== undefined && (typeof comment !== "string" || comment.length > 2000)) return null;
+  if (revise !== undefined && typeof revise !== "boolean") return null;
+  return { approved, snapshotHash, comment, revise };
+};
+
+const readBody = async (req: IncomingMessage) => {
+  let text = "";
+  req.setEncoding("utf8");
+  for await (const chunk of req) {
+    text += chunk;
+    if (text.length > MAX_BODY) return null;
+  }
+  return text;
 };
 
 export const relay = (api: string, token: string) => async (req: IncomingMessage, res: ServerResponse, next: () => void) => {
@@ -27,11 +61,23 @@ export const relay = (api: string, token: string) => async (req: IncomingMessage
     res.end(body);
   };
   const error = (status: number, message: string) => reply(status, JSON.stringify({ error: { message } }));
-  const refused = refusal(req.method, url, req.headers.host);
+  const refused = refusal(req.method, url, req.headers.host, req.headers.origin, req.headers["content-type"]);
   if (refused) return error(refused.status, refused.message);
   if (!token) return error(500, "Set TICKWRIGHT_API_TOKEN in web/.env.local");
+  const deciding = req.method === "POST";
+  let body: string | undefined;
+  if (deciding) {
+    const decision = decisionOf((await readBody(req)) ?? "");
+    if (!decision) return error(400, "That is not a decision this page can send");
+    body = JSON.stringify(decision);
+  }
   try {
-    const upstream = await fetch(`${api}${url}`, { headers: { authorization: `Bearer ${token}` }, redirect: "error" });
+    const upstream = await fetch(`${api}${url}`, {
+      method: deciding ? "POST" : "GET",
+      headers: { authorization: `Bearer ${token}`, ...(deciding ? { "content-type": "application/json" } : {}) },
+      body,
+      redirect: "error",
+    });
     // The page shares the API's per-minute limit with everything else on this machine, so it must see what is left.
     const remaining = upstream.headers.get("ratelimit-remaining");
     reply(upstream.status, await upstream.text(), remaining ? { "ratelimit-remaining": remaining } : {});

@@ -1,0 +1,94 @@
+import { useState } from "react";
+import { decide } from "./api";
+
+type Choice = "approve" | "changes" | "reject";
+
+const OPTIONS: Array<{ id: Choice; label: string; plan: string; publish: string }> = [
+  { id: "approve", label: "Approve", plan: "Start the run. Nothing is published yet.", publish: "Publish the change" },
+  { id: "changes", label: "Request changes", plan: "The agent writes a new plan, then asks you again", publish: "The agent revises, then asks you again" },
+  { id: "reject", label: "Reject", plan: "Stop the run; the ticket can be retried", publish: "Stop the run; the ticket can be retried" },
+];
+
+/** Decides the approval a run waits on: the same decisions as /approve, /reject or feedback on the ticket. */
+export const Decision = ({ id, pending, publishing, onSent }: { id: string; pending: { type: "plan" | "publish"; snapshotHash: string }; publishing: string; onSent: () => void }) => {
+  const [choice, setChoice] = useState<Choice | null>(null);
+  const [comment, setComment] = useState("");
+  const [confirming, setConfirming] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [sent, setSent] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const text = comment.trim();
+  const ready = choice === "approve" || choice === "reject" || (choice === "changes" && text !== "");
+  const submitLabel = { approve: pending.type === "plan" ? "Approve the plan" : "Approve and publish", changes: "Send feedback", reject: "Reject the run" }[choice ?? "approve"];
+
+  const send = async () => {
+    if (!choice || !ready) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await decide(id, pending.type, {
+        approved: choice === "approve",
+        snapshotHash: pending.snapshotHash,
+        ...(choice === "changes" ? { revise: true } : {}),
+        ...(text ? { comment: text } : {}),
+      });
+      setSent(true);
+    } catch (failed) {
+      setError((failed as Error).message);
+      setConfirming(false);
+    } finally {
+      setBusy(false);
+      // Read the run again either way: it moved on, or what was approved has changed since this page read it.
+      onSent();
+    }
+  };
+  // Rejecting stops the run, so it asks once more; the other decisions are already deliberate (a choice, then the button).
+  const submit = () => (choice === "reject" ? setConfirming(true) : send());
+  const pick = (next: Choice) => {
+    // A note written for one decision must not go out with another, such as feedback as a reject reason.
+    if (next !== choice) setComment("");
+    setChoice(next);
+    setConfirming(false);
+    setError(null);
+  };
+
+  if (sent) return <p role="status" className="muted">Sent. The run moves on in a moment.</p>;
+  return (
+    <section className="decision" aria-label="Your decision">
+      <div className="head">
+        <h2>Your decision</h2>
+        <span className="chip warn">Waiting for you</span>
+      </div>
+      <p className="sub">{pending.type === "plan" ? "Approving starts the run." : publishing}</p>
+      {error && <p role="alert" className="notice danger">{error}</p>}
+      <fieldset disabled={busy}>
+        <legend className="sr">Decision</legend>
+        {OPTIONS.map((option) => (
+          <label key={option.id} className={`opt${choice === option.id ? " on" : ""}${option.id === "reject" ? " bad" : ""}`}>
+            <input type="radio" name={`decision-${id}`} checked={choice === option.id} onChange={() => pick(option.id)} />
+            <span>
+              <strong>{option.label}</strong>
+              <span className="sub">{option[pending.type]}</span>
+            </span>
+          </label>
+        ))}
+        <label className="field" htmlFor={`comment-${id}`}>{choice === "changes" ? "What to change (required)" : choice === "reject" ? "Why (optional)" : "Comment (optional)"}</label>
+        <textarea id={`comment-${id}`} rows={3} maxLength={2000} value={comment} onChange={(event) => setComment(event.target.value)} />
+      </fieldset>
+      {confirming ? (
+        <div role="alertdialog" aria-label="Confirm reject" className="confirm">
+          <p>This stops the run. You can retry the ticket later.</p>
+          <div className="buttons">
+            <button type="button" className="danger" disabled={busy} onClick={send}>Yes, reject the run</button>
+            <button type="button" disabled={busy} onClick={() => setConfirming(false)}>Back</button>
+          </div>
+        </div>
+      ) : (
+        <button type="button" className={`submit${choice === "reject" ? " danger" : choice ? " primary" : ""}`} disabled={busy || !ready} onClick={submit}>
+          {choice ? submitLabel : "Choose a decision"}
+        </button>
+      )}
+    </section>
+  );
+};

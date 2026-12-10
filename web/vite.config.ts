@@ -12,7 +12,7 @@ export default defineConfig(({ mode }) => {
     plugins: [
       react(),
       {
-        name: "tickwright-read-only-relay",
+        name: "tickwright-relay",
         configureServer(server) {
           server.middlewares.use(relay(env.TICKWRIGHT_API_URL || "http://localhost:3001", env.TICKWRIGHT_API_TOKEN || ""));
         },

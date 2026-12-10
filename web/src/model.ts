@@ -31,7 +31,7 @@ export interface Run extends RunRow {
   branchName: string | null;
   events: RunEvent[];
   plans: Array<{ version: number; summary: string; acceptanceCriteria: unknown; tasks: Array<{ attempts: Array<{ id: string; error: string | null }> }> }>;
-  approvals: Array<{ type: string; status: string; actor: string | null; comment: string | null; requestedAt: string; decidedAt: string | null }>;
+  approvals: Array<{ type: string; status: string; snapshotHash: string; actor: string | null; comment: string | null; requestedAt: string; decidedAt: string | null }>;
   artifacts: Array<{ type: string; storagePath: string }>;
   usage: Array<{ model: string; calls: number; inputTokens: number; cachedInputTokens: number; outputTokens: number }>;
 }
@@ -313,6 +313,18 @@ export const callOutcome = (call: ToolCall): { label: string; tone: Tone } | nul
   if (!verdict) return null;
   if (verdict === "PASSED") return { label: "Passed", tone: "ok" };
   return { label: verdict.startsWith("FAILED") ? "Failed" : "Timed out", tone: "danger" };
+};
+
+const WAITING_FOR: Record<string, "plan" | "publish"> = { AWAITING_PLAN_APPROVAL: "plan", AWAITING_PUBLISH_APPROVAL: "publish" };
+
+/** The approval a person can decide now: the newest still pending one of the kind the run waits for. */
+export const pendingApproval = (run: Pick<Run, "status" | "approvals">) => {
+  const type = WAITING_FOR[run.status];
+  if (!type) return null;
+  const approval = run.approvals
+    .filter((candidate) => candidate.status === "PENDING" && candidate.type === type.toUpperCase())
+    .sort((a, b) => b.requestedAt.localeCompare(a.requestedAt))[0];
+  return approval ? { type, snapshotHash: approval.snapshotHash } : null;
 };
 
 export const pullRequestUrl = (run: Pick<Run, "artifacts">) =>

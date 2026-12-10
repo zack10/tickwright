@@ -115,7 +115,7 @@ main.run > .notice { margin: 0; border-radius: 0; }
 .decision .opt input { margin-top: 3px; accent-color: var(--accent); }
 .decision .opt .sub { display: block; font-size: 12px; color: var(--muted); }
 .decision .field { display: block; margin: 6px 0 4px; font-size: 12px; font-weight: 600; color: var(--muted); }
-.decision textarea { width: 100%; box-sizing: border-box; padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--text); font: inherit; resize: vertical; }
+.decision textarea { width: 100%; box-sizing: border-box; padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--text); font: inherit; line-height: 1.5; resize: vertical; min-height: 9rem; max-height: 60vh; field-sizing: content; }
 .decision .buttons { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
 .decision .confirm { margin-top: 12px; }
 .decision .confirm p { margin: 0; }

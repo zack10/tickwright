@@ -1,7 +1,11 @@
 import { useState } from "react";
 import { decide } from "./api";
+import { joinFeedback, LineNote } from "./model";
 
 type Choice = "approve" | "changes" | "reject";
+
+// The relay passes a comment of at most this many characters.
+const LIMIT = 2000;
 
 const OPTIONS: Array<{ id: Choice; label: string; plan: string; publish: string }> = [
   { id: "approve", label: "Approve", plan: "Start the run. Nothing is published yet.", publish: "Publish the change" },
@@ -10,7 +14,7 @@ const OPTIONS: Array<{ id: Choice; label: string; plan: string; publish: string 
 ];
 
 /** Decides the approval a run waits on: the same decisions as /approve, /reject or feedback on the ticket. */
-export const Decision = ({ id, pending, publishing, onSent }: { id: string; pending: { type: "plan" | "publish"; snapshotHash: string }; publishing: string; onSent: () => void }) => {
+export const Decision = ({ id, pending, publishing, notes, onRemoveNote, onSent }: { id: string; pending: { type: "plan" | "publish"; snapshotHash: string }; publishing: string; notes: LineNote[]; onRemoveNote: (index: number) => void; onSent: () => void }) => {
   const [choice, setChoice] = useState<Choice | null>(null);
   const [comment, setComment] = useState("");
   const [confirming, setConfirming] = useState(false);
@@ -18,8 +22,10 @@ export const Decision = ({ id, pending, publishing, onSent }: { id: string; pend
   const [sent, setSent] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const text = comment.trim();
-  const ready = choice === "approve" || choice === "reject" || (choice === "changes" && text !== "");
+  // Line comments on the plan go out with a request for changes only.
+  const text = choice === "changes" ? joinFeedback(notes, comment) : comment.trim();
+  const tooLong = text.length > LIMIT;
+  const ready = choice === "approve" || choice === "reject" || (choice === "changes" && text !== "" && !tooLong);
   const submitLabel = { approve: pending.type === "plan" ? "Approve the plan" : "Approve and publish", changes: "Send feedback", reject: "Reject the run" }[choice ?? "approve"];
 
   const send = async () => {
@@ -62,6 +68,7 @@ export const Decision = ({ id, pending, publishing, onSent }: { id: string; pend
       </div>
       <p className="sub">{pending.type === "plan" ? "Approving starts the run." : publishing}</p>
       {error && <p role="alert" className="notice danger">{error}</p>}
+      {choice === "changes" && tooLong && <p role="alert" className="notice danger">That is {text.length - LIMIT} characters over what one request can carry. Shorten a comment.</p>}
       <fieldset disabled={busy}>
         <legend className="sr">Decision</legend>
         {OPTIONS.map((option) => (
@@ -73,7 +80,21 @@ export const Decision = ({ id, pending, publishing, onSent }: { id: string; pend
             </span>
           </label>
         ))}
-        <label className="field" htmlFor={`comment-${id}`}>{choice === "changes" ? "What to change (required)" : choice === "reject" ? "Why (optional)" : "Comment (optional)"}</label>
+        {notes.length > 0 && (
+          <div className="notes">
+            <p className="sub">{choice === "changes" ? "Your comments on the plan, sent with this request" : "Your comments on the plan, kept until you choose Request changes"}</p>
+            <ul>
+              {notes.map((note, index) => (
+                <li key={index}>
+                  <span className="sub">{note.line.length > 60 ? `${note.line.slice(0, 60).trimEnd()}…` : note.line}</span>
+                  {note.text}
+                  <button type="button" className="ghost" onClick={() => onRemoveNote(index)}>Remove</button>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+        <label className="field" htmlFor={`comment-${id}`}>{choice === "changes" ? (notes.length ? "Anything else to change" : "What to change (required)") : choice === "reject" ? "Why (optional)" : "Comment (optional)"}</label>
         <textarea id={`comment-${id}`} rows={3} maxLength={2000} value={comment} onChange={(event) => setComment(event.target.value)} />
       </fieldset>
       {confirming ? (

@@ -30,7 +30,7 @@ export interface Run extends RunRow {
   lastError: string | null;
   branchName: string | null;
   events: RunEvent[];
-  plans: Array<{ version: number; summary: string; acceptanceCriteria: unknown; tasks: Array<{ attempts: Array<{ id: string; error: string | null }> }> }>;
+  plans: Array<{ version: number; snapshotHash: string; summary: string; acceptanceCriteria: unknown; tasks: Array<{ attempts: Array<{ id: string; error: string | null }> }> }>;
   approvals: Array<{ type: string; status: string; snapshotHash: string; actor: string | null; comment: string | null; requestedAt: string; decidedAt: string | null }>;
   artifacts: Array<{ type: string; storagePath: string }>;
   usage: Array<{ model: string; calls: number; inputTokens: number; cachedInputTokens: number; outputTokens: number }>;
@@ -338,6 +338,34 @@ export const shortBuild = (build: string) => {
   const parts = /^(.+)-(\d+)-g[0-9a-f]+(-dirty)?$/.exec(build);
   return parts ? `${parts[1]}+${parts[2]}${parts[3] ?? ""}` : build;
 };
+
+/** A plan's examples, one per line; anything that is not a list is kept whole, so no plan reads as empty. */
+export const criteriaOf = (plan: Pick<Run["plans"][number], "acceptanceCriteria">): string[] =>
+  Array.isArray(plan.acceptanceCriteria) ? plan.acceptanceCriteria.map(String) : plan.acceptanceCriteria ? [text(plan.acceptanceCriteria)] : [];
+
+/** What a person asked for on each plan version, oldest first: the comment of the decision made on that version. */
+export const planRequests = (run: Pick<Run, "plans" | "approvals">) =>
+  run.approvals
+    .filter((approval) => approval.type === "PLAN" && approval.comment && approval.status === "REJECTED")
+    .sort((a, b) => a.requestedAt.localeCompare(b.requestedAt))
+    .map((approval) => ({ version: run.plans.find((plan) => plan.snapshotHash === approval.snapshotHash)?.version, comment: approval.comment as string }));
+
+/** A comment on one line of the plan, kept until the person sends their feedback. */
+export interface LineNote {
+  line: string;
+  text: string;
+}
+
+const QUOTE_LENGTH = 70;
+
+/** The feedback sent with a request for changes: each line comment with the line it is about, then the free text. */
+export const joinFeedback = (notes: LineNote[], free: string) =>
+  [
+    ...notes.map((note) => `On "${note.line.length > QUOTE_LENGTH ? `${note.line.slice(0, QUOTE_LENGTH).trimEnd()}…` : note.line}": ${note.text}`),
+    free.trim(),
+  ]
+    .filter(Boolean)
+    .join("\n\n");
 
 export const pullRequestUrl = (run: Pick<Run, "artifacts">) =>
   run.artifacts.filter((artifact) => artifact.type === "PULL_REQUEST" && artifact.storagePath.startsWith("https://")).pop()?.storagePath;

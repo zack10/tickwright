@@ -126,6 +126,30 @@ main.run > .notice { margin: 0; border-radius: 0; }
 .decision button.danger { border-color: var(--danger); background: var(--surface); color: var(--danger); }
 .decision .submit.danger { background: var(--danger); color: var(--on-accent); }
 .decision button:disabled { opacity: 0.6; cursor: default; }
+.decision .notes { margin-top: 12px; }
+.decision .notes ul { margin: 4px 0 0; padding: 0; list-style: none; }
+.decision .notes li { margin-bottom: 6px; padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--raised); overflow-wrap: anywhere; }
+.decision .notes .sub { display: block; font-size: 12px; color: var(--muted); }
+.decision button.ghost, .planview button.ghost { min-height: 32px; padding: 0 10px; border: 0; background: none; color: var(--accent-text); font-weight: 600; }
+.requests { margin: 0 0 12px; padding: 0; list-style: none; }
+.requests li { margin-bottom: 6px; padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; overflow-wrap: anywhere; }
+.requests .sub { display: block; font-size: 12px; color: var(--muted); }
+.planview { padding: 12px 20px; }
+.planview .tabs { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 12px; }
+.planview .tabs button { min-height: 32px; padding: 0 12px; border: 0; border-radius: 6px; background: var(--raised); color: var(--muted); font-weight: 600; }
+.planview .tabs button[aria-selected="true"] { background: var(--accent-soft); color: var(--accent-text); }
+.planview .lead { margin: 0 0 12px; font-size: 15px; overflow-wrap: anywhere; }
+.planview ol { margin: 0 0 12px; padding: 0; list-style: none; }
+.planview .planline { margin-bottom: 8px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px; overflow-wrap: anywhere; }
+.planview .planline.noted { border-left: 4px solid var(--accent); }
+.planview .row { display: flex; gap: 10px; justify-content: space-between; align-items: flex-start; }
+.planview .row button { flex: none; }
+.planview .notebox { margin-top: 8px; }
+.planview .notebox textarea { width: 100%; box-sizing: border-box; padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--text); font: inherit; line-height: 1.5; }
+.planview .buttons { display: flex; justify-content: flex-end; gap: 8px; margin-top: 8px; }
+.planview .buttons button { min-height: 36px; padding: 0 14px; border: 1px solid var(--border); border-radius: 999px; background: var(--surface); font-weight: 600; }
+.planview .buttons button.primary { border-color: var(--accent); background: var(--accent); color: var(--on-accent); }
+.planview .buttons button:disabled { opacity: 0.6; cursor: default; }
 .check a[aria-current] { color: var(--text); font-weight: 600; text-decoration: none; }
 .rail button { width: 100%; min-height: 36px; display: flex; align-items: center; gap: 8px; text-align: left; border: 0; border-radius: 8px; padding: 6px 10px; background: transparent; font-weight: 500; }
 .rail button[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent-text); font-weight: 600; }

@@ -3,7 +3,7 @@ import { all, createLowlight } from "lowlight";
 import { describe, expect, it } from "vitest";
 import { decisionOf, refusal } from "../relay";
 import { colour, languageOf } from "./highlight";
-import { buildSteps, byTicket, callOutcome, criteriaOf, joinFeedback, outcomeInfo, parseDiff, pendingApproval, planParts, planRequests, pullRequestUrl, riskTone, RunEvent, RunRow, statusInfo, ToolCall, verdictOf } from "./model";
+import { buildLabels, buildSteps, byTicket, callOutcome, criteriaOf, joinFeedback, outcomeInfo, parseDiff, pendingApproval, planParts, planRequests, pullRequestUrl, riskTone, RunEvent, RunRow, shortBuild, statusInfo, ToolCall, verdictOf } from "./model";
 
 const at = (second: number) => `2026-01-01T00:00:${String(second).padStart(2, "0")}.000Z`;
 const event = (sequence: number, type: string, payload: Record<string, unknown> = {}): RunEvent => ({ sequence, type, payload, createdAt: at(sequence) });
@@ -12,9 +12,9 @@ const call = (over: Partial<ToolCall>): ToolCall => ({ id: "c", attemptId: "one"
 describe("the relay", () => {
   const id = "00000000-0000-4000-8000-000000000000";
   it("passes only the reads the page makes", () => {
-    for (const url of ["/api/executions", "/api/repositories", `/api/executions?repositoryId=${id}`, `/api/executions?workItemId=${id}`, `/api/executions/${id}`, `/api/executions/${id}/tool-calls`, `/api/executions/${id}/diff`])
+    for (const url of ["/api/executions", "/api/repositories", `/api/executions?repositoryId=${id}`, `/api/executions?workItemId=${id}`, `/api/executions/${id}`, `/api/executions/${id}/tool-calls`, `/api/executions/${id}/diff`, "/health"])
       expect(refusal("GET", url, "localhost:5180")).toBeNull();
-    for (const url of ["/api/integrations", "/api/agents", `/api/repositories/${id}`, `/api/executions/${id}/cancel`, "/api/executions?x=1", `/api/executions?repositoryId=${id}&x=1`, `/api/executions/${id}/../agents`, "/api/executions/%2e%2e"])
+    for (const url of ["/health/", "/healthz", "/health?x=1", "/api/integrations", "/api/agents", `/api/repositories/${id}`, `/api/executions/${id}/cancel`, "/api/executions?x=1", `/api/executions?repositoryId=${id}&x=1`, `/api/executions/${id}/../agents`, "/api/executions/%2e%2e"])
       expect(refusal("GET", url, "localhost:5180")?.status).toBe(404);
   });
   it("refuses every write except deciding an approval", () => {
@@ -43,6 +43,25 @@ describe("the relay", () => {
   });
   it("refuses another name for this machine", () => {
     for (const host of ["evil.example", "localhost.evil.example:5180", undefined]) expect(refusal("GET", "/api/executions", host)?.status).toBe(403);
+  });
+});
+
+describe("the one version shown for the product", () => {
+  it("is the backend's build, or its release when the build is unknown", () => {
+    expect(buildLabels({ version: "0.2.0", build: "v0.2.0-171-g10597ee" }, "v0.2.0-171-g10597ee")).toEqual({ label: "v0.2.0-171-g10597ee", short: "v0.2.0+171", differ: false });
+    expect(buildLabels({ version: "0.2.0", build: "unknown" }, "unknown").label).toBe("v0.2.0");
+    expect(buildLabels(undefined, "x").label).toBeNull();
+  });
+  it("is shortened to the release and the number of changes after it, and left alone when it has neither", () => {
+    expect(shortBuild("v0.2.0-168-g05b70d4")).toBe("v0.2.0+168");
+    expect(shortBuild("v0.2.0-168-g05b70d4-dirty")).toBe("v0.2.0+168-dirty");
+    expect(shortBuild("v0.3.0")).toBe("v0.3.0");
+    expect(shortBuild("05b70d4")).toBe("05b70d4");
+  });
+  it("warns only when the backend and the page are both known and are not the same build", () => {
+    expect(buildLabels({ version: "0.2.0", build: "v0.2.0-171-g10597ee" }, "v0.2.0-176-gabc1234").differ).toBe(true);
+    expect(buildLabels({ version: "0.2.0", build: "unknown" }, "v0.2.0-176-gabc1234").differ).toBe(false);
+    expect(buildLabels({ version: "0.2.0", build: "v0.2.0-171-g10597ee" }, "unknown").differ).toBe(false);
   });
 });
 

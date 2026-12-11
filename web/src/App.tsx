@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { Build } from "./Build";
 import { Icon } from "./Icon";
 import { RunScreen } from "./RunScreen";
 import { RunsScreen } from "./RunsScreen";
@@ -30,6 +31,7 @@ export const App = () => {
               <Icon name="logo" size={22} width={2.2} />
             </span>
             Tickwright
+            <Build />
           </div>
           <nav aria-label="Sections">
             <a href="#/" aria-current="page">Runs</a>

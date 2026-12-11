@@ -8,7 +8,7 @@ tests stay on `npm run dev:local`.
 | Mode | Command | For |
 | :--- | :--- | :--- |
 | Development | `npm run dev:local` (Windows or Linux) | coding, unit tests, light features |
-| Production | `docker compose --env-file .env.prod -f docker-compose.prod.yml up -d --build` | agent runs on real projects, evals, release checks |
+| Production | `GIT_BUILD=$(git describe --tags --always --dirty) docker compose --env-file .env.prod -f docker-compose.prod.yml up -d --build` | agent runs on real projects, evals, release checks |
 
 Don't run both at once: both listen on port 3001 (set `APP_PORT` to move the production one).
 The production stack also serves the page on the runs (`web/`) at http://localhost:5180; `npm run dev` in `web/` uses the same port, so stop one or set `WEB_PORT`.
@@ -34,9 +34,10 @@ compiles are many times slower.
 2. `mkdir -p "$AGENT_DATA_DIR/generated-code"` (the path from `.env.prod`).
 3. Start it. The `migrate` service applies the migrations, then the app starts:
    ```bash
-   docker compose --env-file .env.prod -f docker-compose.prod.yml up -d --build
+   GIT_BUILD=$(git describe --tags --always --dirty) docker compose --env-file .env.prod -f docker-compose.prod.yml up -d --build
    curl http://localhost:3001/health
    ```
+   `GIT_BUILD` names the commit the images are built from (for example `v0.2.0-171-g10597ee`; `-dirty` means uncommitted changes). `/health` returns it as `build`, and the page shows it beside the name as `v0.2.0+171` (a warning when the page and the backend were built from different commits). Left out, both say `unknown`.
 4. Calls need `Authorization: Bearer $API_AUTH_TOKEN`. For the e2e suites and evals
    set `E2E_API_TOKEN` in `.env.e2e` to the same value. Evals read the agent's diff
    from the server's disk: run from Windows, set `E2E_ARTIFACT_DIR` to the artifacts

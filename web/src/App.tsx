@@ -31,6 +31,7 @@ export const App = () => {
               <Icon name="logo" size={22} width={2.2} />
             </span>
             Tickwright
+            <Build />
           </div>
           <nav aria-label="Sections">
             <a href="#/" aria-current="page">Runs</a>
@@ -51,7 +52,6 @@ export const App = () => {
         </button>
       </header>
       {runId ? <RunScreen key={runId} id={runId} /> : <RunsScreen />}
-      <Build />
     </>
   );
 };

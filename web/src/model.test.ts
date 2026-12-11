@@ -3,7 +3,7 @@ import { all, createLowlight } from "lowlight";
 import { describe, expect, it } from "vitest";
 import { decisionOf, refusal } from "../relay";
 import { colour, languageOf } from "./highlight";
-import { buildLabels, buildSteps, byTicket, callOutcome, outcomeInfo, parseDiff, pendingApproval, pullRequestUrl, RunEvent, RunRow, statusInfo, ToolCall, verdictOf } from "./model";
+import { buildLabels, shortBuild,buildSteps, byTicket, callOutcome, outcomeInfo, parseDiff, pendingApproval, pullRequestUrl, RunEvent, RunRow, statusInfo, ToolCall, verdictOf } from "./model";
 
 const at = (second: number) => `2026-01-01T00:00:${String(second).padStart(2, "0")}.000Z`;
 const event = (sequence: number, type: string, payload: Record<string, unknown> = {}): RunEvent => ({ sequence, type, payload, createdAt: at(sequence) });
@@ -48,9 +48,15 @@ describe("the relay", () => {
 
 describe("the one version shown for the product", () => {
   it("is the backend's build, or its release when the build is unknown", () => {
-    expect(buildLabels({ version: "0.2.0", build: "v0.2.0-171-g10597ee" }, "v0.2.0-171-g10597ee")).toEqual({ label: "v0.2.0-171-g10597ee", differ: false });
+    expect(buildLabels({ version: "0.2.0", build: "v0.2.0-171-g10597ee" }, "v0.2.0-171-g10597ee")).toEqual({ label: "v0.2.0-171-g10597ee", short: "v0.2.0+171", differ: false });
     expect(buildLabels({ version: "0.2.0", build: "unknown" }, "unknown").label).toBe("v0.2.0");
     expect(buildLabels(undefined, "x").label).toBeNull();
+  });
+  it("is shortened to the release and the number of changes after it, and left alone when it has neither", () => {
+    expect(shortBuild("v0.2.0-168-g05b70d4")).toBe("v0.2.0+168");
+    expect(shortBuild("v0.2.0-168-g05b70d4-dirty")).toBe("v0.2.0+168-dirty");
+    expect(shortBuild("v0.3.0")).toBe("v0.3.0");
+    expect(shortBuild("05b70d4")).toBe("05b70d4");
   });
   it("warns only when the backend and the page are both known and are not the same build", () => {
     expect(buildLabels({ version: "0.2.0", build: "v0.2.0-171-g10597ee" }, "v0.2.0-176-gabc1234").differ).toBe(true);

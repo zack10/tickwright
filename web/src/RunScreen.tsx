@@ -3,12 +3,14 @@ import { useRead } from "./api";
 import { Decision } from "./Decision";
 import { DiffView } from "./DiffView";
 import { Icon } from "./Icon";
-import { ago, buildSteps, byTicket, callOutcome, callSummary, hasEnded, outcomeInfo, parseDiff, pendingApproval, pullRequestUrl, repositoryOf, Run, RunRow, statusInfo, titleOf, ToolCall, verdictOf } from "./model";
+import { PlanView } from "./PlanView";
+import { ago, buildSteps, byTicket, callOutcome, callSummary, hasEnded, LineNote, outcomeInfo, parseDiff, pendingApproval, planRequests, pullRequestUrl, repositoryOf, Run, RunRow, statusInfo, titleOf, ToolCall, verdictOf } from "./model";
 
 // Everything shown here comes from tickets and repositories nobody here controls: React renders it as text only.
 
 // Step ids are sequence numbers or "work-…" and "review-…", so this cannot be one.
 const CHANGES = "changes";
+const PLAN = "the-plan";
 
 const Call = ({ call, number }: { call: ToolCall; number: number }) => {
   const [open, setOpen] = useState(false);
@@ -53,6 +55,8 @@ export const RunScreen = ({ id }: { id: string }) => {
   const content = useRef<HTMLElement>(null);
   // Bumped after a decision, so the run is read again at once.
   const [decided, setDecided] = useState(0);
+  // Comments on lines of the plan, kept for the plan version they were written on.
+  const [noted, setNoted] = useState<{ hash: string; items: LineNote[] }>({ hash: "", items: [] });
   const { data: run, error } = useRead<Run>(`/api/executions/${id}`, every, decided);
   // A done run's pull request is still to be merged or closed, which the server records minutes later.
   const wanted = !run || !hasEnded(run.status) ? 5_000 : run.status === "COMPLETED" && !run.outcome && pullRequestUrl(run) ? 60_000 : null;
@@ -79,8 +83,9 @@ export const RunScreen = ({ id }: { id: string }) => {
   const groups = buildSteps(run, calls ?? []);
   const steps = groups.flatMap((group) => group.steps);
   // Open on what a person came to read: the change once it is theirs to read, else the last failure, else what the agent did.
-  const showChanges = files.length > 0 && (picked === CHANGES || (!picked && (status.group === "waiting" || status.group === "done")));
-  const current = showChanges
+  const showPlan = run.plans.length > 0 && (picked === PLAN || (!picked && run.status === "AWAITING_PLAN_APPROVAL"));
+  const showChanges = !showPlan && files.length > 0 && (picked === CHANGES || (!picked && (status.group === "waiting" || status.group === "done")));
+  const current = showChanges || showPlan
     ? undefined
     : (steps.find((step) => step.id === picked) ??
       [...steps].reverse().find((step) => step.status === "Failed" || step.status === "Declined") ??
@@ -100,6 +105,11 @@ export const RunScreen = ({ id }: { id: string }) => {
     ? `Adds a commit with ${fileCount} to the open pull request on ${repositoryOf(run)}.`
     : `Opens a draft pull request on ${repositoryOf(run)} with ${fileCount}.`;
   const became = run.outcome && outcomeInfo(run.outcome);
+  const queued = pending?.type === "plan" && noted.hash === pending.snapshotHash ? noted.items : [];
+  const addNote = (line: string, text: string) => pending && setNoted({ hash: pending.snapshotHash, items: [...queued, { line, text }] });
+  const removeNote = (index: number) => pending && setNoted({ hash: pending.snapshotHash, items: queued.filter((_, at) => at !== index) });
+  const requests = planRequests(run);
+  const newestPlan = Math.max(0, ...run.plans.map((plan) => plan.version));
   const pick = (choice: string) => {
     setPicked(choice);
     // On a narrow screen the content is below the list, so a tap would look like it did nothing.
@@ -119,13 +129,21 @@ export const RunScreen = ({ id }: { id: string }) => {
 
       <div className="workspace">
         <nav aria-label="Run" className="pane rail">
-          {files.length > 0 && (
+          {(files.length > 0 || run.plans.length > 0) && (
             <>
-              <h2 className="label">Result</h2>
-              <button type="button" aria-pressed={showChanges} onClick={() => pick(CHANGES)}>
-                <span className="name">Changes</span>
-                <span className="sub">{fileCount}</span>
-              </button>
+              <h2 className="label">Overview</h2>
+              {run.plans.length > 0 && (
+                <button type="button" aria-pressed={showPlan} onClick={() => pick(PLAN)}>
+                  <span className="name">Plan</span>
+                  <span className="sub">v{newestPlan}</span>
+                </button>
+              )}
+              {files.length > 0 && (
+                <button type="button" aria-pressed={showChanges} onClick={() => pick(CHANGES)}>
+                  <span className="name">Changes</span>
+                  <span className="sub">{fileCount}</span>
+                </button>
+              )}
             </>
           )}
           {groups.map((group) => (
@@ -146,11 +164,12 @@ export const RunScreen = ({ id }: { id: string }) => {
 
         <section ref={content} aria-label="Detail" className="pane content">
           <div className="contentbar">
-            <h2>{showChanges ? "Changes" : (current?.label ?? "Nothing has happened yet")}</h2>
-            <span className="muted">{showChanges ? `${fileCount} · +${added} −${removed}` : current && new Date(current.at).toLocaleString()}</span>
+            <h2>{showPlan ? "Plan" : showChanges ? "Changes" : (current?.label ?? "Nothing has happened yet")}</h2>
+            <span className="muted">{showPlan ? `${run.plans.length} ${run.plans.length === 1 ? "version" : "versions"}` : showChanges ? `${fileCount} · +${added} −${removed}` : current && new Date(current.at).toLocaleString()}</span>
           </div>
           {/* Keyed, so picking something else starts at its top. */}
-          <div key={showChanges ? CHANGES : current?.id} className="scroller">
+          <div key={showPlan ? PLAN : showChanges ? CHANGES : current?.id} className="scroller">
+            {showPlan && <PlanView plans={run.plans} canComment={pending?.type === "plan"} notes={queued} onNote={addNote} />}
             {showChanges && <DiffView files={files} truncated={diff?.truncated ?? false} />}
             {current && (
               <div className="step">
@@ -171,7 +190,7 @@ export const RunScreen = ({ id }: { id: string }) => {
           {status.group === "waiting" &&
             (pending ? (
               // Keyed by the approval, so a new plan or change starts with a fresh form.
-              <Decision key={pending.snapshotHash} id={id} pending={pending} publishing={publishing} onSent={() => setDecided((count) => count + 1)} />
+              <Decision key={pending.snapshotHash} id={id} pending={pending} publishing={publishing} notes={queued} onRemoveNote={removeNote} onSent={() => { setNoted({ hash: "", items: [] }); setDecided((count) => count + 1); }} />
             ) : (
               <div className="notice warn">
                 <strong>Waiting for you</strong>
@@ -179,6 +198,19 @@ export const RunScreen = ({ id }: { id: string }) => {
                 Answer on the ticket with /approve or /reject.
               </div>
             ))}
+          {requests.length > 0 && (
+            <>
+              <h2 className="label">Your earlier requests</h2>
+              <ul className="requests">
+                {requests.map((request, index) => (
+                  <li key={index}>
+                    <span className="sub">On plan v{request.version ?? "?"}</span>
+                    {request.comment}
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
           {run.lastError && (
             <div className="notice danger" role="status">
               <strong>Why it stopped</strong>

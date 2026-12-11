@@ -3,7 +3,7 @@ import { all, createLowlight } from "lowlight";
 import { describe, expect, it } from "vitest";
 import { decisionOf, refusal } from "../relay";
 import { colour, languageOf } from "./highlight";
-import { buildSteps, byTicket, callOutcome, outcomeInfo, parseDiff, pendingApproval, pullRequestUrl, RunEvent, RunRow, statusInfo, ToolCall, verdictOf } from "./model";
+import { buildSteps, byTicket, callOutcome, criteriaOf, joinFeedback, outcomeInfo, parseDiff, pendingApproval, planRequests, pullRequestUrl, RunEvent, RunRow, statusInfo, ToolCall, verdictOf } from "./model";
 
 const at = (second: number) => `2026-01-01T00:00:${String(second).padStart(2, "0")}.000Z`;
 const event = (sequence: number, type: string, payload: Record<string, unknown> = {}): RunEvent => ({ sequence, type, payload, createdAt: at(sequence) });
@@ -47,7 +47,7 @@ describe("the relay", () => {
 });
 
 describe("a run's steps", () => {
-  const plans = [{ version: 1, summary: "Do it", acceptanceCriteria: ["works"], tasks: [{ attempts: [{ id: "one", error: "the test check failed" }, { id: "two", error: null }] }] }];
+  const plans = [{ version: 1, snapshotHash: "plan-hash", summary: "Do it", acceptanceCriteria: ["works"], tasks: [{ attempts: [{ id: "one", error: "the test check failed" }, { id: "two", error: null }] }] }];
   const events = [
     event(1, "EXECUTION_CREATED"),
     event(2, "PLAN_WRITTEN", { version: 1 }),
@@ -145,6 +145,39 @@ describe("what a call is labelled", () => {
   it("shows a refused call and makes no claim about a file read", () => {
     expect(callOutcome(call({ name: "edit_file", status: "DENIED" }))?.label).toBe("Refused");
     expect(callOutcome(call({ name: "read_file", output: "PASSED" }))).toBeNull();
+  });
+});
+
+describe("the plan conversation", () => {
+  const approval = (snapshotHash: string, status: string, comment: string | null, requestedAt: string) => ({ type: "PLAN", status, snapshotHash, actor: null, comment, requestedAt, decidedAt: null });
+  const plan = (version: number, snapshotHash: string) => ({ version, snapshotHash, summary: "", acceptanceCriteria: [], tasks: [] });
+
+  it("lists what a person asked for on each plan version, oldest first", () => {
+    const run = {
+      plans: [plan(1, "a"), plan(2, "b"), plan(3, "c")],
+      approvals: [approval("b", "REJECTED", "second", "2026-01-02"), approval("a", "REJECTED", "first", "2026-01-01"), approval("c", "APPROVED", null, "2026-01-03")],
+    };
+    expect(planRequests(run)).toEqual([
+      { version: 1, comment: "first" },
+      { version: 2, comment: "second" },
+    ]);
+  });
+
+  it("reads a plan's examples as lines, and keeps anything else whole", () => {
+    expect(criteriaOf({ acceptanceCriteria: ["one", "two"] })).toEqual(["one", "two"]);
+    expect(criteriaOf({ acceptanceCriteria: null })).toEqual([]);
+    expect(criteriaOf({ acceptanceCriteria: "one block of text" })).toEqual(["one block of text"]);
+  });
+
+  it("sends each line comment with the line it is about, then the free text", () => {
+    const long = "x".repeat(100);
+    const sent = joinFeedback([{ line: "A short line", text: "Why this?" }, { line: long, text: "Too long" }], " And one more thing ");
+    expect(sent).toBe(`On "A short line": Why this?\n\nOn "${"x".repeat(70)}…": Too long\n\nAnd one more thing`);
+  });
+
+  it("sends only the free text when there are no line comments, and nothing when both are empty", () => {
+    expect(joinFeedback([], "  Just this ")).toBe("Just this");
+    expect(joinFeedback([], "   ")).toBe("");
   });
 });
 

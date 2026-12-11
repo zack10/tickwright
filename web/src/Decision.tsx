@@ -86,7 +86,7 @@ export const Decision = ({ id, pending, publishing, notes, onRemoveNote, onSent 
             <ul>
               {notes.map((note, index) => (
                 <li key={index}>
-                  <span className="sub">{note.line.length > 60 ? `${note.line.slice(0, 60).trimEnd()}…` : note.line}</span>
+                  <span className="sub">On {note.part}{note.line ? `: ${note.line.length > 60 ? `${note.line.slice(0, 60).trimEnd()}…` : note.line}` : ""}</span>
                   {note.text}
                   <button type="button" className="ghost" onClick={() => onRemoveNote(index)}>Remove</button>
                 </li>

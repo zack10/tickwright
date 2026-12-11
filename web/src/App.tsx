@@ -37,7 +37,6 @@ export const App = () => {
             <span className="later">Repositories · not yet</span>
             <span className="later">Cost · not yet</span>
           </nav>
-          <Build />
         </div>
         <button
           type="button"
@@ -52,6 +51,7 @@ export const App = () => {
         </button>
       </header>
       {runId ? <RunScreen key={runId} id={runId} /> : <RunsScreen />}
+      <Build />
     </>
   );
 };

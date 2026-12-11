@@ -46,13 +46,13 @@ describe("the relay", () => {
   });
 });
 
-describe("the build shown beside the nav", () => {
-  it("shows the app's build, and its version when the build is unknown", () => {
-    expect(buildLabels({ version: "0.2.0", build: "v0.2.0-171-g10597ee" }, "v0.2.0-171-g10597ee")).toEqual({ app: "v0.2.0-171-g10597ee", page: "v0.2.0-171-g10597ee", differ: false });
-    expect(buildLabels({ version: "0.2.0", build: "unknown" }, "unknown").app).toBe("v0.2.0");
-    expect(buildLabels(undefined, "x").app).toBeNull();
+describe("the one version shown for the product", () => {
+  it("is the backend's build, or its release when the build is unknown", () => {
+    expect(buildLabels({ version: "0.2.0", build: "v0.2.0-171-g10597ee" }, "v0.2.0-171-g10597ee")).toEqual({ label: "v0.2.0-171-g10597ee", differ: false });
+    expect(buildLabels({ version: "0.2.0", build: "unknown" }, "unknown").label).toBe("v0.2.0");
+    expect(buildLabels(undefined, "x").label).toBeNull();
   });
-  it("warns only when the app and the page are both known and are not the same build", () => {
+  it("warns only when the backend and the page are both known and are not the same build", () => {
     expect(buildLabels({ version: "0.2.0", build: "v0.2.0-171-g10597ee" }, "v0.2.0-176-gabc1234").differ).toBe(true);
     expect(buildLabels({ version: "0.2.0", build: "unknown" }, "v0.2.0-176-gabc1234").differ).toBe(false);
     expect(buildLabels({ version: "0.2.0", build: "v0.2.0-171-g10597ee" }, "unknown").differ).toBe(false);

@@ -327,10 +327,10 @@ export const pendingApproval = (run: Pick<Run, "status" | "approvals">) => {
   return approval ? { type, snapshotHash: approval.snapshotHash } : null;
 };
 
-/** What the app and the page say they were built from; `differ` only when both are known and not the same build. */
+/** The one version of the product: the backend's build (its release when the build is unknown); `differ` only when the page was built apart from it. */
 export const buildLabels = (health: { version: string; build: string } | undefined, page: string) => {
-  const app = health ? (health.build !== "unknown" ? health.build : `v${health.version}`) : null;
-  return { app, page, differ: !!health && health.build !== "unknown" && page !== "unknown" && health.build !== page };
+  const label = health ? (health.build !== "unknown" ? health.build : `v${health.version}`) : null;
+  return { label, differ: !!health && health.build !== "unknown" && page !== "unknown" && health.build !== page };
 };
 
 export const pullRequestUrl = (run: Pick<Run, "artifacts">) =>

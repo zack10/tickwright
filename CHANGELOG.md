@@ -15,7 +15,7 @@ Prompt files keep their own versions (`src/prompts/execution/*.vN.md`).
 
 ### Added
 
-- **Read a plan's versions and comment on its lines from the runs page.** A run now has a Plan page with a tab for each version and a Comment button on each example while the plan waits for you. Your line comments go out together with your request for changes, and the page lists what you asked for on each earlier version.
+- **Read a plan's versions and comment on its lines from the runs page.** A run now has a Plan page with a tab for each version, showing its summary, the model's questions for you, its examples, the files it expects to change and how it will be tested, with a Comment button on each while the plan waits for you. Your comments go out together with your request for changes, each saying which part it is about, and the page lists what you asked for on each earlier version.
 - **The runs page names the model a run used.** The side pane now shows each model the run used as a coloured label under the number of model calls.
 - **Approve, ask for changes or reject from the runs page.** On a run that waits for you, the page now has one decision form: choose Approve, Request changes (with what to change) or Reject (with an optional reason), then send it. These are the same decisions as replying on the ticket. The form says what an approval will publish, and Reject asks you to confirm first. A decision is refused if the plan or change was replaced since you opened the page. The page's local server passes on only these decisions, and only from the page itself. Every decision is recorded under the API token's one actor, since there are no users yet.
 - **The runs page now starts with the production stack.** `docker-compose.prod.yml` has a `web` service that serves the page at `http://localhost:5180` (`WEB_PORT`), restarts by itself, and reads the API token from `API_AUTH_TOKEN` in `.env.prod`. It listens on this machine only: there are still no users or roles, so anyone who can open it can read every run.
@@ -35,6 +35,7 @@ Prompt files keep their own versions (`src/prompts/execution/*.vN.md`).
 
 ### Changed
 
+- **A rejected plan reads "Plan rejected" in a run's steps,** in red like a rejected change, instead of the raw event name.
 - **The runs page no longer lists an "Approvals" section as coming.** Runs waiting for you already sit in the list's "Waiting for you" group, and the runs list's note now says you can approve, ask for changes or reject from a run.
 - **The runs page names a pull request's outcome more plainly.** It now says "Merged unchanged" when the pull request was merged with exactly the agent's code, "Merged after edits" when a person changed files first, "Merged" when the two could not be compared, and "Closed, not merged" for a closed one.
 - **A ticket is picked up once you've stopped editing it.** Tickwright now waits until a ticket's text has been unchanged for 60 seconds before planning it or planning it again, so saving the title and then the description counts as one edit, not two. A new ticket waits the same minute. A repository can change the wait with `ticketSettleSeconds` in its execution policy, and 0 turns it off.

@@ -30,7 +30,7 @@ export interface Run extends RunRow {
   lastError: string | null;
   branchName: string | null;
   events: RunEvent[];
-  plans: Array<{ version: number; snapshotHash: string; summary: string; acceptanceCriteria: unknown; tasks: Array<{ attempts: Array<{ id: string; error: string | null }> }> }>;
+  plans: Array<{ version: number; snapshotHash: string; summary: string; acceptanceCriteria: unknown; tasks: Array<{ expectedOutput?: unknown; attempts: Array<{ id: string; error: string | null }> }> }>;
   approvals: Array<{ type: string; status: string; snapshotHash: string; actor: string | null; comment: string | null; requestedAt: string; decidedAt: string | null }>;
   artifacts: Array<{ type: string; storagePath: string }>;
   usage: Array<{ model: string; calls: number; inputTokens: number; cachedInputTokens: number; outputTokens: number }>;
@@ -142,6 +142,7 @@ const TITLES: Record<string, string> = {
   PULL_REQUEST_REOPENED: "Pull request reopened",
   PULL_REQUEST_CONFLICT: "Conflict with the target branch",
   PLAN_APPROVED: "Plan approved",
+  PLAN_REJECTED: "Plan rejected",
   PUBLISH_APPROVED: "Change approved",
   PUBLISH_REJECTED: "Change rejected",
   CHANGE_REVISION_REQUESTED: "Changes to the change asked for",
@@ -198,7 +199,7 @@ const stepOf = (event: RunEvent): Step => {
     id: String(event.sequence),
     label: TITLES[event.type] ?? event.type,
     status: declined ? "Declined" : failed && event.type !== "GRAPH_BLOCKED" ? "Failed" : passed ? "Passed" : "",
-    tone: failed || declined || event.type === "PUBLISH_REJECTED" ? "danger" : passed ? "ok" : "muted",
+    tone: failed || declined || event.type === "PUBLISH_REJECTED" || event.type === "PLAN_REJECTED" ? "danger" : passed ? "ok" : "muted",
     at: event.createdAt,
     facts: factsOf(event.payload),
   };
@@ -338,18 +339,38 @@ export const planRequests = (run: Pick<Run, "plans" | "approvals">) =>
     .sort((a, b) => a.requestedAt.localeCompare(b.requestedAt))
     .map((approval) => ({ version: run.plans.find((plan) => plan.snapshotHash === approval.snapshotHash)?.version, comment: approval.comment as string }));
 
-/** A comment on one line of the plan, kept until the person sends their feedback. */
+const strings = (value: unknown): string[] => (Array.isArray(value) ? value.map(String) : []);
+
+/** The parts of a plan a person can read and comment on, from what the plan stored. */
+export const planParts = (plan: Run["plans"][number]) => {
+  const stored = (plan.tasks[0]?.expectedOutput ?? {}) as Record<string, unknown>;
+  return {
+    summary: plan.summary,
+    questions: strings(stored.questions),
+    examples: criteriaOf(plan),
+    files: strings(stored.filesToEdit),
+    tests: strings(stored.testStrategy),
+    risk: typeof stored.risk === "string" ? stored.risk : null,
+  };
+};
+
+/** The chip colour for the risk the model wrote: green, amber or red; anything else stays plain. */
+export const riskTone = (risk: string) => ({ low: "ok", medium: "warn", high: "danger" })[risk] ?? "";
+
+/** A comment on one part of the plan (`part` names it: "example 3", "file"), kept until the person sends their feedback. */
 export interface LineNote {
+  part: string;
+  /** The text of the line the comment is about; empty for the summary. */
   line: string;
   text: string;
 }
 
 const QUOTE_LENGTH = 70;
 
-/** The feedback sent with a request for changes: each line comment with the line it is about, then the free text. */
+/** The feedback sent with a request for changes: each comment with the part and line it is about, then the free text. */
 export const joinFeedback = (notes: LineNote[], free: string) =>
   [
-    ...notes.map((note) => `On "${note.line.length > QUOTE_LENGTH ? `${note.line.slice(0, QUOTE_LENGTH).trimEnd()}…` : note.line}": ${note.text}`),
+    ...notes.map((note) => `On ${note.part}${note.line ? ` "${note.line.length > QUOTE_LENGTH ? `${note.line.slice(0, QUOTE_LENGTH).trimEnd()}…` : note.line}"` : ""}: ${note.text}`),
     free.trim(),
   ]
     .filter(Boolean)

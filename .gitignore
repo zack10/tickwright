@@ -38,6 +38,7 @@ workspaces/
 artifacts/
 .aider*
 .obsidian/
+.opencode/
 
 copilot/
 

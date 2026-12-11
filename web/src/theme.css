@@ -140,7 +140,6 @@ main.run > .notice { margin: 0; border-radius: 0; }
 .planview .lead { margin: 0 0 12px; font-size: 15px; overflow-wrap: anywhere; }
 .planview ol { margin: 0 0 12px; padding: 0; list-style: none; }
 .planview .planline { margin-bottom: 8px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px; overflow-wrap: anywhere; }
-.planview .planline.new { border-color: var(--accent); background: var(--accent-soft); }
 .planview .planline.noted { border-left: 4px solid var(--accent); }
 .planview .row { display: flex; gap: 10px; justify-content: space-between; align-items: flex-start; }
 .planview .row button { flex: none; }

@@ -2,7 +2,7 @@ import { useState } from "react";
 import { criteriaOf, LineNote, Run } from "./model";
 
 /** One line of the plan, with a comment box when the person can still ask for changes. */
-const Line = ({ line, isNew, noted, canComment, onNote }: { line: string; isNew: boolean; noted: boolean; canComment: boolean; onNote: (line: string, text: string) => void }) => {
+const Line = ({ line, noted, canComment, onNote }: { line: string; noted: boolean; canComment: boolean; onNote: (line: string, text: string) => void }) => {
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState("");
   const save = () => {
@@ -11,11 +11,9 @@ const Line = ({ line, isNew, noted, canComment, onNote }: { line: string; isNew:
     setOpen(false);
   };
   return (
-    <li className={`planline${isNew ? " new" : ""}${noted ? " noted" : ""}`}>
+    <li className={`planline${noted ? " noted" : ""}`}>
       <div className="row">
-        <span>
-          {isNew && <span className="chip accent">New</span>} {line}
-        </span>
+        <span>{line}</span>
         {canComment && !open && (
           <button type="button" className="ghost" onClick={() => setOpen(true)} aria-label={`Comment on: ${line.slice(0, 60)}`}>
             {noted ? "Add another" : "Comment"}
@@ -45,8 +43,6 @@ export const PlanView = ({ plans, canComment, notes, onNote }: { plans: Run["pla
   const [chosen, setChosen] = useState<number | null>(null);
   const plan = versions.find((candidate) => candidate.version === chosen) ?? newest;
   if (!plan) return <p className="muted">No plan has been written yet.</p>;
-  const before = versions.filter((candidate) => candidate.version < plan.version).pop();
-  const earlier = new Set(before ? criteriaOf(before) : []);
   const isNewest = plan === newest;
   const commented = (line: string) => notes.some((note) => note.line === line);
   return (
@@ -64,7 +60,7 @@ export const PlanView = ({ plans, canComment, notes, onNote }: { plans: Run["pla
       <h3 className="label">What it should do</h3>
       <ol>
         {criteriaOf(plan).map((line) => (
-          <Line key={`${plan.version}-${line}`} line={line} isNew={!!before && !earlier.has(line)} noted={commented(line)} canComment={canComment && isNewest} onNote={onNote} />
+          <Line key={`${plan.version}-${line}`} line={line} noted={commented(line)} canComment={canComment && isNewest} onNote={onNote} />
         ))}
       </ol>
       {canComment && isNewest && <p className="muted">Comments are sent together when you choose Request changes.</p>}

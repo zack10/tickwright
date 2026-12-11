@@ -17,6 +17,28 @@ describe("the relay", () => {
     for (const url of ["/health/", "/healthz", "/health?x=1", "/api/integrations", "/api/agents", `/api/repositories/${id}`, `/api/executions/${id}/cancel`, "/api/executions?x=1", `/api/executions?repositoryId=${id}&x=1`, `/api/executions/${id}/../agents`, "/api/executions/%2e%2e"])
       expect(refusal("GET", url, "localhost:5180")?.status).toBe(404);
   });
+  it("passes the Cost tab's one summary read with plain filters, and no other LLM path", () => {
+    for (const url of [
+      "/api/llm/usage/summary",
+      "/api/llm/usage/summary?from=2026-11-12T00:00:00Z&to=2026-12-12T00:00:00Z",
+      `/api/llm/usage/summary?repositoryId=${id}&model=gpt-5.6-luna&outcome=merged_as_written`,
+    ])
+      expect(refusal("GET", url, "localhost:5180")).toBeNull();
+    for (const url of [
+      "/api/llm/usage",
+      "/api/llm/usage/today",
+      "/api/llm/models",
+      "/api/llm/providers",
+      "/api/llm/discover",
+      "/api/llm/usage/summary/",
+      "/api/llm/usage/summary?x=1",
+      "/api/llm/usage/summary?model=a%2Fb",
+      "/api/llm/usage/summary?model=",
+      `/api/llm/usage/summary?model=${"a".repeat(201)}`,
+      "/api/llm/usage/summary?from=1&from=2&from=3&from=4&from=5&from=6",
+    ])
+      expect(refusal("GET", url, "localhost:5180")?.status).toBe(404);
+  });
   it("refuses every write except deciding an approval", () => {
     for (const method of ["POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS", undefined])
       expect(refusal(method, "/api/executions", "127.0.0.1:5180")?.status).toBe(405);

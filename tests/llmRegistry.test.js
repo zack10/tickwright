@@ -76,7 +76,7 @@ test("invalid profiles refuse to load", () => {
   rejects([groq, groq], /already in use/);
   rejects([{ ...groq, key: "gemini" }, { key: "gemini", type: "gemini" }], /already in use/);
   rejects([{ key: "groq", apiKeyEnv: "GROQ_API_KEY" }], /baseUrl is required/);
-  rejects([{ key: "claude", type: "anthropic", baseUrl: "https://example.com" }], /takes only key, type, label and apiKeyEnv/);
+  rejects([{ key: "claude", type: "anthropic", baseUrl: "https://example.com" }], /takes only key, type, label, apiKeyEnv and prices/);
   rejects([{ key: "palm", type: "palm" }], /type/);
   rejects([{ ...groq, key: "Bad Key" }], /key must be/);
   rejects([{ ...groq, baseUrl: "http://api.groq.com/v1" }], /https/);

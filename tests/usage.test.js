@@ -1,0 +1,256 @@
+const assert = require("node:assert/strict");
+const test = require("node:test");
+const prisma = require("../dist/db").default;
+const { costOf, promptName, purposeGroup, summarize, usageSummary } = require("../dist/services/usageSummary");
+const { ProviderRegistry, parseProviderProfiles } = require("../dist/services/llm/registry");
+const { usageSummarySchema } = require("../dist/schemas");
+
+const at = (n) => new Date(Date.UTC(2026, 11, 11, 10, 0, n));
+const row = (over) => ({ provider: "openai", model: "luna", purpose: "agent.v7", executionId: "root", inputTokens: 0, outputTokens: 0, cachedInputTokens: 0, reasoningTokens: 0, createdAt: at(0), ...over });
+const run = (over) => ({ id: "root", parentExecutionId: null, repositoryId: "repo-1", repository: "zack10/csv", title: "Add a transformation", status: "COMPLETED", createdAt: at(0), outcome: null, ...over });
+const none = () => undefined;
+
+test("cached input is part of the input and reasoning part of the output, so tokens are input plus output only", () => {
+  const { totals } = summarize({ rows: [row({ inputTokens: 1000, cachedInputTokens: 600, outputTokens: 200, reasoningTokens: 150 })], runs: [run()], events: [], priceOf: none });
+  assert.equal(totals.tokens, 1200);
+  assert.equal(totals.cachedInputTokens, 600);
+  assert.equal(totals.reasoningTokens, 150);
+});
+
+test("a price is dollars per million tokens: uncached input, cached input and output each at their own rate", () => {
+  const price = { inputPer1M: 2, cachedPer1M: 0.5, outputPer1M: 8 };
+  // 400 uncached x 2 + 600 cached x 0.5 + 200 output x 8, per million
+  assert.equal(costOf(row({ inputTokens: 1000, cachedInputTokens: 600, outputTokens: 200 }), price), (400 * 2 + 600 * 0.5 + 200 * 8) / 1_000_000);
+});
+
+test("cached input without a cached price is billed as input, an upper bound", () => {
+  assert.equal(costOf(row({ inputTokens: 1000, cachedInputTokens: 600, outputTokens: 0 }), { inputPer1M: 2, outputPer1M: 8 }), (1000 * 2) / 1_000_000);
+});
+
+test("a model with no price has no cost, never a guess, and its tokens are counted as unpriced", () => {
+  assert.equal(costOf(row({ inputTokens: 10 }), undefined), null);
+  const priceOf = (_provider, model) => (model === "sol" ? { inputPer1M: 1_000_000, outputPer1M: 1_000_000 } : undefined);
+  const { totals, perModel } = summarize({ rows: [row({ model: "luna", inputTokens: 300 }), row({ model: "sol", inputTokens: 5, outputTokens: 5 })], runs: [run()], events: [], priceOf });
+  assert.equal(totals.cost, 10);
+  assert.equal(totals.unpricedTokens, 300);
+  assert.equal(perModel.find((m) => m.model === "luna").cost, null);
+  assert.equal(perModel.find((m) => m.model === "sol").cost, 10);
+  assert.equal(summarize({ rows: [row({ inputTokens: 1 })], runs: [run()], events: [], priceOf: none }).totals.cost, null);
+});
+
+test("a purpose is grouped by its prompt's name, not by the model, and an unknown name is other", () => {
+  assert.equal(promptName("agent.v7"), "agent");
+  assert.equal(promptName("task"), "task");
+  for (const [purpose, group] of [["planner.v4", "plan"], ["triage.v1", "plan"], ["requirements.v1", "plan"], ["plan.v5", "plan"], ["agent.v7", "change"], ["reviewer.v12", "change"], ["analyze.v2", "change"], ["discover.v4", "other"], ["follow-up.v6", "other"], ["task", "other"], ["unheard-of.v1", "other"]])
+    assert.equal(purposeGroup(purpose), group, purpose);
+});
+
+// A run with two plan versions and two attempts, the first rejected by review, plus a follow-up round.
+const story = () => {
+  const rows = [
+    row({ purpose: "triage.v1", inputTokens: 10, createdAt: at(1) }),
+    row({ purpose: "planner.v4", inputTokens: 80, outputTokens: 10, createdAt: at(2) }),
+    row({ purpose: "planner.v4", inputTokens: 50, outputTokens: 10, createdAt: at(12) }),
+    row({ purpose: "agent.v7", inputTokens: 350, outputTokens: 50, createdAt: at(22) }),
+    row({ purpose: "reviewer.v12", inputTokens: 45, outputTokens: 5, createdAt: at(24) }),
+    row({ purpose: "agent.v7", inputTokens: 280, outputTokens: 20, createdAt: at(32) }),
+    row({ purpose: "reviewer.v12", inputTokens: 35, outputTokens: 5, createdAt: at(34) }),
+    row({ purpose: "follow-up.v6", executionId: "round", inputTokens: 60, outputTokens: 10, createdAt: at(50) }),
+  ];
+  const runs = [run({ outcome: { state: "MERGED", mergedAsWritten: null } }), run({ id: "round", parentExecutionId: "root", outcome: { state: "MERGED", mergedAsWritten: null } })];
+  const events = [
+    { executionId: "root", type: "PLAN_SUBMITTED", payload: {}, createdAt: at(3) },
+    { executionId: "root", type: "PLAN_SUBMITTED", payload: {}, createdAt: at(13) },
+    { executionId: "root", type: "GRAPH_ATTEMPT_STARTED", payload: { attemptId: "a1" }, createdAt: at(20) },
+    { executionId: "root", type: "GRAPH_DIFF_REVIEW_FAILED", payload: { attemptId: "a1", issues: ["no test reaches the schema"] }, createdAt: at(25) },
+    { executionId: "root", type: "GRAPH_ATTEMPT_STARTED", payload: { attemptId: "a2" }, createdAt: at(30) },
+  ];
+  return { rows, runs, events, priceOf: none };
+};
+
+test("a run's tokens split into plans, change and follow-up rounds, and a round counts toward its root", () => {
+  const { perRun } = summarize(story());
+  assert.equal(perRun.length, 1);
+  const [r] = perRun;
+  assert.equal(r.planTokens, 10 + 90 + 60);
+  assert.equal(r.changeTokens, 400 + 50 + 300 + 40);
+  assert.equal(r.roundTokens, 70);
+  assert.equal(r.tokens, 160 + 790 + 70);
+  assert.equal(r.title, "Add a transformation");
+});
+
+test("a call belongs to the plan version submitted after it and to the attempt started before it, and a rejected attempt says why", () => {
+  const [r] = summarize(story()).perRun;
+  assert.deepEqual(r.planVersions, [{ version: 1, tokens: 10 + 90 }, { version: 2, tokens: 60 }]);
+  assert.deepEqual(r.attempts.map((a) => [a.number, a.tokens, a.rejected]), [[1, 400 + 50, true], [2, 300 + 40, false]]);
+  assert.deepEqual(r.attempts[0].issues, ["no test reaches the schema"]);
+  assert.deepEqual(r.attempts[1].issues, []);
+});
+
+test("how a run ended: merged as written, merged after changes, a pull request still open, in progress, or no merged change", () => {
+  const ends = [
+    ["a", { state: "MERGED", mergedAsWritten: true }, "COMPLETED", "merged_as_written"],
+    ["b", { state: "MERGED", mergedAsWritten: null }, "COMPLETED", "merged_changed"],
+    ["c", { state: "MERGED", mergedAsWritten: false }, "COMPLETED", "merged_changed"],
+    ["d", { state: "OPEN", mergedAsWritten: null }, "COMPLETED", "pr_open"],
+    ["e", null, "RUNNING", "in_progress"],
+    ["f", null, "CANCELED", "no_merged_change"],
+    ["g", { state: "CLOSED", mergedAsWritten: false }, "COMPLETED", "no_merged_change"],
+  ];
+  const rows = ends.map(([id]) => row({ executionId: id, inputTokens: 100 }));
+  const runs = ends.map(([id, outcome, status]) => run({ id, outcome, status }));
+  const { perRun } = summarize({ rows, runs, events: [], priceOf: none });
+  for (const [id, , , expected] of ends) assert.equal(perRun.find((r) => r.id === id).outcome, expected, id);
+});
+
+test("tokens per merged change, and the share spent on runs that ended with none, leave out runs still going", () => {
+  const rows = [row({ executionId: "a", inputTokens: 900 }), row({ executionId: "b", inputTokens: 3000 }), row({ executionId: "c", inputTokens: 1000 }), row({ executionId: "d", inputTokens: 5000 })];
+  const runs = [
+    run({ id: "a", outcome: { state: "MERGED", mergedAsWritten: true } }),
+    run({ id: "b", outcome: { state: "MERGED", mergedAsWritten: null } }),
+    run({ id: "c", status: "CANCELED" }),
+    run({ id: "d", status: "RUNNING" }),
+  ];
+  const { efficiency } = summarize({ rows, runs, events: [], priceOf: none });
+  assert.equal(efficiency.tokensPerMergedAsWritten, 900);
+  assert.equal(efficiency.tokensPerMerged, 1950);
+  assert.equal(efficiency.noMergedChangeShare, 1000 / 4900);
+});
+
+test("rounds are compared with the first change of the runs that had rounds", () => {
+  const { efficiency } = summarize(story());
+  assert.equal(efficiency.roundsVsFirstChange, 70 / 950);
+  assert.equal(efficiency.attemptsPerRun, 2);
+  assert.equal(efficiency.planningShare, 160 / 1020);
+});
+
+test("the run list is the newest 200 runs, while every figure counts all of them", () => {
+  const many = Array.from({ length: 250 }, (_, i) => run({ id: `r${i}`, createdAt: at(i), outcome: { state: "MERGED", mergedAsWritten: true } }));
+  const s = summarize({ rows: many.map((r) => row({ executionId: r.id, inputTokens: 10 })), runs: many, events: [], priceOf: none });
+  assert.equal(s.perRun.length, 200);
+  assert.equal(s.runsTotal, 250);
+  assert.equal(s.perRun[0].id, "r249");
+  assert.equal(s.totals.tokens, 2500);
+  assert.equal(s.efficiency.runs, 250);
+  assert.equal(s.perRepository[0].runs, 250);
+});
+
+test("cache hit rate is cached input over input, and reasoning share is reasoning over output", () => {
+  const { efficiency } = summarize({ rows: [row({ inputTokens: 1000, cachedInputTokens: 620, outputTokens: 200, reasoningTokens: 36 })], runs: [run()], events: [], priceOf: none });
+  assert.equal(efficiency.cacheHitRate, 0.62);
+  assert.equal(efficiency.reasoningShare, 0.18);
+  assert.equal(summarize({ rows: [], runs: [], events: [], priceOf: none }).efficiency.cacheHitRate, null);
+});
+
+test("days are UTC days, and a call with no execution counts in the totals but in no run or repository", () => {
+  const rows = [
+    row({ inputTokens: 100, createdAt: new Date("2026-12-10T23:59:59Z") }),
+    row({ inputTokens: 200, createdAt: new Date("2026-12-11T00:00:00Z") }),
+    row({ executionId: null, purpose: "task", inputTokens: 50, createdAt: new Date("2026-12-11T05:00:00Z") }),
+  ];
+  const s = summarize({ rows, runs: [run()], events: [], priceOf: none });
+  assert.deepEqual(s.perDay.map((d) => [d.day, d.tokens]), [["2026-12-10", 100], ["2026-12-11", 250]]);
+  assert.equal(s.totals.tokens, 350);
+  assert.equal(s.totals.unattributedTokens, 50);
+  assert.equal(s.perRun[0].tokens, 300);
+  assert.equal(s.perRepository[0].tokens, 300);
+});
+
+test("by model, shares add to the whole and the average is tokens per call", () => {
+  const { perModel } = summarize({ rows: [row({ model: "luna", inputTokens: 300 }), row({ model: "luna", inputTokens: 100 }), row({ model: "sol", inputTokens: 100 })], runs: [run()], events: [], priceOf: none });
+  assert.deepEqual(perModel.map((m) => [m.model, m.calls, m.tokens, m.avgTokensPerCall, m.share]), [["luna", 2, 400, 200, 0.8], ["sol", 1, 100, 100, 0.2]]);
+});
+
+test("by repository, runs are counted by how they ended and tokens per merged change average the merged runs", () => {
+  const rows = [row({ executionId: "a", inputTokens: 800 }), row({ executionId: "b", inputTokens: 1200 }), row({ executionId: "c", inputTokens: 500 })];
+  const runs = [
+    run({ id: "a", outcome: { state: "MERGED", mergedAsWritten: true } }),
+    run({ id: "b", outcome: { state: "MERGED", mergedAsWritten: null } }),
+    run({ id: "c", repositoryId: "repo-2", repository: "zack10/other", status: "FAILED" }),
+  ];
+  const { perRepository } = summarize({ rows, runs, events: [], priceOf: none });
+  const one = perRepository.find((r) => r.repositoryId === "repo-1");
+  assert.deepEqual([one.runs, one.mergedAsWritten, one.mergedChanged, one.noMergedChange, one.tokens, one.tokensPerMergedChange], [2, 1, 1, 0, 2000, 1000]);
+  const two = perRepository.find((r) => r.repositoryId === "repo-2");
+  assert.deepEqual([two.noMergedChange, two.tokensPerMergedChange], [1, null]);
+});
+
+test("a filter on how a run ended keeps only those runs' calls, and drops calls with no execution", () => {
+  const rows = [row({ executionId: "a", inputTokens: 100 }), row({ executionId: "b", inputTokens: 200 }), row({ executionId: null, inputTokens: 40 })];
+  const runs = [run({ id: "a", outcome: { state: "MERGED", mergedAsWritten: true } }), run({ id: "b", status: "FAILED" })];
+  const s = summarize({ rows, runs, events: [], priceOf: none, outcome: "no_merged_change" });
+  assert.equal(s.totals.tokens, 200);
+  assert.deepEqual(s.perRun.map((r) => r.id), ["b"]);
+});
+
+test("the summary is read for the period, with a repository's runs and a model asked for, and a round's root is fetched when it has no calls in the period", async (t) => {
+  const stub = (model, method, replacement) => {
+    const original = prisma[model][method];
+    prisma[model][method] = replacement;
+    t.after(() => (prisma[model][method] = original));
+  };
+  const asked = {};
+  stub("execution", "findMany", async (args) => {
+    if (args.where.repositoryId) return [{ id: "round" }];
+    if (args.where.id.in.includes("round"))
+      return [{ id: "round", parentExecutionId: "root", repositoryId: "r1", status: "COMPLETED", createdAt: at(0), ticketTitle: null, workItem: { title: "From the work item" }, repository: { owner: "zack10", name: "csv" } }];
+    asked.roots = args.where.id.in;
+    return [{ id: "root", parentExecutionId: null, repositoryId: "r1", status: "COMPLETED", createdAt: at(0), ticketTitle: "Strip prefix", workItem: { title: "x" }, repository: { owner: "zack10", name: "csv" } }];
+  });
+  stub("llmUsage", "findMany", async (args) => {
+    asked.usage = args.where;
+    return [row({ executionId: "round", purpose: "follow-up.v6", inputTokens: 70 })];
+  });
+  stub("executionEvent", "findMany", async (args) => {
+    if (args.where.type === "PULL_REQUEST_OUTCOME") return [{ executionId: "root", payload: { state: "MERGED", mergedAsWritten: true } }];
+    asked.events = args.where;
+    return [];
+  });
+  const s = await usageSummary({ from: at(0), to: at(100), repositoryId: "r1", model: "luna" });
+  assert.deepEqual(asked.usage.createdAt, { gte: at(0), lt: at(100) });
+  assert.equal(asked.usage.model, "luna");
+  assert.deepEqual(asked.usage.executionId, { in: ["round"] });
+  assert.deepEqual(asked.roots, ["root"]);
+  assert.deepEqual(asked.events.executionId, { in: ["root"] });
+  assert.equal(s.perRun.length, 1);
+  assert.equal(s.perRun[0].title, "Strip prefix");
+  assert.equal(s.perRun[0].roundTokens, 70);
+  assert.equal(s.perRun[0].outcome, "merged_as_written");
+  assert.equal(s.perRun[0].repository, "zack10/csv");
+});
+
+test("the summary's query takes only a period, a repository, a model and an outcome", () => {
+  const ok = (query) => usageSummarySchema.safeParse({ query }).success;
+  assert.equal(ok({}), true);
+  assert.equal(ok({ from: "2026-12-01", to: "2026-12-11T00:00:00Z", repositoryId: "00000000-0000-4000-8000-000000000000", model: "gpt-5.6-luna", outcome: "merged_as_written" }), true);
+  assert.equal(ok({ extra: "1" }), false);
+  assert.equal(ok({ from: "yesterday" }), false);
+  assert.equal(ok({ repositoryId: "not-a-uuid" }), false);
+  assert.equal(ok({ model: "a b" }), false);
+  assert.equal(ok({ outcome: "won" }), false);
+});
+
+test("a provider profile can set a price for each of its models, and an unlisted model has none", () => {
+  const profiles = parseProviderProfiles(
+    JSON.stringify([
+      { key: "openai", baseUrl: "https://api.openai.com/v1", prices: { "gpt-6.2-sol": { inputPer1M: 2, cachedPer1M: 0.5, outputPer1M: 8 } } },
+      { key: "claude", type: "anthropic", prices: { "claude-sonnet-5-5": { inputPer1M: 3, outputPer1M: 15 } } },
+    ]),
+    {},
+    "development",
+  );
+  const registry = new ProviderRegistry(profiles, "openai", "gpt-6.2-sol");
+  assert.deepEqual(registry.priceOf("openai", "gpt-6.2-sol"), { inputPer1M: 2, cachedPer1M: 0.5, outputPer1M: 8 });
+  assert.deepEqual(registry.priceOf("claude", "claude-sonnet-5-5"), { inputPer1M: 3, outputPer1M: 15 });
+  assert.equal(registry.priceOf("openai", "gpt-5.6-luna"), undefined);
+  assert.equal(registry.priceOf("nobody", "gpt-6.2-sol"), undefined);
+  assert.equal(JSON.stringify(registry.list()).includes("inputPer1M"), false);
+});
+
+test("a price must be a number of dollars per million tokens, not negative, with nothing else in it", () => {
+  const bad = (prices) => () => parseProviderProfiles(JSON.stringify([{ key: "openai", baseUrl: "https://api.openai.com/v1", prices }]), {}, "development");
+  assert.throws(bad({ m: { inputPer1M: -1, outputPer1M: 1 } }), /prices/);
+  assert.throws(bad({ m: { inputPer1M: "1", outputPer1M: 1 } }), /prices/);
+  assert.throws(bad({ m: { inputPer1M: 1 } }), /prices/);
+  assert.throws(bad({ m: { inputPer1M: 1, outputPer1M: 1, currency: "EUR" } }), /prices/);
+});

@@ -3,7 +3,10 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 
 const ID = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
+// One filter of the Cost tab's summary: a plain value, no escapes, so nothing but a date, an id or a model name gets through.
+const FILTER = "(from|to|repositoryId|model|outcome)=[A-Za-z0-9._:/-]{1,200}";
 const READS = [
+  new RegExp(`^/api/llm/usage/summary(\\?${FILTER}(&${FILTER}){0,4})?$`),
   // The app's version and build, open without a token; it also lists whether the database and queue answer.
   new RegExp("^/health$"),
   new RegExp("^/api/repositories$"),

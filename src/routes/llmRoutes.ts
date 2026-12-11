@@ -2,9 +2,10 @@ import { Router } from "express";
 import { AppError } from "../errors/AppError";
 import { asyncHandler } from "../middleware/asyncHandler";
 import { validate } from "../middleware/validate";
-import { discoverProviderSchema, providerQuerySchema } from "../schemas";
+import { discoverProviderSchema, providerQuerySchema, usageSummarySchema } from "../schemas";
 import { LLMService } from "../services/llm/LLMService";
 import { getProviderRegistry } from "../services/llm/registry";
+import { MAX_RANGE_DAYS, RunOutcome, usageSummary } from "../services/usageSummary";
 
 const router = Router();
 const llmService = new LLMService();
@@ -44,6 +45,21 @@ router.get(
   "/usage/today",
   asyncHandler(async (_req, res) => {
     res.json(await llmService.usageToday());
+  }),
+);
+
+// The Cost tab: tokens by day, model, purpose, repository and run for a period (30 days back by default), with today's figure against the limit.
+router.get(
+  "/usage/summary",
+  validate(usageSummarySchema),
+  asyncHandler(async (req, res) => {
+    const { from, to, repositoryId, model, outcome } = req.query as Record<string, string | undefined>;
+    const end = to ? new Date(to) : new Date();
+    const start = from ? new Date(from) : new Date(end.getTime() - 30 * 86_400_000);
+    if (start >= end) throw AppError.badRequest("from must be before to");
+    if (end.getTime() - start.getTime() > MAX_RANGE_DAYS * 86_400_000) throw AppError.badRequest(`The period is at most ${MAX_RANGE_DAYS} days`);
+    const summary = await usageSummary({ from: start, to: end, repositoryId, model, outcome: outcome as RunOutcome | undefined });
+    res.json({ ...summary, today: await llmService.usageToday() });
   }),
 );
 

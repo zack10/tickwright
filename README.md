@@ -633,13 +633,14 @@ Agents then use `"provider": "deepseek"` with a `model` the endpoint offers (`GE
 | Field | Meaning |
 | --- | --- |
 | `key` | Name agents use; lowercase letters, digits, dashes; unique in the list |
-| `type` | `openai-compatible` (default), or `gemini` / `anthropic` for those vendors' own APIs. A native entry takes only `key`, `type`, `label` and `apiKeyEnv` |
+| `type` | `openai-compatible` (default), or `gemini` / `anthropic` for those vendors' own APIs. A native entry takes only `key`, `type`, `label`, `apiKeyEnv` and `prices` |
 | `baseUrl` | API root, required for `openai-compatible`. `https` only; `http` is allowed for `localhost` outside production |
 | `apiKeyEnv` | Environment variable holding the server's key. Omit for keyless local servers or when each agent sets `config.apiKey` |
 | `supportsTools` | Whether the endpoint supports tool calling (default `false`) |
 | `toolsApi` | `chat` (default) for Chat Completions, or `responses` for the OpenAI Responses API |
 | `modelPrefixes` | Optional: list only models whose id starts with one of these |
 | `label` | Optional display name used in errors and model lists |
+| `prices` | Optional, by model id: `{"gpt-6.2-sol": {"inputPer1M": 2, "cachedPer1M": 0.5, "outputPer1M": 8}}`, dollars per million tokens. `cachedPer1M` is optional; without it cached input is billed as input, so the cost is an upper bound. `GET /api/llm/usage/summary` shows a cost only for a model with a price, and nothing is guessed for the rest |
 
 The server refuses to start if a profile is invalid (bad URL, duplicate key, `apiKeyEnv` not set). Base URLs come only from this configuration: an agent chooses a provider key, never a host, so it cannot make the server send a key elsewhere.
 

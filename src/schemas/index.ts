@@ -102,6 +102,20 @@ export const providerQuerySchema = z.object({
   query: z.object({ provider: providerKey }),
 });
 
+const isoDate = z.string().refine((value) => !Number.isNaN(Date.parse(value)), 'must be a date such as 2026-12-01 or 2026-12-01T00:00:00Z');
+// What the Cost tab asks for: a period and optional filters; any other key is refused.
+export const usageSummarySchema = z.object({
+  query: z
+    .object({
+      from: isoDate.optional(),
+      to: isoDate.optional(),
+      repositoryId: z.string().uuid().optional(),
+      model: z.string().min(1).max(200).regex(/^[A-Za-z0-9._:/-]+$/).optional(),
+      outcome: z.enum(['merged_as_written', 'merged_changed', 'pr_open', 'in_progress', 'no_merged_change']).optional(),
+    })
+    .strict(),
+});
+
 // Project schemas
 export const createProjectSchema = z.object({
   body: z.object({

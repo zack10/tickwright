@@ -13,6 +13,13 @@ const NATIVE_TYPES = ["gemini", "anthropic"] as const;
 
 const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
 
+// Cached input is part of the input; without its own price it is billed as input, so the cost shown is an upper bound.
+const priceSchema = z
+  .object({ inputPer1M: z.number().min(0), outputPer1M: z.number().min(0), cachedPer1M: z.number().min(0).optional() })
+  .strict();
+export type ModelPrice = z.infer<typeof priceSchema>;
+export type ModelPrices = Record<string, ModelPrice>;
+
 const profileSchema = z
   .object({
     key: z
@@ -33,6 +40,8 @@ const profileSchema = z
     modelPrefixes: z.array(z.string().min(1)).optional(),
     // Endpoint for tool calls; only OpenAI itself is known to need "responses".
     toolsApi: z.enum(["chat", "responses"]).default("chat"),
+    // Dollars per million tokens, by model id, so the Cost tab can show a price; a model not listed has none.
+    prices: z.record(z.string().min(1), priceSchema).optional(),
   })
   .strict();
 
@@ -40,8 +49,8 @@ export type ProviderProfileInput = z.input<typeof profileSchema>;
 
 /** One provider agents can name by its key. */
 export type ProviderProfile =
-  | (OpenAICompatibleProfile & { type: "openai-compatible" })
-  | { type: (typeof NATIVE_TYPES)[number]; key: string; label: string; apiKey: string; supportsTools: true };
+  | (OpenAICompatibleProfile & { type: "openai-compatible"; prices?: ModelPrices })
+  | { type: (typeof NATIVE_TYPES)[number]; key: string; label: string; apiKey: string; supportsTools: true; prices?: ModelPrices };
 
 /** The providers when LLM_PROVIDERS is unset; each reads its key from the variable named here, if set. */
 const DEFAULT_PROVIDERS: (ProviderProfileInput & { label: string })[] = [
@@ -121,9 +130,9 @@ export const parseProviderProfiles = (
     const apiKey = profile.apiKeyEnv ? (env[profile.apiKeyEnv] ?? "") : "";
     if (profile.type !== "openai-compatible") {
       if (profile.baseUrl || profile.modelPrefixes || profile.toolsApi !== "chat")
-        throw new Error(`LLM provider "${profile.key}": a ${profile.type} provider takes only key, type, label and apiKeyEnv`);
+        throw new Error(`LLM provider "${profile.key}": a ${profile.type} provider takes only key, type, label, apiKeyEnv and prices`);
       // Native adapters implement tool calls.
-      return { type: profile.type, key: profile.key, label, apiKey, supportsTools: true };
+      return { type: profile.type, key: profile.key, label, apiKey, supportsTools: true, prices: profile.prices };
     }
     if (!profile.baseUrl) throw new Error(`LLM provider "${profile.key}": baseUrl is required`);
     return {
@@ -135,6 +144,7 @@ export const parseProviderProfiles = (
       supportsTools: profile.supportsTools,
       modelPrefixes: profile.modelPrefixes,
       toolsApi: profile.toolsApi,
+      prices: profile.prices,
     };
   });
 };
@@ -149,6 +159,8 @@ export interface ProviderInfo {
 /** Every provider the server can call, keyed by the name agents use. */
 export class ProviderRegistry {
   private readonly providers = new Map<string, { provider: LLMProvider; info: ProviderInfo }>();
+  // Kept apart from `info`, which `list()` hands to API responses.
+  private readonly prices = new Map<string, ModelPrices>();
 
   constructor(
     profiles: ProviderProfile[],
@@ -167,6 +179,7 @@ export class ProviderRegistry {
         provider,
         info: { key: profile.key, label: profile.label, kind, supportsTools: profile.supportsTools },
       });
+      if (profile.prices) this.prices.set(profile.key, profile.prices);
     }
     if (!this.providers.has(defaultProvider))
       throw new Error(`LLM_DEFAULT_PROVIDER "${defaultProvider}" is not a configured provider`);
@@ -184,6 +197,11 @@ export class ProviderRegistry {
 
   supportsTools(key: string): boolean {
     return this.providers.get(key)?.info.supportsTools ?? false;
+  }
+
+  /** The price set for a model in its provider's profile, or undefined: no price is ever guessed. */
+  priceOf(provider: string, model: string): ModelPrice | undefined {
+    return this.prices.get(provider)?.[model];
   }
 
   list(): ProviderInfo[] {

@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { Build } from "./Build";
+import { CostScreen } from "./CostScreen";
 import { Icon } from "./Icon";
 import { RunScreen } from "./RunScreen";
 import { RunsScreen } from "./RunsScreen";
@@ -20,6 +21,7 @@ export const App = () => {
   }, [theme]);
 
   const runId = /^#\/runs\/([0-9a-f-]{36})$/.exec(hash)?.[1];
+  const onCost = hash === "#/cost";
   const other = theme === "dark" ? "light" : "dark";
 
   return (
@@ -34,9 +36,9 @@ export const App = () => {
             <Build />
           </div>
           <nav aria-label="Sections">
-            <a href="#/" aria-current="page">Runs</a>
+            <a href="#/" aria-current={onCost ? undefined : "page"}>Runs</a>
             <span className="later">Repositories · not yet</span>
-            <span className="later">Cost · not yet</span>
+            <a href="#/cost" aria-current={onCost ? "page" : undefined}>Cost</a>
           </nav>
         </div>
         <button
@@ -51,7 +53,7 @@ export const App = () => {
           <Icon name={theme === "dark" ? "sun" : "moon"} size={20} />
         </button>
       </header>
-      {runId ? <RunScreen key={runId} id={runId} /> : <RunsScreen />}
+      {runId ? <RunScreen key={runId} id={runId} /> : onCost ? <CostScreen /> : <RunsScreen />}
     </>
   );
 };

@@ -353,6 +353,9 @@ export const planParts = (plan: Run["plans"][number]) => {
   };
 };
 
+/** The chip colour for the risk the model wrote: green, amber or red; anything else stays plain. */
+export const riskTone = (risk: string) => ({ low: "ok", medium: "warn", high: "danger" })[risk] ?? "";
+
 /** A comment on one part of the plan (`part` names it: "example 3", "file"), kept until the person sends their feedback. */
 export interface LineNote {
   part: string;

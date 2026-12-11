@@ -3,7 +3,7 @@ import { all, createLowlight } from "lowlight";
 import { describe, expect, it } from "vitest";
 import { decisionOf, refusal } from "../relay";
 import { colour, languageOf } from "./highlight";
-import { buildSteps, byTicket, callOutcome, criteriaOf, joinFeedback, outcomeInfo, parseDiff, pendingApproval, planParts, planRequests, pullRequestUrl, RunEvent, RunRow, statusInfo, ToolCall, verdictOf } from "./model";
+import { buildSteps, byTicket, callOutcome, criteriaOf, joinFeedback, outcomeInfo, parseDiff, pendingApproval, planParts, planRequests, pullRequestUrl, riskTone, RunEvent, RunRow, statusInfo, ToolCall, verdictOf } from "./model";
 
 const at = (second: number) => `2026-01-01T00:00:${String(second).padStart(2, "0")}.000Z`;
 const event = (sequence: number, type: string, payload: Record<string, unknown> = {}): RunEvent => ({ sequence, type, payload, createdAt: at(sequence) });
@@ -180,6 +180,10 @@ describe("the plan conversation", () => {
       " And one more thing ",
     );
     expect(sent).toBe(`On example 3 "A short line": Why this?\n\nOn file "${"x".repeat(70)}…": Too long\n\nOn the summary: Wrong approach\n\nAnd one more thing`);
+  });
+
+  it("colours the risk the model wrote, and leaves an unknown word plain", () => {
+    expect([riskTone("low"), riskTone("medium"), riskTone("high"), riskTone("unknown")]).toEqual(["ok", "warn", "danger", ""]);
   });
 
   it("reads the parts of a plan from what it stored, and leaves out what is missing", () => {

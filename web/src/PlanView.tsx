@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { LineNote, planParts, Run } from "./model";
+import { LineNote, planParts, riskTone, Run } from "./model";
 
 type OnNote = (part: string, line: string, text: string) => void;
 
@@ -72,7 +72,15 @@ export const PlanView = ({ plans, canComment, notes, onNote }: { plans: Run["pla
             {candidate === newest ? " · newest" : ""}
           </button>
         ))}
-        {parts.risk && <span className="chip">Risk: {parts.risk}</span>}
+        {parts.risk && (
+          <span className="riskinfo">
+            <span className={`chip ${riskTone(parts.risk)}`}>Risk: {parts.risk}</span>
+            <button type="button" className="info" aria-label="What the risk label means" aria-describedby="risk-help">i</button>
+            <span id="risk-help" role="tooltip" className="tip">
+              The model's own estimate of how likely this change is to break something. Nothing defines or checks it, and nothing in the run depends on it. Judge the plan by its examples, not by this word.
+            </span>
+          </span>
+        )}
       </div>
       {!isNewest && <p className="muted">An earlier version, kept to read. Comments go on the newest.</p>}
       <h3 className="label">Summary</h3>

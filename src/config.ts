@@ -49,6 +49,8 @@ export const config = {
   // Auth is only skipped when explicitly disabled outside production.
   authDisabled: process.env.AUTH_DISABLED === "true",
   apiAuthActor: process.env.API_AUTH_ACTOR ?? "api-token:default",
+  // `git describe --tags --always --dirty` of the build, set by the image build (docker-compose.prod.yml); "unknown" when it was not given.
+  gitBuild: process.env.GIT_BUILD ?? "unknown",
   githubAppId: process.env.GITHUB_APP_ID ?? "",
   githubAppPrivateKey: process.env.GITHUB_APP_PRIVATE_KEY ?? "",
   artifactRoot: process.env.ARTIFACT_ROOT ?? "artifacts",

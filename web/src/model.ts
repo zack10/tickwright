@@ -327,6 +327,18 @@ export const pendingApproval = (run: Pick<Run, "status" | "approvals">) => {
   return approval ? { type, snapshotHash: approval.snapshotHash } : null;
 };
 
+/** The one version of the product: the backend's build (its release when the build is unknown); `differ` only when the page was built apart from it. */
+export const buildLabels = (health: { version: string; build: string } | undefined, page: string) => {
+  const label = health ? (health.build !== "unknown" ? health.build : `v${health.version}`) : null;
+  return { label, short: label && shortBuild(label), differ: !!health && health.build !== "unknown" && page !== "unknown" && health.build !== page };
+};
+
+/** `v0.2.0-168-g05b70d4` (release, changes since it, commit) as `v0.2.0+168`; `-dirty` is kept; anything else stays as it is. */
+export const shortBuild = (build: string) => {
+  const parts = /^(.+)-(\d+)-g[0-9a-f]+(-dirty)?$/.exec(build);
+  return parts ? `${parts[1]}+${parts[2]}${parts[3] ?? ""}` : build;
+};
+
 /** A plan's examples, one per line; anything that is not a list is kept whole, so no plan reads as empty. */
 export const criteriaOf = (plan: Pick<Run["plans"][number], "acceptanceCriteria">): string[] =>
   Array.isArray(plan.acceptanceCriteria) ? plan.acceptanceCriteria.map(String) : plan.acceptanceCriteria ? [text(plan.acceptanceCriteria)] : [];

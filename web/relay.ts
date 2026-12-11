@@ -4,6 +4,8 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 
 const ID = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
 const READS = [
+  // The app's version and build, open without a token; it also lists whether the database and queue answer.
+  new RegExp("^/health$"),
   new RegExp("^/api/repositories$"),
   new RegExp(`^/api/executions(\\?(repositoryId|workItemId)=${ID})?$`),
   new RegExp(`^/api/executions/${ID}(/tool-calls|/diff)?$`),
@@ -55,7 +57,7 @@ const readBody = async (req: IncomingMessage) => {
 
 export const relay = (api: string, token: string) => async (req: IncomingMessage, res: ServerResponse, next: () => void) => {
   const url = req.url ?? "";
-  if (!url.startsWith("/api")) return next();
+  if (!url.startsWith("/api") && !url.startsWith("/health")) return next();
   const reply = (status: number, body: string, headers: Record<string, string> = {}) => {
     res.writeHead(status, { "content-type": "application/json", "cache-control": "no-store", ...headers });
     res.end(body);

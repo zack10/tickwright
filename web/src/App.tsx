@@ -32,7 +32,6 @@ export const App = () => {
             Tickwright
           </div>
           <nav aria-label="Sections">
-            <span className="later">Approvals · not yet</span>
             <a href="#/" aria-current="page">Runs</a>
             <span className="later">Repositories · not yet</span>
             <span className="later">Cost · not yet</span>

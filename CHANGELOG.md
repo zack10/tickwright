@@ -33,6 +33,7 @@ Prompt files keep their own versions (`src/prompts/execution/*.vN.md`).
 
 ### Changed
 
+- **The runs page no longer lists an "Approvals" section as coming.** Runs waiting for you already sit in the list's "Waiting for you" group, and the runs list's note now says you can approve, ask for changes or reject from a run.
 - **The runs page names a pull request's outcome more plainly.** It now says "Merged unchanged" when the pull request was merged with exactly the agent's code, "Merged after edits" when a person changed files first, "Merged" when the two could not be compared, and "Closed, not merged" for a closed one.
 - **A ticket is picked up once you've stopped editing it.** Tickwright now waits until a ticket's text has been unchanged for 60 seconds before planning it or planning it again, so saving the title and then the description counts as one edit, not two. A new ticket waits the same minute. A repository can change the wait with `ticketSettleSeconds` in its execution policy, and 0 turns it off.
 - **Checking a review bot's findings is faster when several are fixed in one round.** The tests named for the findings now run together, once with the change and once without it, instead of one finding at a time, so the repository's services start twice per round rather than twice per finding.

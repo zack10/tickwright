@@ -78,7 +78,7 @@ export const RunsScreen = () => {
   return (
     <main className="narrow">
       <h1>Runs</h1>
-      <p className="muted">One row per ticket, from the {repository ? 500 : 100} newest runs and any older one waiting for you. This page only reads: approve or reject on the ticket.</p>
+      <p className="muted">One row per ticket, from the {repository ? 500 : 100} newest runs and any older one waiting for you. Open a run waiting for you to approve, ask for changes or reject.</p>
       {error && <p role="alert" className="notice danger">{error}</p>}
 
       <div className="filters" role="group" aria-label="Filter by status">

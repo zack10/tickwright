@@ -74,8 +74,9 @@ export const PlanView = ({ plans, canComment, notes, onNote }: { plans: Run["pla
         ))}
         {parts.risk && (
           <span className="riskinfo">
-            <span className={`chip ${riskTone(parts.risk)}`}>Risk: {parts.risk}</span>
-            <button type="button" className="info" aria-label="What the risk label means" aria-describedby="risk-help">i</button>
+            <span className={`chip ${riskTone(parts.risk)}`} tabIndex={0} aria-describedby="risk-help">
+              Risk: {parts.risk}
+            </span>
             <span id="risk-help" role="tooltip" className="tip">
               The model's own estimate of how likely this change is to break something. Nothing defines or checks it, and nothing in the run depends on it. Judge the plan by its examples, not by this word.
             </span>

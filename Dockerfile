@@ -24,6 +24,9 @@ COPY package.json package-lock.json ./
 RUN npm ci --omit=dev && npm cache clean --force
 COPY --from=build /app/node_modules/.prisma ./node_modules/.prisma
 COPY --from=build /app/dist ./dist
+# Last, so a new build name does not rebuild the layers above (docs/guides/PRODUCTION_RUN.md).
+ARG GIT_BUILD=unknown
+ENV GIT_BUILD=$GIT_BUILD
 # Runs as root on purpose: workspace containers write files as root, which the
 # app must edit and delete, and the Docker socket is root-equivalent anyway.
 EXPOSE 3001

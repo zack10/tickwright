@@ -4,6 +4,8 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 
 const ID = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
 const READS = [
+  // The app's version and build, open without a token; it also lists whether the database and queue answer.
+  new RegExp("^/health$"),
   new RegExp("^/api/repositories$"),
   new RegExp(`^/api/executions(\\?(repositoryId|workItemId)=${ID})?$`),
   new RegExp(`^/api/executions/${ID}(/tool-calls|/diff)?$`),

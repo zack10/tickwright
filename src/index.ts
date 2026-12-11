@@ -73,7 +73,7 @@ app.get("/health", async (_req: Request, res: Response) => {
   const healthy = Object.values(checks).every((v) => v === "ok");
   res
     .status(healthy ? 200 : 503)
-    .json({ status: healthy ? "healthy" : "degraded", version, checks });
+    .json({ status: healthy ? "healthy" : "degraded", version, build: config.gitBuild, checks });
 });
 
 app.use("/api", authenticate);

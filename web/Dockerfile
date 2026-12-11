@@ -4,7 +4,9 @@ WORKDIR /web
 COPY package.json package-lock.json ./
 RUN npm ci
 COPY . .
-RUN npm run build
+# The page shows this beside the app's own build (vite.config.ts).
+ARG GIT_BUILD=unknown
+RUN GIT_BUILD=$GIT_BUILD npm run build
 
 FROM node:24-alpine AS runtime
 WORKDIR /web

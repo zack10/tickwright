@@ -6,6 +6,8 @@ export default defineConfig(({ mode }) => {
   // Read here only. No VITE_ prefix, so nothing of this reaches the browser or the built files.
   const env = loadEnv(mode, process.cwd(), "TICKWRIGHT_");
   return {
+    // The page's own build, set by the image build; shown beside the app's (src/Build.tsx).
+    define: { __PAGE_BUILD__: JSON.stringify(process.env.GIT_BUILD || "unknown") },
     // No server.host: the page listens on this machine only.
     // cors off: by default Vite lets a page on any localhost port read the relay's answers, and so every run.
     server: { port: 5180, strictPort: true, cors: false },

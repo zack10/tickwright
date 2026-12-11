@@ -327,6 +327,12 @@ export const pendingApproval = (run: Pick<Run, "status" | "approvals">) => {
   return approval ? { type, snapshotHash: approval.snapshotHash } : null;
 };
 
+/** What the app and the page say they were built from; `differ` only when both are known and not the same build. */
+export const buildLabels = (health: { version: string; build: string } | undefined, page: string) => {
+  const app = health ? (health.build !== "unknown" ? health.build : `v${health.version}`) : null;
+  return { app, page, differ: !!health && health.build !== "unknown" && page !== "unknown" && health.build !== page };
+};
+
 export const pullRequestUrl = (run: Pick<Run, "artifacts">) =>
   run.artifacts.filter((artifact) => artifact.type === "PULL_REQUEST" && artifact.storagePath.startsWith("https://")).pop()?.storagePath;
 

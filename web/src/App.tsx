@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { Build } from "./Build";
 import { Icon } from "./Icon";
 import { RunScreen } from "./RunScreen";
 import { RunsScreen } from "./RunsScreen";
@@ -36,6 +37,7 @@ export const App = () => {
             <span className="later">Repositories · not yet</span>
             <span className="later">Cost · not yet</span>
           </nav>
+          <Build />
         </div>
         <button
           type="button"

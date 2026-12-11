@@ -57,7 +57,7 @@ const readBody = async (req: IncomingMessage) => {
 
 export const relay = (api: string, token: string) => async (req: IncomingMessage, res: ServerResponse, next: () => void) => {
   const url = req.url ?? "";
-  if (!url.startsWith("/api")) return next();
+  if (!url.startsWith("/api") && !url.startsWith("/health")) return next();
   const reply = (status: number, body: string, headers: Record<string, string> = {}) => {
     res.writeHead(status, { "content-type": "application/json", "cache-control": "no-store", ...headers });
     res.end(body);

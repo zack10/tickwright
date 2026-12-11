@@ -142,6 +142,7 @@ const TITLES: Record<string, string> = {
   PULL_REQUEST_REOPENED: "Pull request reopened",
   PULL_REQUEST_CONFLICT: "Conflict with the target branch",
   PLAN_APPROVED: "Plan approved",
+  PLAN_REJECTED: "Plan rejected",
   PUBLISH_APPROVED: "Change approved",
   PUBLISH_REJECTED: "Change rejected",
   CHANGE_REVISION_REQUESTED: "Changes to the change asked for",
@@ -198,7 +199,7 @@ const stepOf = (event: RunEvent): Step => {
     id: String(event.sequence),
     label: TITLES[event.type] ?? event.type,
     status: declined ? "Declined" : failed && event.type !== "GRAPH_BLOCKED" ? "Failed" : passed ? "Passed" : "",
-    tone: failed || declined || event.type === "PUBLISH_REJECTED" ? "danger" : passed ? "ok" : "muted",
+    tone: failed || declined || event.type === "PUBLISH_REJECTED" || event.type === "PLAN_REJECTED" ? "danger" : passed ? "ok" : "muted",
     at: event.createdAt,
     facts: factsOf(event.payload),
   };

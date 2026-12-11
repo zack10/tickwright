@@ -65,6 +65,11 @@ describe("a run's steps", () => {
   it("groups the plan, the setup and each attempt", () => {
     expect(groups.map((group) => group.name)).toEqual(["Plan", "Setup", "Run, attempt 1", "Run, attempt 2"]);
   });
+  it("names a rejected plan in words, as it does a rejected change", () => {
+    const [rejected] = buildSteps({ events: [event(1, "PLAN_REJECTED"), event(2, "PUBLISH_REJECTED")], plans, status: "CANCELED" }, []).flatMap((group) => group.steps);
+    expect(rejected.label).toBe("Plan rejected");
+    expect(rejected.tone).toBe("danger");
+  });
   it("gives the agent only the calls it made before finishing", () => {
     expect(groups[2].steps[0].calls?.map((item) => item.id)).toEqual(["a"]);
     expect(groups[3].steps[0].calls?.map((item) => item.id)).toEqual(["b"]);

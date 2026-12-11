@@ -3,7 +3,7 @@ import { all, createLowlight } from "lowlight";
 import { describe, expect, it } from "vitest";
 import { decisionOf, refusal } from "../relay";
 import { colour, languageOf } from "./highlight";
-import { buildLabels, buildSteps, byTicket, callOutcome, criteriaOf, joinFeedback, outcomeInfo, parseDiff, pendingApproval, planRequests, pullRequestUrl, RunEvent, RunRow, shortBuild, statusInfo, ToolCall, verdictOf } from "./model";
+import { buildLabels, buildSteps, byTicket, callOutcome, criteriaOf, joinFeedback, outcomeInfo, parseDiff, pendingApproval, planParts, planRequests, pullRequestUrl, riskTone, RunEvent, RunRow, shortBuild, statusInfo, ToolCall, verdictOf } from "./model";
 
 const at = (second: number) => `2026-01-01T00:00:${String(second).padStart(2, "0")}.000Z`;
 const event = (sequence: number, type: string, payload: Record<string, unknown> = {}): RunEvent => ({ sequence, type, payload, createdAt: at(sequence) });
@@ -83,6 +83,11 @@ describe("a run's steps", () => {
 
   it("groups the plan, the setup and each attempt", () => {
     expect(groups.map((group) => group.name)).toEqual(["Plan", "Setup", "Run, attempt 1", "Run, attempt 2"]);
+  });
+  it("names a rejected plan in words, as it does a rejected change", () => {
+    const [rejected] = buildSteps({ events: [event(1, "PLAN_REJECTED"), event(2, "PUBLISH_REJECTED")], plans, status: "CANCELED" }, []).flatMap((group) => group.steps);
+    expect(rejected.label).toBe("Plan rejected");
+    expect(rejected.tone).toBe("danger");
   });
   it("gives the agent only the calls it made before finishing", () => {
     expect(groups[2].steps[0].calls?.map((item) => item.id)).toEqual(["a"]);
@@ -188,10 +193,27 @@ describe("the plan conversation", () => {
     expect(criteriaOf({ acceptanceCriteria: "one block of text" })).toEqual(["one block of text"]);
   });
 
-  it("sends each line comment with the line it is about, then the free text", () => {
+  it("sends each comment with the part and line it is about, then the free text", () => {
     const long = "x".repeat(100);
-    const sent = joinFeedback([{ line: "A short line", text: "Why this?" }, { line: long, text: "Too long" }], " And one more thing ");
-    expect(sent).toBe(`On "A short line": Why this?\n\nOn "${"x".repeat(70)}…": Too long\n\nAnd one more thing`);
+    const sent = joinFeedback(
+      [
+        { part: "example 3", line: "A short line", text: "Why this?" },
+        { part: "file", line: long, text: "Too long" },
+        { part: "the summary", line: "", text: "Wrong approach" },
+      ],
+      " And one more thing ",
+    );
+    expect(sent).toBe(`On example 3 "A short line": Why this?\n\nOn file "${"x".repeat(70)}…": Too long\n\nOn the summary: Wrong approach\n\nAnd one more thing`);
+  });
+
+  it("colours the risk the model wrote, and leaves an unknown word plain", () => {
+    expect([riskTone("low"), riskTone("medium"), riskTone("high"), riskTone("unknown")]).toEqual(["ok", "warn", "danger", ""]);
+  });
+
+  it("reads the parts of a plan from what it stored, and leaves out what is missing", () => {
+    const stored = { ...plan(1, "a"), summary: "S", acceptanceCriteria: ["one"], tasks: [{ attempts: [], expectedOutput: { questions: ["q"], filesToEdit: ["a.txt"], testStrategy: ["run it"], risk: "low" } }] };
+    expect(planParts(stored)).toEqual({ summary: "S", questions: ["q"], examples: ["one"], files: ["a.txt"], tests: ["run it"], risk: "low" });
+    expect(planParts(plan(1, "a"))).toEqual({ summary: "", questions: [], examples: [], files: [], tests: [], risk: null });
   });
 
   it("sends only the free text when there are no line comments, and nothing when both are empty", () => {

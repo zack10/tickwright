@@ -106,7 +106,7 @@ export const RunScreen = ({ id }: { id: string }) => {
     : `Opens a draft pull request on ${repositoryOf(run)} with ${fileCount}.`;
   const became = run.outcome && outcomeInfo(run.outcome);
   const queued = pending?.type === "plan" && noted.hash === pending.snapshotHash ? noted.items : [];
-  const addNote = (line: string, text: string) => pending && setNoted({ hash: pending.snapshotHash, items: [...queued, { line, text }] });
+  const addNote = (part: string, line: string, text: string) => pending && setNoted({ hash: pending.snapshotHash, items: [...queued, { part, line, text }] });
   const removeNote = (index: number) => pending && setNoted({ hash: pending.snapshotHash, items: queued.filter((_, at) => at !== index) });
   const requests = planRequests(run);
   const newestPlan = Math.max(0, ...run.plans.map((plan) => plan.version));

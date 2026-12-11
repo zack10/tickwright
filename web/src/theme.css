@@ -136,9 +136,12 @@ main.run > .notice { margin: 0; border-radius: 0; }
 .requests .sub { display: block; font-size: 12px; color: var(--muted); }
 .planview { padding: 12px 20px; }
 .planview .tabs { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 12px; }
+.planview .riskinfo { position: relative; display: inline-flex; align-items: center; gap: 4px; margin-left: 6px; }
+.planview .riskinfo .chip { cursor: help; }
+.planview .tip { display: none; position: absolute; top: 100%; left: 0; z-index: 2; width: 260px; margin-top: 6px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); box-shadow: var(--shadow); font-size: 12.5px; line-height: 1.5; color: var(--text); }
+.planview .riskinfo:hover .tip, .planview .riskinfo:focus-within .tip { display: block; }
 .planview .tabs button { min-height: 32px; padding: 0 12px; border: 0; border-radius: 6px; background: var(--raised); color: var(--muted); font-weight: 600; }
 .planview .tabs button[aria-selected="true"] { background: var(--accent-soft); color: var(--accent-text); }
-.planview .lead { margin: 0 0 12px; font-size: 15px; overflow-wrap: anywhere; }
 .planview ol { margin: 0 0 12px; padding: 0; list-style: none; }
 .planview .planline { margin-bottom: 8px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px; overflow-wrap: anywhere; }
 .planview .planline.noted { border-left: 4px solid var(--accent); }

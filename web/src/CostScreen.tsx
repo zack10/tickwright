@@ -1,6 +1,7 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useRead } from "./api";
 import { CostBreakdowns } from "./CostBreakdowns";
+import { SectionBar } from "./SectionBar";
 import {
   chartDays,
   attemptSplit,
@@ -265,6 +266,19 @@ export const CostScreen = () => {
 
   const set = (change: Partial<CostFilters>) => setFilters({ ...filters, ...change });
   const counts = data && outcomeCounts(data);
+  // Memoised: the bar listens for scrolling afresh when the list changes, not on every render.
+  const sections = useMemo(
+    () => [
+      { id: "cost-overview", label: "Overview" },
+      { id: "cost-daily", label: "Daily" },
+      { id: "cost-runs", label: "Runs", count: data && tokenText(data.runsTotal) },
+      { id: "cost-efficiency", label: "Efficiency" },
+      { id: "cost-models", label: "Models", count: data && String(data.perModel.length) },
+      { id: "cost-purposes", label: "Purposes", count: data && String(data.perPurpose.length) },
+      { id: "cost-repositories", label: "Repositories", count: data && String(data.perRepository.length) },
+    ],
+    [data],
+  );
 
   return (
     <main className="narrow">
@@ -317,7 +331,8 @@ export const CostScreen = () => {
 
       {data && counts ? (
         <>
-          <div className="stats">
+          <SectionBar sections={sections} />
+          <div id="cost-overview" className="stats">
             <Card
               label="Today"
               value={tokenText(data.today.used)}
@@ -343,8 +358,12 @@ export const CostScreen = () => {
               quiet={data.totals.cost === null}
             />
           </div>
-          <Chart summary={data} period={filters.days} />
-          <Runs summary={data} />
+          <div id="cost-daily">
+            <Chart summary={data} period={filters.days} />
+          </div>
+          <div id="cost-runs">
+            <Runs summary={data} />
+          </div>
           <CostBreakdowns summary={data} />
         </>
       ) : (

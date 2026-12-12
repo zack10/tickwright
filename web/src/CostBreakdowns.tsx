@@ -15,7 +15,7 @@ export const CostBreakdowns = ({ summary }: { summary: UsageSummary }) => {
   const { efficiency: e, perModel, perPurpose, perRepository, totals } = summary;
   return (
     <>
-      <h2>How the tokens were used</h2>
+      <h2 id="cost-efficiency">How the tokens were used</h2>
       <div className="stats even">
         <Stat label="Attempts per run" value={times(e.attemptsPerRun)} note="of runs that built a change" />
         <Stat label="Cache hit rate" value={percent(e.cacheHitRate)} note="of input tokens came from the cache" />
@@ -25,7 +25,7 @@ export const CostBreakdowns = ({ summary }: { summary: UsageSummary }) => {
         <Stat label="Per change merged, any way" value={e.tokensPerMerged === null ? "–" : tokenText(Math.round(e.tokensPerMerged))} note="tokens of a run that was merged" />
       </div>
 
-      <h2>By model</h2>
+      <h2 id="cost-models">By model</h2>
       <div className="card runs">
         <div className="tablewrap">
           <table>
@@ -67,7 +67,7 @@ export const CostBreakdowns = ({ summary }: { summary: UsageSummary }) => {
         <p className="sub pad">Prices are dollars per 1M tokens, today's. <a href="#/cost/prices">All prices</a></p>
       </div>
 
-      <h2>By purpose</h2>
+      <h2 id="cost-purposes">By purpose</h2>
       <div className="card runs">
         <div className="tablewrap">
           <table>
@@ -97,7 +97,9 @@ export const CostBreakdowns = ({ summary }: { summary: UsageSummary }) => {
         </div>
       </div>
 
-      <h2>By repository</h2>
+      {/* Tall enough that the last section can reach the top, so the bar can mark it. */}
+      <div className="lastsection">
+      <h2 id="cost-repositories">By repository</h2>
       <div className="card runs">
         <div className="tablewrap">
           <table>
@@ -128,6 +130,7 @@ export const CostBreakdowns = ({ summary }: { summary: UsageSummary }) => {
           </table>
         </div>
         {totals.unattributedTokens > 0 && <p className="sub pad">{tokenText(totals.unattributedTokens)} tokens belong to no run (calls made outside a run), so they are in no repository.</p>}
+      </div>
       </div>
     </>
   );

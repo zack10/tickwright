@@ -30,6 +30,7 @@ describe("the relay", () => {
       "/api/llm/models",
       "/api/llm/providers",
       "/api/llm/discover",
+      "/api/llm/prices",
       "/api/llm/usage/summary/",
       "/api/llm/usage/summary?x=1",
       "/api/llm/usage/summary?model=a%2Fb",

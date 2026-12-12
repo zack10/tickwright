@@ -595,3 +595,22 @@ model ApiContract {
   @@unique([name, version])
   @@index([name, status])
 }
+
+// What a model costs, in dollars per million tokens, from validFrom on. A price is never edited: a new one with a
+// later validFrom replaces it for calls made from then, so a run keeps the price that applied when it ran.
+// The `prices` field of LLM_PROVIDERS is the fallback for a model with no row here.
+model ModelPrice {
+  id          String   @id @default(uuid())
+  provider    String
+  model       String
+  inputPer1M  Float
+  // Cached input is part of the input; without its own price it is billed as input.
+  cachedPer1M Float?
+  outputPer1M Float
+  validFrom   DateTime
+  // Where the figure came from and when it was read, for the next person who doubts it.
+  source      String?
+  createdAt   DateTime @default(now())
+
+  @@unique([provider, model, validFrom])
+}

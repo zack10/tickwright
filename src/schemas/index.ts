@@ -116,6 +116,23 @@ export const usageSummarySchema = z.object({
     .strict(),
 });
 
+// A price: dollars per million tokens, from validFrom on (now when left out). A mistake is deleted and entered again; nothing is edited, so past runs keep their price.
+const priceNumber = z.number().min(0).max(1_000_000);
+export const createModelPriceSchema = z.object({
+  body: z
+    .object({
+      provider: z.string().min(1).max(100).regex(/^[A-Za-z0-9._:/-]+$/),
+      model: z.string().min(1).max(200).regex(/^[A-Za-z0-9._:/-]+$/),
+      inputPer1M: priceNumber,
+      cachedPer1M: priceNumber.optional(),
+      outputPer1M: priceNumber,
+      validFrom: isoDate.optional(),
+      source: z.string().max(500).optional(),
+    })
+    .strict(),
+});
+export const modelPriceIdSchema = z.object({ params: z.object({ id: uuid }) });
+
 // Project schemas
 export const createProjectSchema = z.object({
   body: z.object({

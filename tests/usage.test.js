@@ -1,9 +1,9 @@
 const assert = require("node:assert/strict");
 const test = require("node:test");
 const prisma = require("../dist/db").default;
-const { costOf, promptName, purposeGroup, summarize, usageSummary } = require("../dist/services/usageSummary");
+const { costOf, priceLookup, promptName, purposeGroup, summarize, usageSummary } = require("../dist/services/usageSummary");
 const { ProviderRegistry, parseProviderProfiles } = require("../dist/services/llm/registry");
-const { usageSummarySchema } = require("../dist/schemas");
+const { createModelPriceSchema, modelPriceIdSchema, usageSummarySchema } = require("../dist/schemas");
 
 const at = (n) => new Date(Date.UTC(2026, 11, 11, 10, 0, n));
 const row = (over) => ({ provider: "openai", model: "luna", purpose: "agent.v7", executionId: "root", inputTokens: 0, outputTokens: 0, cachedInputTokens: 0, reasoningTokens: 0, createdAt: at(0), ...over });
@@ -197,6 +197,7 @@ test("the summary is read for the period, with a repository's runs and a model a
     asked.roots = args.where.id.in;
     return [{ id: "root", parentExecutionId: null, repositoryId: "r1", status: "COMPLETED", createdAt: at(0), ticketTitle: "Strip prefix", workItem: { title: "x" }, repository: { owner: "zack10", name: "csv" } }];
   });
+  stub("modelPrice", "findMany", async () => []);
   stub("llmUsage", "findMany", async (args) => {
     asked.usage = args.where;
     return [row({ executionId: "round", purpose: "follow-up.v6", inputTokens: 70 })];
@@ -253,4 +254,47 @@ test("a price must be a number of dollars per million tokens, not negative, with
   assert.throws(bad({ m: { inputPer1M: "1", outputPer1M: 1 } }), /prices/);
   assert.throws(bad({ m: { inputPer1M: 1 } }), /prices/);
   assert.throws(bad({ m: { inputPer1M: 1, outputPer1M: 1, currency: "EUR" } }), /prices/);
+});
+
+const stored = (over) => ({ provider: "openai", model: "luna", inputPer1M: 1, cachedPer1M: null, outputPer1M: 4, validFrom: new Date("2026-01-01T00:00:00Z"), ...over });
+
+test("a call is priced with the newest stored price that started on or before it, so a price change does not rewrite past runs", () => {
+  const priceOf = priceLookup([stored({ inputPer1M: 1 }), stored({ inputPer1M: 3, validFrom: new Date("2026-12-01T00:00:00Z") })], none);
+  assert.equal(priceOf("openai", "luna", new Date("2026-11-30T23:59:59Z")).inputPer1M, 1);
+  assert.equal(priceOf("openai", "luna", new Date("2026-12-01T00:00:00Z")).inputPer1M, 3);
+  assert.equal(priceOf("openai", "luna", new Date("2027-06-01T00:00:00Z")).inputPer1M, 3);
+});
+
+test("a model with no stored price, or only one that starts later, falls back to the profile's price", () => {
+  const fallback = (provider, model) => (model === "luna" ? { inputPer1M: 9, outputPer1M: 9 } : undefined);
+  const priceOf = priceLookup([stored({ validFrom: new Date("2026-12-01T00:00:00Z") })], fallback);
+  assert.equal(priceOf("openai", "luna", new Date("2026-06-01T00:00:00Z")).inputPer1M, 9);
+  assert.equal(priceOf("openai", "other", new Date("2026-12-05T00:00:00Z")), undefined);
+  assert.equal(priceOf("deepseek", "luna", new Date("2026-12-05T00:00:00Z")).inputPer1M, 9);
+});
+
+test("a stored price without a cached price has none, and one with it keeps it", () => {
+  const priceOf = priceLookup([stored({}), stored({ model: "sol", cachedPer1M: 0.1 })], none);
+  assert.equal("cachedPer1M" in priceOf("openai", "luna", new Date("2026-12-05T00:00:00Z")), false);
+  assert.equal(priceOf("openai", "sol", new Date("2026-12-05T00:00:00Z")).cachedPer1M, 0.1);
+});
+
+test("the summary prices each row at its own date: the same tokens cost differently before and after a price change", () => {
+  const priceOf = priceLookup([stored({ inputPer1M: 1_000_000, outputPer1M: 0 }), stored({ inputPer1M: 2_000_000, outputPer1M: 0, validFrom: at(30) })], none);
+  const rows = [row({ inputTokens: 1, createdAt: at(10) }), row({ inputTokens: 1, createdAt: at(40) })];
+  assert.equal(summarize({ rows, runs: [run()], events: [], priceOf }).totals.cost, 3);
+});
+
+test("a price is entered with a model, three amounts at most, and an optional start and source; anything else is refused", () => {
+  const ok = (body) => createModelPriceSchema.safeParse({ body }).success;
+  const base = { provider: "openai", model: "gpt-5.6-luna", inputPer1M: 0.2, outputPer1M: 1.2 };
+  assert.equal(ok(base), true);
+  assert.equal(ok({ ...base, cachedPer1M: 0.02, validFrom: "2026-12-11", source: "OpenAI pricing page, read 2026-12-11" }), true);
+  assert.equal(ok({ ...base, inputPer1M: -1 }), false);
+  assert.equal(ok({ ...base, outputPer1M: "1" }), false);
+  assert.equal(ok({ ...base, validFrom: "yesterday" }), false);
+  assert.equal(ok({ ...base, model: "a b" }), false);
+  assert.equal(ok({ ...base, extra: 1 }), false);
+  assert.equal(ok({ provider: "openai", model: "x", inputPer1M: 1 }), false);
+  assert.equal(modelPriceIdSchema.safeParse({ params: { id: "nope" } }).success, false);
 });

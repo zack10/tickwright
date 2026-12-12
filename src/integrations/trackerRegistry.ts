@@ -1,4 +1,5 @@
 import { ExternalSystem, IntegrationType } from "@prisma/client";
+import { githubIssuesAdapter } from "./githubIssuesAdapter";
 import { trelloAdapter } from "./trelloAdapter";
 import { IssueTrackerAdapter } from "./types";
 
@@ -11,6 +12,7 @@ export const registerTrackerAdapter = (adapter: IssueTrackerAdapter) => {
 };
 
 registerTrackerAdapter(trelloAdapter);
+registerTrackerAdapter(githubIssuesAdapter);
 // Register other tracker adapters here.
 
 /** Adapter for an IntegrationConnection type, or undefined if it isn't a tracker (e.g. GITHUB). */

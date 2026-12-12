@@ -9,6 +9,7 @@ datasource db {
 enum ExternalSystem {
   TRELLO
   JIRA
+  GITHUB_ISSUES
 }
 
 enum AgentRole {
@@ -41,6 +42,7 @@ enum TaskStatus {
 enum IntegrationType {
   TRELLO
   GITHUB
+  GITHUB_ISSUES
 }
 
 enum ExecutionStatus {

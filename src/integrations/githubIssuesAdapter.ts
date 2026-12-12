@@ -1,0 +1,116 @@
+import { Prisma } from "@prisma/client";
+import axios from "axios";
+import crypto from "node:crypto";
+import { z } from "zod";
+import { getAllPages, getInstallationToken } from "./githubApp";
+import { IssueTrackerAdapter, NormalizedWorkItem, TrackerComment } from "./types";
+
+// Other keys (approvers) are the tracker-neutral settings; the route checks those.
+const githubIssuesConfigSchema = z.object({
+  installationId: z.string().min(1),
+  // The repository whose issues are the tickets; repositoryId is where the change is made.
+  owner: z.string().regex(/^[a-zA-Z0-9_.-]+$/),
+  repo: z.string().regex(/^[a-zA-Z0-9_.-]+$/),
+  // GitHub's label filter is a comma-separated list, so a comma cannot be part of the name.
+  eligibleLabel: z.string().min(1).max(50).regex(/^[^,]+$/),
+  repositoryId: z.string().uuid(),
+});
+type GithubIssuesConfig = z.infer<typeof githubIssuesConfigSchema>;
+
+export interface GithubIssue {
+  number: number;
+  title: string;
+  body: string | null;
+  html_url: string;
+  labels: Array<{ id: number; name: string }>;
+  /** Present on pull requests, which GitHub lists among the issues. */
+  pull_request?: unknown;
+}
+
+export interface GithubIssueReply {
+  id: number;
+  body?: string | null;
+  created_at: string;
+  user: { id: number; login: string } | null;
+}
+
+/**
+ * Open issues carrying the eligible label, as work items. The revision is the
+ * title and body only: teams relabel issues while they are worked on, and that
+ * must not plan the ticket again.
+ */
+export const toWorkItems = (
+  issues: GithubIssue[],
+  config: Pick<GithubIssuesConfig, "owner" | "repo" | "eligibleLabel">,
+): NormalizedWorkItem[] => {
+  // GitHub names are case-insensitive: retyping the config must not make every issue a new ticket.
+  const boardId = `${config.owner}/${config.repo}`.toLowerCase();
+  return issues
+    .filter((issue) =>
+      !issue.pull_request &&
+      issue.labels.some((label) => label.name.toLowerCase() === config.eligibleLabel.toLowerCase()),
+    )
+    .map((issue) => ({
+      // Issue numbers repeat between repositories; a work item's id must not.
+      externalId: `${boardId}#${issue.number}`,
+      boardId,
+      title: issue.title,
+      description: issue.body,
+      labels: issue.labels.map(({ id, name }) => ({ id, name })),
+      sourceUrl: issue.html_url,
+      revisionHash: crypto
+        .createHash("sha256")
+        .update(JSON.stringify({ title: issue.title, body: issue.body ?? "" }))
+        .digest("hex"),
+      rawSnapshot: issue as unknown as Prisma.InputJsonObject,
+    }));
+};
+
+export const toComments = (replies: GithubIssueReply[]): TrackerComment[] =>
+  replies
+    .map((reply) => ({
+      id: String(reply.id),
+      authorId: String(reply.user?.id ?? ""),
+      authorName: reply.user?.login ?? "",
+      text: reply.body ?? "",
+      createdAt: new Date(reply.created_at),
+    }))
+    .sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime());
+
+const headersFor = async (config: Record<string, unknown>) => ({
+  Authorization: `Bearer ${await getInstallationToken((config as unknown as GithubIssuesConfig).installationId)}`,
+  Accept: "application/vnd.github+json",
+});
+
+/** From the ticket's own id, not the config: a project can connect the issues of several repositories. */
+export const commentsUrl = (externalId: string) => {
+  const match = /^([a-z0-9_.-]+\/[a-z0-9_.-]+)#(\d+)$/.exec(externalId);
+  if (!match) throw new Error(`Not a GitHub issue id: ${externalId}`);
+  return `https://api.github.com/repos/${match[1]}/issues/${match[2]}/comments`;
+};
+
+export const githubIssuesAdapter: IssueTrackerAdapter = {
+  type: "GITHUB_ISSUES",
+  externalSystem: "GITHUB_ISSUES",
+  configSchema: githubIssuesConfigSchema,
+
+  async fetchEligibleItems(rawConfig) {
+    const config = rawConfig as unknown as GithubIssuesConfig;
+    const issues = await getAllPages<GithubIssue>(
+      `https://api.github.com/repos/${config.owner}/${config.repo}/issues`,
+      await headersFor(rawConfig),
+      { state: "open", labels: config.eligibleLabel },
+    );
+    return { repositoryId: config.repositoryId, items: toWorkItems(issues, config) };
+  },
+
+  async comment(rawConfig, externalId, text) {
+    await axios.post(commentsUrl(externalId), { body: text }, { headers: await headersFor(rawConfig), timeout: 15000 });
+  },
+
+  async fetchComments(rawConfig, externalId, since) {
+    // `since` filters on the last edit; callers check when each was written.
+    const replies = await getAllPages<GithubIssueReply>(commentsUrl(externalId), await headersFor(rawConfig), { since: since.toISOString() });
+    return toComments(replies);
+  },
+};

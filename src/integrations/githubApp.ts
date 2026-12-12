@@ -265,11 +265,11 @@ const resolvedCommentIds = async (headers: Record<string, string>, owner: string
   return new Set(threads.filter((thread) => thread.isResolved).flatMap((thread) => thread.comments.nodes.map((comment) => comment.databaseId)));
 };
 
-// shortcut: reads the first 300 reviews and review comments; enough for one PR's rounds, page further if a PR ever has more.
-const getAllPages = async <T>(url: string, headers: Record<string, string>) => {
+// shortcut: reads the first 300 items of a list; enough for one PR's rounds or one label's open issues, page further if more.
+export const getAllPages = async <T>(url: string, headers: Record<string, string>, params: Record<string, string> = {}) => {
   const items: T[] = [];
   for (let page = 1; page <= 3; page++) {
-    const { data } = await axios.get<T[]>(url, { headers, params: { per_page: 100, page }, timeout: 15000 });
+    const { data } = await axios.get<T[]>(url, { headers, params: { ...params, per_page: 100, page }, timeout: 15000 });
     items.push(...data);
     if (data.length < 100) break;
   }

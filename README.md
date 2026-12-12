@@ -201,7 +201,7 @@ class node_trello,node_rabbit,node_providers,node_github toneIndigo
 | Execution workers | `src/services/executionWorker.ts` | Consume `execution.plan`, `execution.run`, `execution.publish`; deduplicate with `InboxReceipt`; hold run leases |
 | Run graph | `src/services/agentGraph/` | LangGraph state machine that plans, edits, verifies and reviews a change |
 | Workspace | `src/services/workspaceService.ts` | Docker clone, verification, diff, and publish-from-fresh-clone |
-| Issue trackers | `src/integrations/trackerRegistry.ts` | Pluggable `IssueTrackerAdapter`s; Trello is the only one |
+| Issue trackers | `src/integrations/trackerRegistry.ts` | Pluggable `IssueTrackerAdapter`s: Trello and GitHub Issues |
 | Source control | `src/integrations/githubApp.ts` | GitHub App auth, base SHA, draft pull requests |
 | LLM layer | `src/services/llm/` | Provider routing, output checks, rate-limit retries |
 | Task pipeline | `src/services/taskQueueService.ts`, `agentRunner.ts` | General LLM tasks with retries and leases |
@@ -564,6 +564,7 @@ It then becomes the repository's `verificationConfig.toolchain`, and every later
 1. **GitHub App**: create one with *Contents* and *Pull requests* read/write, install it on the target repository, and set `GITHUB_APP_ID` and `GITHUB_APP_PRIVATE_KEY` (PEM on one line with `\n`).
 2. **Repository record**: `POST /api/repositories` with owner, name and installation ID. Its environment can be set in `verificationConfig`, or left to discovery and approved once (see [Repository environment](#repository-environment)).
 3. **Trello integration**: `POST /api/integrations` with `type: "TRELLO"` and config `apiKey`, `token`, `boardId`, `eligibleLabel`, `eligibleLists` (the names of the lists whose cards are ready for the agent, e.g. `["Ready for Agent"]`), `repositoryId`. Change settings later with `PATCH /api/integrations/:id` and `{"config": {...}}`.
+   **Or GitHub Issues instead of Trello**: give the GitHub App *Issues* read/write too (and accept the new permission on the installation), then `POST /api/integrations` with `type: "GITHUB_ISSUES"` and config `installationId`, `owner`, `repo` (whose issues are the tickets), `eligibleLabel`, `repositoryId` and `approvers` (GitHub logins that may decide on the issue). Open issues with the label are picked up. An issue is planned again when its title or body changes, not when it is relabelled.
 4. **Agent**: `POST /api/agents` in the same project with `provider`, `model` and `config.apiKey`. The run uses the project's first agent.
 5. Label a card in a ready list, then wait for the poller or call `POST /api/integrations/:id/sync`.
 6. Approve the plan and then the diff:
@@ -780,7 +781,7 @@ artifacts/              approved diffs, one per execution
 
 ## Known limits
 
-- **One tracker, one source host.** Trello is the only issue tracker and GitHub the only source control. Trackers are pluggable (`IssueTrackerAdapter`); source control is not yet (AUDIT A2).
+- **Two trackers, one source host.** Trello and GitHub Issues are the issue trackers, and GitHub the only source control. Trackers are pluggable (`IssueTrackerAdapter`); source control is not yet (AUDIT A2).
 - **Any language, still being proven.** The benchmark covers Node, Python (with and without PostgreSQL) and Go. The reference projects in other stacks have been run once each on an older model (`gpt-5-mini`), except the current Catch2 issue, which hasn't been run yet; on `gpt-5.6-luna`, only jq (C) has been measured so far, fixed 9 times in 10. Phase 4 of `docs/plans/AGENTIC_ROADMAP.md` is still in progress. The roadmap's "Known limitations" table lists every way the agent is still tied to one language, platform, service or kind of task, and the phase that removes each.
 - **`single_shot` mode selects context by file name.** If you switch to it, the agent sees up to 12 files whose paths match ticket words, each cut at 20 KB, and returns whole files, so vague tickets and very large files are weak spots. The default `tool_loop` mode reads and searches the repository itself.
 - **Vague tickets can still get a wrong fix.** The agent sometimes adds new code beside the faulty function instead of fixing it. The reviewer catches this and the approver sees its objections, but the change still reaches approval.

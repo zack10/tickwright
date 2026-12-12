@@ -71,7 +71,11 @@ services:
   # The read-only page on the runs (web/). It holds the API token itself and passes only reads on,
   # so it is for one person on this machine: never publish it beyond 127.0.0.1 (no users or roles yet).
   web:
-    build: { context: ./web, args: { GIT_BUILD: "${GIT_BUILD:-unknown}" } }
+    build:
+      context: ./web
+      # The root folder, for CHANGELOG.md only (.dockerignore keeps the rest out).
+      additional_contexts: { repo: . }
+      args: { GIT_BUILD: "${GIT_BUILD:-unknown}" }
     restart: unless-stopped
     environment:
       TICKWRIGHT_API_URL: http://app:3001

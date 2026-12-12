@@ -2,7 +2,8 @@ import { Router } from "express";
 import { AppError } from "../errors/AppError";
 import { asyncHandler } from "../middleware/asyncHandler";
 import { validate } from "../middleware/validate";
-import { discoverProviderSchema, providerQuerySchema, usageSummarySchema } from "../schemas";
+import prisma from "../db";
+import { createModelPriceSchema, discoverProviderSchema, modelPriceIdSchema, providerQuerySchema, usageSummarySchema } from "../schemas";
 import { LLMService } from "../services/llm/LLMService";
 import { getProviderRegistry } from "../services/llm/registry";
 import { MAX_RANGE_DAYS, RunOutcome, usageSummary } from "../services/usageSummary";
@@ -60,6 +61,36 @@ router.get(
     if (end.getTime() - start.getTime() > MAX_RANGE_DAYS * 86_400_000) throw AppError.badRequest(`The period is at most ${MAX_RANGE_DAYS} days`);
     const summary = await usageSummary({ from: start, to: end, repositoryId, model, outcome: outcome as RunOutcome | undefined });
     res.json({ ...summary, today: await llmService.usageToday() });
+  }),
+);
+
+// What the Cost tab's dollars are computed from. Not on the web relay: a price is set with a request that carries the API token.
+router.get(
+  "/prices",
+  asyncHandler(async (_req, res) => {
+    res.json({ prices: await prisma.modelPrice.findMany({ orderBy: [{ provider: "asc" }, { model: "asc" }, { validFrom: "desc" }] }) });
+  }),
+);
+
+router.post(
+  "/prices",
+  validate(createModelPriceSchema),
+  asyncHandler(async (req, res) => {
+    const { validFrom, ...price } = req.body as { provider: string; model: string; inputPer1M: number; cachedPer1M?: number; outputPer1M: number; validFrom?: string; source?: string };
+    const from = validFrom ? new Date(validFrom) : new Date();
+    const exists = await prisma.modelPrice.findUnique({ where: { provider_model_validFrom: { provider: price.provider, model: price.model, validFrom: from } } });
+    if (exists) throw AppError.conflict("This model already has a price from that date: delete it first, or give another validFrom");
+    res.status(201).json({ price: await prisma.modelPrice.create({ data: { ...price, validFrom: from } }) });
+  }),
+);
+
+router.delete(
+  "/prices/:id",
+  validate(modelPriceIdSchema),
+  asyncHandler(async (req, res) => {
+    const gone = await prisma.modelPrice.deleteMany({ where: { id: req.params.id } });
+    if (!gone.count) throw AppError.notFound("No such price");
+    res.status(204).end();
   }),
 );
 

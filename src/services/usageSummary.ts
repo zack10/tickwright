@@ -54,6 +54,29 @@ export const purposeGroup = (purpose: string): "plan" | "change" | "other" =>
 
 const tokensOf = (row: Pick<UsageRow, "inputTokens" | "outputTokens">) => row.inputTokens + row.outputTokens;
 
+/** The price of a model's tokens at a date; without a date, today's. */
+export type PriceOf = (provider: string, model: string, at?: Date) => ModelPrice | undefined;
+
+interface StoredPrice {
+  provider: string;
+  model: string;
+  inputPer1M: number;
+  cachedPer1M: number | null;
+  outputPer1M: number;
+  validFrom: Date;
+}
+
+/** The price in force at a date: the newest stored one that started on or before it, else the provider profile's `prices` (a call from before every stored price falls back too). */
+export const priceLookup = (stored: StoredPrice[], fallback: PriceOf): PriceOf => {
+  const byModel = groupBy(stored, (price) => `${price.provider}\u0000${price.model}`);
+  for (const list of byModel.values()) list.sort((a, b) => b.validFrom.getTime() - a.validFrom.getTime());
+  return (provider, model, at = new Date()) => {
+    const found = byModel.get(`${provider}\u0000${model}`)?.find((price) => price.validFrom <= at);
+    if (!found) return fallback(provider, model, at);
+    return { inputPer1M: found.inputPer1M, outputPer1M: found.outputPer1M, ...(found.cachedPer1M !== null && { cachedPer1M: found.cachedPer1M }) };
+  };
+};
+
 /** Cached input is part of the input, and reasoning part of the output: neither is added again. Without a cached price, cached input is billed as input. */
 export const costOf = (row: UsageRow, price: ModelPrice | undefined): number | null =>
   price
@@ -79,7 +102,7 @@ const share = (part: number, whole: number) => (whole > 0 ? part / whole : null)
 const day = (date: Date) => date.toISOString().slice(0, 10);
 
 /** Sums for any set of rows: the same shape in the totals, a model's line and a run's. */
-const tally = (rows: UsageRow[], priceOf: (provider: string, model: string) => ModelPrice | undefined) => {
+const tally = (rows: UsageRow[], priceOf: PriceOf) => {
   let cost: number | null = null;
   let unpricedTokens = 0;
   const sums = { calls: rows.length, inputTokens: 0, cachedInputTokens: 0, outputTokens: 0, reasoningTokens: 0 };
@@ -88,7 +111,7 @@ const tally = (rows: UsageRow[], priceOf: (provider: string, model: string) => M
     sums.cachedInputTokens += row.cachedInputTokens;
     sums.outputTokens += row.outputTokens;
     sums.reasoningTokens += row.reasoningTokens;
-    const priced = costOf(row, priceOf(row.provider, row.model));
+    const priced = costOf(row, priceOf(row.provider, row.model, row.createdAt));
     if (priced === null) unpricedTokens += tokensOf(row);
     else cost = (cost ?? 0) + priced;
   }
@@ -141,7 +164,7 @@ export interface SummaryInput {
   rows: UsageRow[];
   runs: RunInfo[];
   events: RunEvent[];
-  priceOf: (provider: string, model: string) => ModelPrice | undefined;
+  priceOf: PriceOf;
   outcome?: RunOutcome;
 }
 
@@ -310,5 +333,6 @@ export const usageSummary = async (query: SummaryQuery) => {
   });
 
   const registry = getProviderRegistry();
-  return { range: { from: query.from, to: query.to }, ...summarize({ rows, runs, events, priceOf: (provider, model) => registry.priceOf(provider, model), outcome: query.outcome }) };
+  const priceOf = priceLookup(await prisma.modelPrice.findMany(), (provider, model) => registry.priceOf(provider, model));
+  return { range: { from: query.from, to: query.to }, ...summarize({ rows, runs, events, priceOf, outcome: query.outcome }) };
 };

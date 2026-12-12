@@ -220,6 +220,8 @@ main.run > .notice { margin: 0; border-radius: 0; }
 :root[data-theme="dark"] { --s0: #8e9bff; --s1: #4d5bd0; --s2: #f2b155; --s3: #6b7587; }
 .stats { display: flex; flex-wrap: wrap; gap: 12px; margin-bottom: 16px; }
 .stat { flex: 1 1 190px; padding: 14px 16px; }
+/* Six cards of one size: flex left the last one alone on a second row. */
+.stats.even { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
 .stat .k { font-size: 12px; color: var(--muted); }
 .stat .v { margin: 4px 0; font-size: 22px; font-weight: 700; letter-spacing: -0.01em; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .stat .v.quiet { color: var(--muted); }

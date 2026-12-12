@@ -45,7 +45,7 @@ jobs:
       - run: npm ci
       - run: npm run verify
       # The production image (docker-compose.prod.yml, service `web`) must build too.
-      - run: docker build .
+      - run: docker build --build-context repo=.. .
 
   pipeline:
     # A ticket to a completed draft PR on a real Postgres, RabbitMQ and Docker, with a scripted

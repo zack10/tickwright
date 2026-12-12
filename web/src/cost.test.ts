@@ -1,7 +1,7 @@
 // All data here is made up: the repository is public, and real runs hold other projects' tickets and code.
 import { describe, expect, it } from "vitest";
 import { refusal } from "../relay";
-import { chartDays, chartScale, compact, CostDay, CostRun, dollars, legendOf, outcomeChip, outcomeCounts, OUTCOMES, PAGE_SIZES, paginate, percent, segmentsOf, sortRuns, summaryPath, tipSide, tokenText, tooltipOf } from "./cost";
+import { chartDays, chartScale, compact, CostDay, CostRun, dollars, legendOf, outcomeChip, outcomeCounts, OUTCOMES, PAGE_SIZES, paginate, percent, segmentsOf, sortRuns, summaryPath, tipSide, tokenText, tooltipOf, unpricedModels } from "./cost";
 
 const now = Date.UTC(2026, 11, 11, 15, 0, 0);
 const day = (date: string, plan: number, change: number, other = 0, byModel: CostDay["byModel"] = []): CostDay => ({ day: date, tokens: plan + change + other, calls: 0, byGroup: { plan, change, other }, byModel });
@@ -119,5 +119,21 @@ describe("the run list", () => {
   });
   it("counts how runs ended over every repository, not only the listed ones", () => {
     expect(outcomeCounts({ perRepository: [{ mergedAsWritten: 2, mergedChanged: 1, noMergedChange: 5 }, { mergedAsWritten: 1, mergedChanged: 0, noMergedChange: 3 }] })).toEqual({ asWritten: 3, changed: 1, none: 8 });
+  });
+});
+
+describe("the Prices screen", () => {
+  it("lists the models that used tokens and have no price, the biggest first", () => {
+    const price = { inputPer1M: 1, outputPer1M: 2 };
+    const perModel = [
+      { provider: "p", model: "small", tokens: 5, price: null },
+      { provider: "p", model: "priced", tokens: 99, price },
+      { provider: "p", model: "big", tokens: 50, price: null },
+    ];
+    expect(unpricedModels(perModel).map((m) => m.model)).toEqual(["big", "small"]);
+  });
+  it("is read through the relay, and writes to prices are not", () => {
+    expect(refusal("GET", "/api/llm/prices", "localhost:5180")).toBeNull();
+    for (const method of ["POST", "DELETE"]) expect(refusal(method, "/api/llm/prices", "localhost:5180", "http://localhost:5180", "application/json")?.status).toBe(405);
   });
 });

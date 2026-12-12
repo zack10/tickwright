@@ -29,7 +29,7 @@ export interface CostDay {
 export interface UsageSummary {
   totals: { tokens: number; calls: number; cost: number | null; unpricedTokens: number };
   perDay: CostDay[];
-  perModel: Array<{ provider: string; model: string; tokens: number }>;
+  perModel: Array<{ provider: string; model: string; tokens: number; price: { inputPer1M: number; cachedPer1M?: number | null; outputPer1M: number } | null }>;
   perRepository: Array<{ mergedAsWritten: number; mergedChanged: number; noMergedChange: number }>;
   perRun: CostRun[];
   runsTotal: number;
@@ -38,6 +38,21 @@ export interface UsageSummary {
 }
 
 export const PERIODS = [7, 30, 90, 365];
+
+/** One stored price, as GET /api/llm/prices gives it. */
+export interface StoredPrice {
+  id: string;
+  provider: string;
+  model: string;
+  inputPer1M: number;
+  cachedPer1M: number | null;
+  outputPer1M: number;
+  validFrom: string;
+  source: string | null;
+}
+
+/** The models that used tokens in the period and have no price, from the table or the provider profile; the biggest first. */
+export const unpricedModels = (perModel: UsageSummary["perModel"]) => perModel.filter((m) => !m.price).sort((a, b) => b.tokens - a.tokens);
 
 export interface CostFilters {
   days: number;

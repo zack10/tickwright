@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Build } from "./Build";
 import { CostScreen } from "./CostScreen";
 import { Icon } from "./Icon";
+import { PricesScreen } from "./PricesScreen";
 import { RunScreen } from "./RunScreen";
 import { RunsScreen } from "./RunsScreen";
 
@@ -21,7 +22,8 @@ export const App = () => {
   }, [theme]);
 
   const runId = /^#\/runs\/([0-9a-f-]{36})$/.exec(hash)?.[1];
-  const onCost = hash === "#/cost";
+  const onPrices = hash === "#/cost/prices";
+  const onCost = hash === "#/cost" || onPrices;
   const other = theme === "dark" ? "light" : "dark";
 
   return (
@@ -53,7 +55,7 @@ export const App = () => {
           <Icon name={theme === "dark" ? "sun" : "moon"} size={20} />
         </button>
       </header>
-      {runId ? <RunScreen key={runId} id={runId} /> : onCost ? <CostScreen /> : <RunsScreen />}
+      {runId ? <RunScreen key={runId} id={runId} /> : onPrices ? <PricesScreen /> : onCost ? <CostScreen /> : <RunsScreen />}
     </>
   );
 };

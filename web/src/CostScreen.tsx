@@ -236,7 +236,7 @@ export const CostScreen = () => {
   return (
     <main className="narrow">
       <h1>Cost</h1>
-      <p className="muted">What the model calls used, from every call recorded. Dollars show only for a model with a price set in its provider profile.</p>
+      <p className="muted">What the model calls used, from every call recorded. Dollars show only for a model with a price, <a href="#/cost/prices">stored or set in its provider profile</a>.</p>
       {error && <p role="alert" className="notice danger">{error}</p>}
 
       <div className="filters" role="group" aria-label="Filters">

@@ -102,6 +102,9 @@ export interface UsageSummary {
 
 export const PERIODS = [7, 30, 90, 365];
 
+/** The section being read: the last one whose top has passed the line, the first before any has. */
+export const activeSection = (tops: number[], line: number) => tops.reduce((last, top, index) => (top <= line ? index : last), 0);
+
 /** One stored price, as GET /api/llm/prices gives it. */
 export interface StoredPrice {
   id: string;

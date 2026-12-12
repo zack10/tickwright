@@ -1,7 +1,7 @@
 // All data here is made up: the repository is public, and real runs hold other projects' tickets and code.
 import { describe, expect, it } from "vitest";
 import { refusal } from "../relay";
-import { attemptSplit, chartDays, chartScale, compact, CostDay, CostRun, dollars, legendOf, outcomeChip, outcomeCounts, OUTCOMES, PAGE_SIZES, paginate, percent, segmentsOf, sortRuns, summaryPath, tipSide, tokenText, tooltipOf, unpricedModels } from "./cost";
+import { activeSection, attemptSplit, chartDays, chartScale, compact, CostDay, CostRun, dollars, legendOf, outcomeChip, outcomeCounts, OUTCOMES, PAGE_SIZES, paginate, percent, segmentsOf, sortRuns, summaryPath, tipSide, tokenText, tooltipOf, unpricedModels } from "./cost";
 
 const now = Date.UTC(2026, 11, 11, 15, 0, 0);
 const day = (date: string, plan: number, change: number, other = 0, byModel: CostDay["byModel"] = []): CostDay => ({ day: date, tokens: plan + change + other, calls: 0, byGroup: { plan, change, other }, byModel });
@@ -144,5 +144,13 @@ describe("the Cost tab's breakdowns", () => {
     expect(attemptSplit([attempt(1, 500), attempt(2, 200), attempt(3, 100)])).toEqual({ first: 500, later: 300 });
     expect(attemptSplit([attempt(1, 500)])).toEqual({ first: 500, later: 0 });
     expect(attemptSplit([])).toEqual({ first: 0, later: 0 });
+  });
+});
+
+describe("the Cost tab's section bar", () => {
+  it("marks the last section whose top has passed the line, and the first before any has", () => {
+    expect(activeSection([200, 500, 900], 80)).toBe(0);
+    expect(activeSection([-600, 40, 400], 80)).toBe(1);
+    expect(activeSection([-900, -500, 60], 80)).toBe(2);
   });
 });

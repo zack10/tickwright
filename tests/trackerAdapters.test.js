@@ -8,6 +8,7 @@ const {
   registerTrackerAdapter,
   trackerIntegrationTypes,
 } = require("../dist/integrations/trackerRegistry");
+const github = require("../dist/integrations/githubIssuesAdapter");
 
 const card = (overrides = {}) => ({
   id: "card-1",
@@ -85,7 +86,7 @@ test("Trello adapter maps cards to the normalized work item shape", () => {
 test("registry resolves Trello by integration type and external system", () => {
   assert.equal(getTrackerAdapter("TRELLO"), trelloAdapter);
   assert.equal(getTrackerAdapterForSystem("TRELLO"), trelloAdapter);
-  assert.deepEqual(trackerIntegrationTypes(), ["TRELLO"]);
+  assert.deepEqual(trackerIntegrationTypes(), ["TRELLO", "GITHUB_ISSUES"]);
 });
 
 test("registry treats non-tracker integrations as unsupported for sync", () => {
@@ -172,4 +173,54 @@ test("updating a connection merges the given settings into the stored config, ch
   } finally {
     prisma.integrationConnection = real;
   }
+});
+
+const issue = (overrides = {}) => ({
+  number: 7,
+  title: "Fix login bug",
+  body: "Users get 500 on /login",
+  html_url: "https://github.com/acme/shop/issues/7",
+  labels: [{ id: 1, name: "Agent" }],
+  ...overrides,
+});
+const issuesConfig = { owner: "Acme", repo: "Shop", eligibleLabel: "agent" };
+
+test("GitHub issues with the eligible label become tickets whose ids name their repository", () => {
+  const [item, ...rest] = github.toWorkItems([issue(), issue({ number: 8, labels: [] })], issuesConfig);
+  assert.equal(rest.length, 0);
+  assert.equal(item.externalId, "acme/shop#7");
+  assert.equal(item.boardId, "acme/shop");
+  assert.equal(item.description, "Users get 500 on /login");
+});
+
+test("a labelled pull request is never a GitHub ticket", () => {
+  assert.deepEqual(github.toWorkItems([issue({ pull_request: {} })], issuesConfig), []);
+});
+
+test("a GitHub ticket is planned again when its text changes, not when it is relabelled or replied to", () => {
+  const hash = (changes) => github.toWorkItems([issue(changes)], issuesConfig)[0].revisionHash;
+  // Pinned: changing the formula re-runs every existing issue.
+  assert.equal(hash(), "228d62def3d3ae2877cc21b4b4ab497f735882d42f2156c176dec6eac04701d1");
+  assert.equal(hash({ labels: [{ id: 1, name: "Agent" }, { id: 2, name: "in progress" }], updated_at: "2026-12-13T00:00:00Z", comments: 3 }), hash());
+  assert.notEqual(hash({ title: "Fix logout bug" }), hash());
+  assert.notEqual(hash({ body: "Users get 404" }), hash());
+});
+
+test("GitHub replies are read oldest first and are posted to the repository the ticket id names", () => {
+  const replies = github.toComments([
+    { id: 2, body: "/approve", created_at: "2026-12-13T11:00:00Z", user: { id: 5, login: "zack" } },
+    { id: 1, body: null, created_at: "2026-12-13T10:00:00Z", user: null },
+  ]);
+  assert.deepEqual(replies.map((reply) => [reply.id, reply.authorId, reply.authorName, reply.text]), [["1", "", "", ""], ["2", "5", "zack", "/approve"]]);
+  assert.equal(github.commentsUrl("acme/shop#7"), "https://api.github.com/repos/acme/shop/issues/7/comments");
+  assert.throws(() => github.commentsUrl("5f2c9a"), /Not a GitHub issue id/);
+});
+
+test("a GitHub Issues connection needs a repository and a label GitHub can filter on", () => {
+  const valid = { installationId: "1", owner: "acme", repo: "shop", eligibleLabel: "agent", repositoryId: "7b0f1c52-3a0e-4a53-9a1e-0f3f7c1d2e11" };
+  const accepts = (changes) => github.githubIssuesAdapter.configSchema.safeParse({ ...valid, ...changes }).success;
+  assert.ok(accepts({}));
+  assert.ok(!accepts({ eligibleLabel: "a,b" }));
+  assert.ok(!accepts({ repo: "shop/../other" }));
+  assert.ok(!accepts({ owner: undefined }));
 });

@@ -13,6 +13,10 @@ Prompt files keep their own versions (`src/prompts/execution/*.vN.md`).
 
 ## [Unreleased]
 
+### Added
+
+- **A What's new page on the web page.** It lists what each release added, changed and fixed, newest first, with a filter by kind and a jump to any version. A line opens to its detail.
+
 ## [0.3.0] - 2026-12-12
 
 The first release with a web page: watch your runs, approve them and see what they cost. Tickwright also now answers feedback, failed checks and review bots on its pull requests.

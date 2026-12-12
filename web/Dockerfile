@@ -4,6 +4,8 @@ WORKDIR /web
 COPY package.json package-lock.json ./
 RUN npm ci
 COPY . .
+# The What's new page is built from it (vite.config.ts); it lives above this folder.
+COPY --from=repo CHANGELOG.md /CHANGELOG.md
 # The page shows this beside the app's own build (vite.config.ts).
 ARG GIT_BUILD=unknown
 RUN GIT_BUILD=$GIT_BUILD npm run build

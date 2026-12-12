@@ -5,6 +5,7 @@ import { Icon } from "./Icon";
 import { PricesScreen } from "./PricesScreen";
 import { RunScreen } from "./RunScreen";
 import { RunsScreen } from "./RunsScreen";
+import { WhatsNewScreen } from "./WhatsNewScreen";
 
 const systemDark = () => window.matchMedia("(prefers-color-scheme: dark)").matches;
 
@@ -24,6 +25,7 @@ export const App = () => {
   const runId = /^#\/runs\/([0-9a-f-]{36})$/.exec(hash)?.[1];
   const onPrices = hash === "#/cost/prices";
   const onCost = hash === "#/cost" || onPrices;
+  const onNew = hash === "#/whats-new";
   const other = theme === "dark" ? "light" : "dark";
 
   return (
@@ -38,9 +40,10 @@ export const App = () => {
             <Build />
           </div>
           <nav aria-label="Sections">
-            <a href="#/" aria-current={onCost ? undefined : "page"}>Runs</a>
+            <a href="#/" aria-current={onCost || onNew ? undefined : "page"}>Runs</a>
             <span className="later">Repositories · not yet</span>
             <a href="#/cost" aria-current={onCost ? "page" : undefined}>Cost</a>
+            <a href="#/whats-new" aria-current={onNew ? "page" : undefined}>What's new</a>
           </nav>
         </div>
         <button
@@ -55,7 +58,7 @@ export const App = () => {
           <Icon name={theme === "dark" ? "sun" : "moon"} size={20} />
         </button>
       </header>
-      {runId ? <RunScreen key={runId} id={runId} /> : onPrices ? <PricesScreen /> : onCost ? <CostScreen /> : <RunsScreen />}
+      {runId ? <RunScreen key={runId} id={runId} /> : onPrices ? <PricesScreen /> : onCost ? <CostScreen /> : onNew ? <WhatsNewScreen /> : <RunsScreen />}
     </>
   );
 };

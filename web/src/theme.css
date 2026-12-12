@@ -47,7 +47,7 @@ header nav a[aria-current] { background: var(--accent-soft); color: var(--accent
 header nav .later { color: var(--muted); opacity: 0.6; }
 .brand .build { margin-left: 8px; font-weight: 600; cursor: help; }
 /* The sections not built yet would fill a phone's screen. */
-@media (max-width: 600px) { header nav .later { display: none; } }
+@media (max-width: 600px) { header nav .later { display: none; } .brandrow { flex: 1; min-width: 0; } }
 .themebutton { width: 44px; height: 44px; display: inline-flex; align-items: center; justify-content: center; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); }
 .logo, .chevron, .mark { display: inline-flex; justify-content: center; }
 .logo { color: var(--accent); }
@@ -275,6 +275,26 @@ main.run > .notice { margin: 0; border-radius: 0; }
 .why ul { margin: 6px 0 0; padding-left: 18px; }
 .why .sub { display: block; }
 main.narrow h2 { margin: 28px 0 12px; font-size: 18px; }
+
+/* What's new: the versions beside their releases, above them on a narrow screen. */
+.releases { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 16px 24px; }
+.releases > nav { flex: 0 0 150px; display: flex; flex-wrap: wrap; gap: 4px; }
+.releases > nav button { width: 100%; min-height: 44px; padding: 8px 12px; border: 0; border-radius: 10px; background: none; text-align: left; }
+.releases > nav button:hover { background: var(--accent-soft); }
+.releases > div { flex: 1 1 560px; min-width: 0; display: flex; flex-direction: column; gap: 16px; }
+.releases section { padding: 20px 24px; overflow-wrap: anywhere; }
+main.narrow .releases h2 { margin: 0; font-size: 22px; }
+.releases h2 + p { margin: 2px 0 12px; }
+.releases h2 + p .chip { margin-left: 10px; }
+.kind h3 { display: flex; align-items: center; gap: 10px; margin: 18px 0 6px; font-size: 12px; }
+.kind h3 .sub { margin: 0; }
+.change { margin: 0; border-top: 1px solid var(--border); }
+p.change { padding: 11px 0; }
+.change button { display: flex; justify-content: space-between; align-items: center; gap: 12px; width: 100%; min-height: 44px; padding: 8px 0; border: 0; background: none; text-align: left; font-weight: 600; }
+.change button[aria-expanded="true"] .fold { transform: rotate(90deg); }
+.change p { margin: 0 0 12px; }
+.releases button.all { min-height: 44px; padding: 0; border: 0; border-top: 1px solid var(--border); width: 100%; background: none; color: var(--accent-text); text-align: left; font-weight: 600; }
+@media (max-width: 600px) { .releases > nav button { width: auto; } .releases > nav { flex-basis: 100%; } .releases section { padding: 16px; } }
 .sections { position: sticky; top: 0; z-index: 2; display: flex; gap: 24px; overflow-x: auto; scrollbar-width: none; margin-bottom: 16px; background: var(--bg); border-bottom: 1px solid var(--border); }
 .sections button { min-height: 44px; padding: 0 2px; border: 0; border-bottom: 2px solid transparent; background: none; color: var(--muted); font-weight: 600; white-space: nowrap; }
 .sections button[aria-current] { color: var(--text); border-bottom-color: var(--accent); }

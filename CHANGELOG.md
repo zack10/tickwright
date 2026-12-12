@@ -15,6 +15,7 @@ Prompt files keep their own versions (`src/prompts/execution/*.vN.md`).
 
 ### Added
 
+- **Pages on the Runs list.** It shows 10 tickets at a time (or 20, 50 or 100), and keeps your page and status filter when you open a run and come back.
 - **A section bar on the Cost tab.** It lists what the page holds (with the number of runs, models, prompts and repositories), stays at the top while you scroll, marks where you are, and jumps to a section on a click.
 - **Breakdowns on the Cost tab.** Below the run list: how the tokens were used (attempts per run, cache hit rate, reasoning, planning and follow-up-round shares), and tables by model (calls, input, cached, output, reasoning, average per call, share, price, cost), by prompt and by repository. Each run can show its plans and attempts, the tokens of the first attempt against later ones, and why a change was rejected; those splits are approximate where two touch.
 - **A Prices page on the web page.** The Cost tab links to a list of the stored model prices (what each costs per million tokens, from which day, and the source), and says which models used tokens in the last 30 days with no price. It only reads: prices are still added and removed through the API.

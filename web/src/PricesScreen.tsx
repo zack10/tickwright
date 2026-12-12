@@ -19,7 +19,7 @@ export const PricesScreen = () => {
       {error && <p role="alert" className="notice danger">{error}</p>}
       {missing.length > 0 && (
         <p className="notice">
-          No price for {missing.map((m) => `${m.model} (${compact(m.tokens)} tokens)`).join(", ")} in the last 30 days, so their dollars are left out of the totals.
+          No price for {missing.map((m) => `${m.model} (${compact(m.tokens)} tokens)`).join(", ")} in the last 30 days, so those tokens add no dollars to the totals.
         </p>
       )}
       {prices ? (

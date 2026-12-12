@@ -16,7 +16,7 @@ export const CostBreakdowns = ({ summary }: { summary: UsageSummary }) => {
   return (
     <>
       <h2>How the tokens were used</h2>
-      <div className="stats">
+      <div className="stats even">
         <Stat label="Attempts per run" value={times(e.attemptsPerRun)} note="of runs that built a change" />
         <Stat label="Cache hit rate" value={percent(e.cacheHitRate)} note="of input tokens came from the cache" />
         <Stat label="Reasoning share" value={percent(e.reasoningShare)} note="of output tokens were reasoning" />

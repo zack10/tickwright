@@ -16,6 +16,68 @@ export interface CostRun {
   changeTokens: number;
   roundTokens: number;
   cost: number | null;
+  planVersions: Array<{ version: number; tokens: number }>;
+  attempts: CostAttempt[];
+}
+
+/** An attempt's calls are the change calls between its start and the next one's, so the split is approximate where two touch. */
+export interface CostAttempt {
+  number: number;
+  tokens: number;
+  rejected: boolean;
+  issues: string[];
+}
+
+/** Tokens of the first attempt against all the later ones. */
+export const attemptSplit = (attempts: CostAttempt[]) => ({
+  first: attempts[0]?.tokens ?? 0,
+  later: attempts.slice(1).reduce((sum, attempt) => sum + attempt.tokens, 0),
+});
+
+export interface ModelRow {
+  provider: string;
+  model: string;
+  calls: number;
+  inputTokens: number;
+  cachedInputTokens: number;
+  outputTokens: number;
+  reasoningTokens: number;
+  tokens: number;
+  cost: number | null;
+  avgTokensPerCall: number;
+  share: number | null;
+  price: { inputPer1M: number; cachedPer1M?: number | null; outputPer1M: number } | null;
+}
+
+export interface PurposeRow {
+  purpose: string;
+  group: string;
+  calls: number;
+  tokens: number;
+  share: number | null;
+  cost: number | null;
+}
+
+export interface RepositoryRow {
+  repositoryId: string;
+  repository: string;
+  runs: number;
+  mergedAsWritten: number;
+  mergedChanged: number;
+  noMergedChange: number;
+  tokens: number;
+  tokensPerMergedChange: number | null;
+}
+
+export interface Efficiency {
+  tokensPerMergedAsWritten: number | null;
+  tokensPerMerged: number | null;
+  noMergedChangeShare: number | null;
+  attemptsPerRun: number | null;
+  cacheHitRate: number | null;
+  reasoningShare: number | null;
+  planningShare: number | null;
+  roundsVsFirstChange: number | null;
 }
 
 export interface CostDay {
@@ -27,13 +89,14 @@ export interface CostDay {
 }
 
 export interface UsageSummary {
-  totals: { tokens: number; calls: number; cost: number | null; unpricedTokens: number };
+  totals: { tokens: number; calls: number; cost: number | null; unpricedTokens: number; unattributedTokens: number };
   perDay: CostDay[];
-  perModel: Array<{ provider: string; model: string; tokens: number; price: { inputPer1M: number; cachedPer1M?: number | null; outputPer1M: number } | null }>;
-  perRepository: Array<{ mergedAsWritten: number; mergedChanged: number; noMergedChange: number }>;
+  perModel: ModelRow[];
+  perPurpose: PurposeRow[];
+  perRepository: RepositoryRow[];
   perRun: CostRun[];
   runsTotal: number;
-  efficiency: { tokensPerMergedAsWritten: number | null; noMergedChangeShare: number | null };
+  efficiency: Efficiency;
   today: { used: number; limit: number };
 }
 
@@ -52,7 +115,7 @@ export interface StoredPrice {
 }
 
 /** The models that used tokens in the period and have no price, from the table or the provider profile; the biggest first. */
-export const unpricedModels = (perModel: UsageSummary["perModel"]) => perModel.filter((m) => !m.price).sort((a, b) => b.tokens - a.tokens);
+export const unpricedModels = <T extends Pick<ModelRow, "tokens" | "price">>(perModel: T[]) => perModel.filter((m) => !m.price).sort((a, b) => b.tokens - a.tokens);
 
 export interface CostFilters {
   days: number;
@@ -182,7 +245,7 @@ export const paginate = <T>(items: T[], page: number, size: number) => {
 };
 
 /** How many runs ended each way, over every run of the period (the list below is cut at the newest 200). */
-export const outcomeCounts = (summary: Pick<UsageSummary, "perRepository">) => ({
+export const outcomeCounts = (summary: { perRepository: Array<Pick<RepositoryRow, "mergedAsWritten" | "mergedChanged" | "noMergedChange">> }) => ({
   asWritten: summary.perRepository.reduce((sum, r) => sum + r.mergedAsWritten, 0),
   changed: summary.perRepository.reduce((sum, r) => sum + r.mergedChanged, 0),
   none: summary.perRepository.reduce((sum, r) => sum + r.noMergedChange, 0),

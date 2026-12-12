@@ -1,0 +1,134 @@
+import { compact, dollars, percent, tokenText, UsageSummary } from "./cost";
+
+const Stat = ({ label, value, note }: { label: string; value: string; note: string }) => (
+  <div className="card stat">
+    <div className="k">{label}</div>
+    <div className={`v${value === "–" ? " quiet" : ""}`}>{value}</div>
+    <div className="k">{note}</div>
+  </div>
+);
+
+const rate = (value: number | null | undefined) => (value === null || value === undefined ? "–" : `$${value}`);
+const times = (value: number | null) => (value === null ? "–" : `${+value.toFixed(1)}`);
+
+export const CostBreakdowns = ({ summary }: { summary: UsageSummary }) => {
+  const { efficiency: e, perModel, perPurpose, perRepository, totals } = summary;
+  return (
+    <>
+      <h2>How the tokens were used</h2>
+      <div className="stats">
+        <Stat label="Attempts per run" value={times(e.attemptsPerRun)} note="of runs that built a change" />
+        <Stat label="Cache hit rate" value={percent(e.cacheHitRate)} note="of input tokens came from the cache" />
+        <Stat label="Reasoning share" value={percent(e.reasoningShare)} note="of output tokens were reasoning" />
+        <Stat label="Planning share" value={percent(e.planningShare)} note="of run tokens went to plans" />
+        <Stat label="Rounds against the first change" value={percent(e.roundsVsFirstChange)} note="extra tokens in runs that had follow-up rounds" />
+        <Stat label="Per change merged, any way" value={e.tokensPerMerged === null ? "–" : tokenText(Math.round(e.tokensPerMerged))} note="tokens of a run that was merged" />
+      </div>
+
+      <h2>By model</h2>
+      <div className="card runs">
+        <div className="tablewrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Model</th>
+                <th className="n">Calls</th>
+                <th className="n">Input</th>
+                <th className="n">Cached</th>
+                <th className="n">Output</th>
+                <th className="n">Reasoning</th>
+                <th className="n">Per call</th>
+                <th className="n">Share</th>
+                <th className="n">Price in / out</th>
+                <th className="n">Cost</th>
+              </tr>
+            </thead>
+            <tbody>
+              {perModel.map((m) => (
+                <tr key={`${m.provider}/${m.model}`}>
+                  <td>
+                    {m.model}
+                    <span className="sub">{m.provider}</span>
+                  </td>
+                  <td className="n">{tokenText(m.calls)}</td>
+                  <td className="n">{compact(m.inputTokens)}</td>
+                  <td className="n">{compact(m.cachedInputTokens)}</td>
+                  <td className="n">{compact(m.outputTokens)}</td>
+                  <td className="n">{compact(m.reasoningTokens)}</td>
+                  <td className="n">{tokenText(Math.round(m.avgTokensPerCall))}</td>
+                  <td className="n">{percent(m.share)}</td>
+                  <td className="n">{m.price ? `${rate(m.price.inputPer1M)} / ${rate(m.price.outputPer1M)}` : "no price"}</td>
+                  <td className="n">{dollars(m.cost)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        <p className="sub pad">Prices are dollars per 1M tokens, today's. <a href="#/cost/prices">All prices</a></p>
+      </div>
+
+      <h2>By purpose</h2>
+      <div className="card runs">
+        <div className="tablewrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Prompt</th>
+                <th>Counts as</th>
+                <th className="n">Calls</th>
+                <th className="n">Tokens</th>
+                <th className="n">Share</th>
+                <th className="n">Cost</th>
+              </tr>
+            </thead>
+            <tbody>
+              {perPurpose.map((p) => (
+                <tr key={p.purpose}>
+                  <td>{p.purpose}</td>
+                  <td>{p.group}</td>
+                  <td className="n">{tokenText(p.calls)}</td>
+                  <td className="n">{tokenText(p.tokens)}</td>
+                  <td className="n">{percent(p.share)}</td>
+                  <td className="n">{dollars(p.cost)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <h2>By repository</h2>
+      <div className="card runs">
+        <div className="tablewrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Repository</th>
+                <th className="n">Runs</th>
+                <th className="n">Merged as written</th>
+                <th className="n">Merged after changes</th>
+                <th className="n">No merged change</th>
+                <th className="n">Tokens</th>
+                <th className="n">Per merged change</th>
+              </tr>
+            </thead>
+            <tbody>
+              {perRepository.map((r) => (
+                <tr key={r.repositoryId}>
+                  <td>{r.repository}</td>
+                  <td className="n">{tokenText(r.runs)}</td>
+                  <td className="n">{r.mergedAsWritten}</td>
+                  <td className="n">{r.mergedChanged}</td>
+                  <td className="n">{r.noMergedChange}</td>
+                  <td className="n">{tokenText(r.tokens)}</td>
+                  <td className="n">{r.tokensPerMergedChange === null ? "–" : tokenText(Math.round(r.tokensPerMergedChange))}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        {totals.unattributedTokens > 0 && <p className="sub pad">{tokenText(totals.unattributedTokens)} tokens belong to no run (calls made outside a run), so they are in no repository.</p>}
+      </div>
+    </>
+  );
+};

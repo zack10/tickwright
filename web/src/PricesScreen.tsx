@@ -14,7 +14,7 @@ export const PricesScreen = () => {
       </p>
       <h1>Prices</h1>
       <p className="muted">
-        Dollars per 1M tokens. A call is priced with the newest price here that started on or before its date, else the price in its provider profile. Prices are added and removed through the API, not on this page.
+        Dollars per 1M tokens. A call is priced with the newest price here that started on or before its date, else the price in its provider profile.
       </p>
       {error && <p role="alert" className="notice danger">{error}</p>}
       {missing.length > 0 && (

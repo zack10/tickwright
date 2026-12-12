@@ -1,10 +1,13 @@
 import { useEffect, useState } from "react";
 import { useRead } from "./api";
+import { CostBreakdowns } from "./CostBreakdowns";
 import {
   chartDays,
+  attemptSplit,
   chartScale,
   compact,
   CostFilters,
+  CostRun,
   dollars,
   legendOf,
   OUTCOMES,
@@ -106,6 +109,35 @@ const Chart = ({ summary, period }: { summary: UsageSummary; period: number }) =
   );
 };
 
+// Not recorded on a call, so worked out from when each plan was submitted and each attempt started.
+const RunDetails = ({ run }: { run: CostRun }) => {
+  const split = attemptSplit(run.attempts);
+  return (
+    <details className="why">
+      <summary>Plans and attempts</summary>
+      <ul>
+        {run.planVersions.map((p) => (
+          <li key={`p${p.version}`}>Plan {p.version}: {tokenText(p.tokens)} tokens</li>
+        ))}
+        {run.attempts.map((a) => (
+          <li key={`a${a.number}`}>
+            Attempt {a.number}: {tokenText(a.tokens)} tokens{a.rejected ? ", rejected by the diff review" : ""}
+            {a.issues.map((issue, i) => (
+              <div key={i} className="sub">{issue}</div>
+            ))}
+          </li>
+        ))}
+      </ul>
+      {run.attempts.length > 1 && (
+        <p className="sub">
+          First attempt {tokenText(split.first)}, later attempts {tokenText(split.later)}.
+        </p>
+      )}
+      <p className="sub">Where two attempts or plans touch, a call can land in its neighbour, so these are approximate.</p>
+    </details>
+  );
+};
+
 const COLUMNS: Array<[SortKey, string, boolean]> = [
   ["title", "Run", false],
   ["planTokens", "Plans", true],
@@ -161,6 +193,7 @@ const Runs = ({ summary }: { summary: UsageSummary }) => {
                     <span className="sub">
                       {run.repository} · {run.models.join(", ")} · {ago(run.createdAt)}
                     </span>
+                    {(run.attempts.length > 0 || run.planVersions.length > 0) && <RunDetails run={run} />}
                   </td>
                   <td>
                     <span className={`chip ${chip.tone}`}>{chip.label}</span>
@@ -312,6 +345,7 @@ export const CostScreen = () => {
           </div>
           <Chart summary={data} period={filters.days} />
           <Runs summary={data} />
+          <CostBreakdowns summary={data} />
         </>
       ) : (
         !error && <p className="muted">Reading…</p>

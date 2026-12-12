@@ -1,11 +1,11 @@
 // All data here is made up: the repository is public, and real runs hold other projects' tickets and code.
 import { describe, expect, it } from "vitest";
 import { refusal } from "../relay";
-import { chartDays, chartScale, compact, CostDay, CostRun, dollars, legendOf, outcomeChip, outcomeCounts, OUTCOMES, PAGE_SIZES, paginate, percent, segmentsOf, sortRuns, summaryPath, tipSide, tokenText, tooltipOf, unpricedModels } from "./cost";
+import { attemptSplit, chartDays, chartScale, compact, CostDay, CostRun, dollars, legendOf, outcomeChip, outcomeCounts, OUTCOMES, PAGE_SIZES, paginate, percent, segmentsOf, sortRuns, summaryPath, tipSide, tokenText, tooltipOf, unpricedModels } from "./cost";
 
 const now = Date.UTC(2026, 11, 11, 15, 0, 0);
 const day = (date: string, plan: number, change: number, other = 0, byModel: CostDay["byModel"] = []): CostDay => ({ day: date, tokens: plan + change + other, calls: 0, byGroup: { plan, change, other }, byModel });
-const run = (over: Partial<CostRun>): CostRun => ({ id: "r", title: "A ticket", repository: "o/r", createdAt: "2026-12-01T00:00:00Z", outcome: "no_merged_change", models: ["m"], calls: 1, tokens: 10, planTokens: 1, changeTokens: 2, roundTokens: 3, cost: null, ...over });
+const run = (over: Partial<CostRun>): CostRun => ({ planVersions: [], attempts: [], id: "r", title: "A ticket", repository: "o/r", createdAt: "2026-12-01T00:00:00Z", outcome: "no_merged_change", models: ["m"], calls: 1, tokens: 10, planTokens: 1, changeTokens: 2, roundTokens: 3, cost: null, ...over });
 
 describe("the Cost tab's read", () => {
   it("asks for the last days, today included, from midnight UTC, and adds a filter only when one is set", () => {
@@ -135,5 +135,14 @@ describe("the Prices screen", () => {
   it("is read through the relay, and writes to prices are not", () => {
     expect(refusal("GET", "/api/llm/prices", "localhost:5180")).toBeNull();
     for (const method of ["POST", "DELETE"]) expect(refusal(method, "/api/llm/prices", "localhost:5180", "http://localhost:5180", "application/json")?.status).toBe(405);
+  });
+});
+
+describe("the Cost tab's breakdowns", () => {
+  it("splits a run's tokens into the first attempt and all the later ones", () => {
+    const attempt = (number: number, tokens: number) => ({ number, tokens, rejected: false, issues: [] });
+    expect(attemptSplit([attempt(1, 500), attempt(2, 200), attempt(3, 100)])).toEqual({ first: 500, later: 300 });
+    expect(attemptSplit([attempt(1, 500)])).toEqual({ first: 500, later: 0 });
+    expect(attemptSplit([])).toEqual({ first: 0, later: 0 });
   });
 });

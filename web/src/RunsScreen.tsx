@@ -1,6 +1,8 @@
 import { useState } from "react";
 import { useRead } from "./api";
+import { paginate } from "./cost";
 import { Icon } from "./Icon";
+import { Pager, usePageSize } from "./Pager";
 import { ago, byTicket, Group, Outcome, outcomeInfo, repositoryOf, RunRow, statusInfo, titleOf } from "./model";
 
 const FILTERS: Array<[Group | "all", string]> = [
@@ -64,7 +66,14 @@ const Ticket = ({ lead, runs, outcome, total }: ReturnType<typeof byTicket>[numb
 };
 
 export const RunsScreen = () => {
-  const [filter, setFilter] = useState<Group | "all">("all");
+  // Filter and page are kept for the tab too: opening a run and coming back must not restart the list.
+  const [filter, setFilter] = useState(() => FILTERS.find(([key]) => key === sessionStorage.getItem("runsFilter"))?.[0] ?? "all");
+  const [page, setPage] = useState(() => Number(sessionStorage.getItem("runsPage")) || 1);
+  const [size, setSize] = usePageSize("runsPageSize");
+  const turnTo = (next: number) => {
+    sessionStorage.setItem("runsPage", String(next));
+    setPage(next);
+  };
   // Kept for the tab, so coming back from a run shows the same repository.
   const [repository, setRepository] = useState(() => sessionStorage.getItem("repository") ?? "");
   // Asked of the server: narrowing what was loaded hid a repository whose runs were all older than that.
@@ -74,6 +83,7 @@ export const RunsScreen = () => {
   const tickets = byTicket(data ?? []);
   const of = (key: Group | "all") => tickets.filter(({ lead }) => key === "all" || statusInfo(lead.status).group === key);
   const shown = of(filter);
+  const view = paginate(shown, page, size);
 
   return (
     <main className="narrow">
@@ -83,7 +93,16 @@ export const RunsScreen = () => {
 
       <div className="filters" role="group" aria-label="Filter by status">
         {FILTERS.map(([key, label]) => (
-          <button key={key} type="button" aria-pressed={filter === key} onClick={() => setFilter(key)}>
+          <button
+            key={key}
+            type="button"
+            aria-pressed={filter === key}
+            onClick={() => {
+              sessionStorage.setItem("runsFilter", key);
+              setFilter(key);
+              turnTo(1);
+            }}
+          >
             {label} · {of(key).length}
           </button>
         ))}
@@ -93,6 +112,7 @@ export const RunsScreen = () => {
           onChange={(event) => {
             sessionStorage.setItem("repository", event.target.value);
             setRepository(event.target.value);
+            turnTo(1);
           }}
         >
           <option value="">All repositories</option>
@@ -107,10 +127,26 @@ export const RunsScreen = () => {
       </div>
 
       <div className="card list">
-        {shown.map((ticket) => (
+        {view.rows.map((ticket) => (
           <Ticket key={ticket.lead.workItemId} {...ticket} />
         ))}
         {!shown.length && <p className="empty">{data ? "No ticket of this kind." : error ? "Nothing to show." : "Reading…"}</p>}
+        {view.total > 0 && (
+          <Pager
+            view={view}
+            size={size}
+            label="Pages of tickets"
+            onSize={(next) => {
+              setSize(next);
+              turnTo(1);
+            }}
+            onPage={(next) => {
+              turnTo(next);
+              // The pager is under the list: a new page starts at its top, not its end.
+              window.scrollTo(0, 0);
+            }}
+          />
+        )}
       </div>
     </main>
   );

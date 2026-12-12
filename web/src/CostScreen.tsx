@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { useRead } from "./api";
 import { CostBreakdowns } from "./CostBreakdowns";
+import { Pager, usePageSize } from "./Pager";
 import { SectionBar } from "./SectionBar";
 import {
   chartDays,
@@ -14,7 +15,6 @@ import {
   OUTCOMES,
   outcomeChip,
   outcomeCounts,
-  PAGE_SIZES,
   paginate,
   percent,
   PERIODS,
@@ -150,11 +150,7 @@ const COLUMNS: Array<[SortKey, string, boolean]> = [
 const Runs = ({ summary }: { summary: UsageSummary }) => {
   const [sort, setSort] = useState<{ key: SortKey; descending: boolean }>({ key: "createdAt", descending: true });
   const [page, setPage] = useState(1);
-  // Kept across visits: a person who wants 50 rows wants them every time.
-  const [size, setSize] = useState(() => {
-    const stored = Number(localStorage.getItem("costPageSize"));
-    return PAGE_SIZES.includes(stored) ? stored : PAGE_SIZES[0];
-  });
+  const [size, setSize] = usePageSize("costPageSize");
   const sorted = sortRuns(summary.perRun, sort.key, sort.descending);
   const view = paginate(sorted, page, size);
   const runs = view.rows;
@@ -212,37 +208,16 @@ const Runs = ({ summary }: { summary: UsageSummary }) => {
       </div>
       {!runs.length && <p className="empty">No run used a model in this period.</p>}
       {view.total > 0 && (
-        <nav className="pager" aria-label="Pages of runs">
-          <label>
-            Rows per page{" "}
-            <select
-              value={size}
-              onChange={(event) => {
-                localStorage.setItem("costPageSize", event.target.value);
-                setSize(Number(event.target.value));
-                setPage(1);
-              }}
-            >
-              {PAGE_SIZES.map((option) => (
-                <option key={option} value={option}>
-                  {option}
-                </option>
-              ))}
-            </select>
-          </label>
-          <span aria-live="polite">
-            {view.from}–{view.to} of {view.total}
-          </span>
-          <button type="button" disabled={view.page <= 1} onClick={() => setPage(view.page - 1)}>
-            ‹ Previous
-          </button>
-          <span>
-            Page {view.page} of {view.pages}
-          </span>
-          <button type="button" disabled={view.page >= view.pages} onClick={() => setPage(view.page + 1)}>
-            Next ›
-          </button>
-        </nav>
+        <Pager
+          view={view}
+          size={size}
+          label="Pages of runs"
+          onSize={(next) => {
+            setSize(next);
+            setPage(1);
+          }}
+          onPage={setPage}
+        />
       )}
       {summary.runsTotal > summary.perRun.length && (
         <p className="sub">

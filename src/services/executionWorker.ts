@@ -4,6 +4,7 @@ import { z } from "zod";
 import { config } from "../config";
 import prisma from "../db";
 import { sourceControlFor } from "../integrations/sourceControl";
+import { getTrackerAdapterForSystem } from "../integrations/trackerRegistry";
 import { commentOnWorkItem } from "./ingestionService";
 import { NonRetryableError, ReportableError, describeError } from "../utils/safeError";
 import { discardExecutionRun, runExecutionGraph } from "./agentGraph/executionGraph";
@@ -339,11 +340,13 @@ const publish = async (executionId: string) => {
         remote: sourceControl.gitRemote(),
         token: await sourceControl.gitToken(),
       });
+      // A tracker whose tickets a merge closes (GitHub Issues) says how in the description.
+      const closes = getTrackerAdapterForSystem(execution.workItem.externalSystem)?.closing?.line(execution.workItem.externalId);
       pr = await sourceControl.createDraftPullRequest({
         head: branch,
         title: ticketOf(execution).title,
         base: repository.defaultBranch,
-        body: `Automated draft for ${execution.workItem.sourceUrl ?? execution.workItem.id}\n\nExecution: ${execution.id}\n\n${describeVerification(diffArtifact.metadata)}\n\nHuman review is required.`,
+        body: `Automated draft for ${execution.workItem.sourceUrl ?? execution.workItem.id}${closes ? `\n\n${closes}` : ""}\n\nExecution: ${execution.id}\n\n${describeVerification(diffArtifact.metadata)}\n\nHuman review is required.`,
       });
     }
     await prisma.artifact.create({

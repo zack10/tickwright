@@ -1,4 +1,6 @@
 import { ExternalSystem, IntegrationType } from "@prisma/client";
+import prisma from "../db";
+import { openIntegrationConfig } from "../services/integrationConfigService";
 import { githubIssuesAdapter } from "./githubIssuesAdapter";
 import { trelloAdapter } from "./trelloAdapter";
 import { IssueTrackerAdapter } from "./types";
@@ -25,3 +27,13 @@ export const getTrackerAdapterForSystem = (system: ExternalSystem) =>
 export const trackerIntegrationTypes = (): IntegrationType[] => [
   ...byType.keys(),
 ];
+
+/** The tracker of a work item with its connection's decrypted config, or undefined when the project has none enabled. */
+export const trackerFor = async (projectId: string, system: ExternalSystem) => {
+  const adapter = getTrackerAdapterForSystem(system);
+  if (!adapter) return;
+  const connection = await prisma.integrationConnection.findFirst({
+    where: { projectId, type: adapter.type, enabled: true },
+  });
+  return connection ? { adapter, config: openIntegrationConfig(connection.encryptedConfig) } : undefined;
+};

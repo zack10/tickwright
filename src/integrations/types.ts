@@ -174,4 +174,10 @@ export interface IssueTrackerAdapter {
     externalId: string,
     since: Date,
   ): Promise<TrackerComment[]>;
+  /** Only for a tracker whose tickets a merged pull request closes by itself. */
+  closing?: {
+    /** The line of the pull request's description that closes the ticket on merge. */
+    line(externalId: string): string;
+    isClosed(config: Record<string, unknown>, externalId: string): Promise<boolean>;
+  };
 }

@@ -212,8 +212,8 @@ test("GitHub replies are read oldest first and are posted to the repository the 
     { id: 1, body: null, created_at: "2026-12-13T10:00:00Z", user: null },
   ]);
   assert.deepEqual(replies.map((reply) => [reply.id, reply.authorId, reply.authorName, reply.text]), [["1", "", "", ""], ["2", "5", "zack", "/approve"]]);
-  assert.equal(github.commentsUrl("acme/shop#7"), "https://api.github.com/repos/acme/shop/issues/7/comments");
-  assert.throws(() => github.commentsUrl("5f2c9a"), /Not a GitHub issue id/);
+  assert.equal(github.issueUrl("acme/shop#7"), "https://api.github.com/repos/acme/shop/issues/7");
+  assert.throws(() => github.issueUrl("5f2c9a"), /Not a GitHub issue id/);
 });
 
 test("a GitHub Issues connection needs a repository and a label GitHub can filter on", () => {
@@ -223,4 +223,9 @@ test("a GitHub Issues connection needs a repository and a label GitHub can filte
   assert.ok(!accepts({ eligibleLabel: "a,b" }));
   assert.ok(!accepts({ repo: "shop/../other" }));
   assert.ok(!accepts({ owner: undefined }));
+});
+
+test("only GitHub issues are closed by a merge, through a line naming the issue's repository", () => {
+  assert.equal(github.githubIssuesAdapter.closing.line("acme/shop#7"), "Closes acme/shop#7");
+  assert.equal(trelloAdapter.closing, undefined);
 });

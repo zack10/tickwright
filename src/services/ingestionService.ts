@@ -4,7 +4,7 @@ import { AppError } from "../errors/AppError";
 import { describeError } from "../utils/safeError";
 import {
   getTrackerAdapter,
-  getTrackerAdapterForSystem,
+  trackerFor,
 } from "../integrations/trackerRegistry";
 import { createExecution, recordEditAfterPullRequest } from "./executionService";
 import { DEFAULT_TICKET_SETTLE_SECONDS, RepositoryPolicy } from "./agentGraph/repoPolicy";
@@ -118,15 +118,7 @@ export const commentOnWorkItem = async (
   workItem: { externalSystem: ExternalSystem; externalId: string },
   text: string,
 ) => {
-  const adapter = getTrackerAdapterForSystem(workItem.externalSystem);
-  if (!adapter) return;
-  const connection = await prisma.integrationConnection.findFirst({
-    where: { projectId, type: adapter.type, enabled: true },
-  });
-  if (!connection) return;
-  await adapter.comment(
-    openIntegrationConfig(connection.encryptedConfig),
-    workItem.externalId,
-    signed(text),
-  );
+  const tracker = await trackerFor(projectId, workItem.externalSystem);
+  if (!tracker) return;
+  await tracker.adapter.comment(tracker.config, workItem.externalId, signed(text));
 };

@@ -13,6 +13,10 @@ Prompt files keep their own versions (`src/prompts/execution/*.vN.md`).
 
 ## [Unreleased]
 
+## [0.3.1] - 2026-12-13
+
+Tickets can now come from GitHub Issues, and the web page shows what is new in each release. Database migrations apply on start.
+
 ### Added
 
 - **Tickets can come from GitHub Issues.** Connect a repository's issues with `type: "GITHUB_ISSUES"` and label an issue: the plan is posted on the issue, and you reply there with `/approve` or what should change, as on Trello. The GitHub App needs the *Issues* read and write permission.
@@ -195,7 +199,8 @@ First tagged version. It covers roadmap Phases 0–3 and the Phase 4 work done s
 - A failed model listing (`GET /api/llm/models`, `POST /api/llm/discover`) answers 502 `BAD_GATEWAY` with the provider's message instead of a generic 500.
 - An MCP resource type without a connector fails with an error instead of returning a simulated success.
 
-[Unreleased]: https://github.com/zack10/tickwright/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/zack10/tickwright/compare/v0.3.1...HEAD
+[0.3.1]: https://github.com/zack10/tickwright/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/zack10/tickwright/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/zack10/tickwright/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/zack10/tickwright/releases/tag/v0.1.0

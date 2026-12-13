@@ -16,6 +16,7 @@ Prompt files keep their own versions (`src/prompts/execution/*.vN.md`).
 ### Added
 
 - **Tickets can come from GitHub Issues.** Connect a repository's issues with `type: "GITHUB_ISSUES"` and label an issue: the plan is posted on the issue, and you reply there with `/approve` or what should change, as on Trello. The GitHub App needs the *Issues* read and write permission.
+- **Merging the pull request closes its GitHub issue.** The description now says `Closes owner/repo#number`, and the run records whether the issue was closed. Trello cards are not changed.
 - **A What's new page on the web page.** It lists what each release added, changed and fixed, newest first, with a filter by kind and a jump to any version. A line opens to its detail.
 
 ## [0.3.0] - 2026-12-12

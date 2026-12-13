@@ -140,6 +140,8 @@ const TITLES: Record<string, string> = {
   PULL_REQUEST_OUTCOME: "Pull request outcome",
   PULL_REQUEST_OUTCOME_REOPENED: "Outcome read again",
   PULL_REQUEST_REOPENED: "Pull request reopened",
+  TICKET_CLOSED: "Issue closed",
+  TICKET_STILL_OPEN: "Issue still open after the merge",
   PULL_REQUEST_CONFLICT: "Conflict with the target branch",
   PLAN_APPROVED: "Plan approved",
   PLAN_REJECTED: "Plan rejected",

@@ -16,6 +16,8 @@ const prisma = require("../dist/db").default;
 const { getPullRequestOutcome } = require("../dist/integrations/githubApp");
 const { registerSourceControlAdapter } = require("../dist/integrations/sourceControl");
 const { filesChangedByPerson, recordPullRequestOutcomes } = require("../dist/services/pullRequestOutcomes");
+const { registerTrackerAdapter } = require("../dist/integrations/trackerRegistry");
+const { sealIntegrationConfig } = require("../dist/services/integrationConfigService");
 
 // The agent's diff, and the same change as a host renders it: other index lines, hunk header and context.
 const published = [
@@ -134,7 +136,7 @@ test("an open pull request records nothing; a closed one records that it was not
 });
 
 test("a merged pull request whose diff the host cannot give is recorded as merged, as written unknown", async (t) => {
-  outcomes.set(5, { state: "MERGED", closedAt: new Date() });
+  outcomes.set(5, { state: "MERGED", closedAt: new Date("2026-11-20T10:00:00Z") });
   const saved = stubDatabase(t, [execution("e5", 5)]);
   await recordPullRequestOutcomes();
   assert.equal(saved.events[0].payload.mergedAsWritten, null);
@@ -193,4 +195,44 @@ test("a pull request closed and then opened again, or reopened and merged, is re
     ["e8", "PULL_REQUEST_REOPENED", 8],
     ["e10", "PULL_REQUEST_REOPENED", 10],
   ]);
+});
+
+// A tracker a merge closes, whose issue's state is scripted per id.
+registerTrackerAdapter({
+  type: "TEST_TRACKER",
+  externalSystem: "TEST_TRACKER",
+  closing: {
+    line: (id) => `Closes ${id}`,
+    isClosed: async (_config, id) => {
+      if (id === "unreadable") throw new Error("403");
+      return id === "closed";
+    },
+  },
+});
+
+test("a merge records whether the issue was closed, and is still recorded when that cannot be read", async (t) => {
+  const real = prisma.integrationConnection;
+  prisma.integrationConnection = { findFirst: async () => ({ encryptedConfig: sealIntegrationConfig({}) }) };
+  t.after(() => (prisma.integrationConnection = real));
+  const ids = ["closed", "open", "unreadable"];
+  const executions = ids.map((id, index) => {
+    outcomes.set(20 + index, { state: "MERGED", closedAt: new Date("2026-11-23T10:00:00Z"), diff: rendered });
+    return { ...execution(id, 20 + index), projectId: "p", workItem: { externalSystem: "TEST_TRACKER", externalId: id } };
+  });
+  const saved = stubDatabase(t, executions);
+  await recordPullRequestOutcomes();
+  assert.deepEqual(saved.events.map((event) => [event.executionId, event.type, event.sequence]), [
+    ["closed", "PULL_REQUEST_OUTCOME", 5],
+    ["closed", "TICKET_CLOSED", 6],
+    ["open", "PULL_REQUEST_OUTCOME", 5],
+    ["open", "TICKET_STILL_OPEN", 6],
+    ["unreadable", "PULL_REQUEST_OUTCOME", 5],
+  ]);
+});
+
+test("a merge seconds old waits for the next check, so the host has closed its issue by then", async (t) => {
+  outcomes.set(30, { state: "MERGED", closedAt: new Date(), diff: rendered });
+  const saved = stubDatabase(t, [execution("fresh", 30)]);
+  await recordPullRequestOutcomes();
+  assert.deepEqual(saved.events, []);
 });

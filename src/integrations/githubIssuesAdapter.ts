@@ -83,10 +83,10 @@ const headersFor = async (config: Record<string, unknown>) => ({
 });
 
 /** From the ticket's own id, not the config: a project can connect the issues of several repositories. */
-export const commentsUrl = (externalId: string) => {
+export const issueUrl = (externalId: string) => {
   const match = /^([a-z0-9_.-]+\/[a-z0-9_.-]+)#(\d+)$/.exec(externalId);
   if (!match) throw new Error(`Not a GitHub issue id: ${externalId}`);
-  return `https://api.github.com/repos/${match[1]}/issues/${match[2]}/comments`;
+  return `https://api.github.com/repos/${match[1]}/issues/${match[2]}`;
 };
 
 export const githubIssuesAdapter: IssueTrackerAdapter = {
@@ -105,12 +105,21 @@ export const githubIssuesAdapter: IssueTrackerAdapter = {
   },
 
   async comment(rawConfig, externalId, text) {
-    await axios.post(commentsUrl(externalId), { body: text }, { headers: await headersFor(rawConfig), timeout: 15000 });
+    await axios.post(`${issueUrl(externalId)}/comments`, { body: text }, { headers: await headersFor(rawConfig), timeout: 15000 });
   },
 
   async fetchComments(rawConfig, externalId, since) {
     // `since` filters on the last edit; callers check when each was written.
-    const replies = await getAllPages<GithubIssueReply>(commentsUrl(externalId), await headersFor(rawConfig), { since: since.toISOString() });
+    const replies = await getAllPages<GithubIssueReply>(`${issueUrl(externalId)}/comments`, await headersFor(rawConfig), { since: since.toISOString() });
     return toComments(replies);
+  },
+
+  closing: {
+    // shortcut: GitHub's keyword, so it assumes the pull request is on GitHub, the only code host today.
+    line: (externalId) => `Closes ${externalId}`,
+    async isClosed(rawConfig, externalId) {
+      const { data } = await axios.get<{ state: string }>(issueUrl(externalId), { headers: await headersFor(rawConfig), timeout: 15000 });
+      return data.state === "closed";
+    },
   },
 };

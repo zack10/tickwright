@@ -1,9 +1,11 @@
+import { ExternalSystem } from "@prisma/client";
 import fs from "node:fs/promises";
 import path from "node:path";
 
 import { config } from "../config";
 import prisma, { json } from "../db";
 import { sourceControlFor } from "../integrations/sourceControl";
+import { trackerFor } from "../integrations/trackerRegistry";
 import { describeError } from "../utils/safeError";
 import { hashSnapshot } from "./executionService";
 import { collectCheckFeedback, collectReviewFeedback } from "./feedbackIntake";
@@ -85,6 +87,23 @@ export const reopenClosedPullRequests = async () => {
     }
 };
 
+/**
+ * Whether the merge closed the ticket, for a tracker whose tickets a merge closes; undefined for other
+ * trackers. Read, not assumed: the issue stays open if the closing line was removed from the description.
+ * A failed read is logged and left out, so it never stops the outcome being recorded.
+ */
+const closedTicketEvent = async (projectId: string, workItem: { externalSystem: ExternalSystem; externalId: string } | null) => {
+  if (!workItem) return;
+  try {
+    const tracker = await trackerFor(projectId, workItem.externalSystem);
+    if (!tracker?.adapter.closing) return;
+    const closed = await tracker.adapter.closing.isClosed(tracker.config, workItem.externalId);
+    return { type: closed ? "TICKET_CLOSED" : "TICKET_STILL_OPEN", payload: { issue: workItem.externalId } };
+  } catch (error) {
+    console.error(`Ticket state of ${workItem.externalId} could not be read: ${describeError(error)}`);
+  }
+};
+
 /** Records what happened to the agent's pull requests that were merged or closed since the last check. */
 export const recordPullRequestOutcomes = async () => {
   await reopenClosedPullRequests();
@@ -122,6 +141,9 @@ export const recordPullRequestOutcomes = async () => {
         continue;
       }
 
+      // A host closes a linked issue a moment after the merge, and an outcome is recorded once: read a fresh merge next time.
+      if (outcome.state === "MERGED" && outcome.closedAt && Date.now() - outcome.closedAt.getTime() < 60_000) continue;
+
       // The newest DIFF is the one publish approved and pushed.
       const published = execution.artifacts.find((artifact) => artifact.type === "DIFF");
       const publishedDiff = published ? await fs.readFile(published.storagePath, "utf8").catch(() => undefined) : undefined;
@@ -145,6 +167,7 @@ export const recordPullRequestOutcomes = async () => {
         filesChangedByPersonCount: personChanged?.length,
         followUpRounds,
       };
+      const ticketEvent = outcome.state === "MERGED" ? await closedTicketEvent(execution.projectId, execution.workItem) : undefined;
       await prisma.$transaction(async (tx) => {
         if (mergedPath && outcome.diff !== undefined)
           await tx.artifact.create({
@@ -171,6 +194,16 @@ export const recordPullRequestOutcomes = async () => {
             correlationId: execution.correlationId,
           },
         });
+        if (ticketEvent)
+          await tx.executionEvent.create({
+            data: {
+              executionId: execution.id,
+              sequence: (latest?.sequence ?? 0) + 2,
+              type: ticketEvent.type,
+              payload: json(ticketEvent.payload),
+              correlationId: execution.correlationId,
+            },
+          });
       });
     } catch (error) {
       console.error(`Pull request outcome check failed for execution ${execution.id}: ${describeError(error)}`);

@@ -254,6 +254,14 @@ main.run > .notice { margin: 0; border-radius: 0; }
 .tip .quiet { color: var(--muted); }
 .bars .limit { position: absolute; top: 0; left: 0; right: 0; height: 0; border-top: 2px dashed var(--danger); pointer-events: none; }
 .chart .sub { margin: 8px 0 6px; }
+/* A phone: 14 bars are too narrow for a date each side by side, so the dates read bottom to top.
+   A tooltip does not fit beside its bar either, so it takes the chart's width, under the bars. */
+@media (max-width: 600px) {
+  .bars { gap: 2px; }
+  .bars .day { writing-mode: vertical-rl; transform: rotate(180deg); }
+  .bars li { position: static; }
+  .bars .tip, .bars .tip.start, .bars .tip.end { top: calc(100% + 4px); left: 0; right: 0; min-width: 0; }
+}
 .runs { margin-bottom: 16px; }
 .tablewrap { overflow-x: auto; }
 .runs table { width: 100%; border-collapse: collapse; }

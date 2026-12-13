@@ -5,7 +5,7 @@ import path from "node:path";
 import { config } from "../config";
 import prisma, { json } from "../db";
 import { sourceControlFor } from "../integrations/sourceControl";
-import { trackerFor } from "../integrations/trackerRegistry";
+import { getTrackerAdapterForSystem, trackerFor } from "../integrations/trackerRegistry";
 import { describeError } from "../utils/safeError";
 import { hashSnapshot } from "./executionService";
 import { collectCheckFeedback, collectReviewFeedback } from "./feedbackIntake";
@@ -142,7 +142,8 @@ export const recordPullRequestOutcomes = async () => {
       }
 
       // A host closes a linked issue a moment after the merge, and an outcome is recorded once: read a fresh merge next time.
-      if (outcome.state === "MERGED" && outcome.closedAt && Date.now() - outcome.closedAt.getTime() < 60_000) continue;
+      const closesTicket = execution.workItem && getTrackerAdapterForSystem(execution.workItem.externalSystem)?.closing;
+      if (closesTicket && outcome.state === "MERGED" && outcome.closedAt && Date.now() - outcome.closedAt.getTime() < 60_000) continue;
 
       // The newest DIFF is the one publish approved and pushed.
       const published = execution.artifacts.find((artifact) => artifact.type === "DIFF");

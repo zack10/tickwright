@@ -232,7 +232,15 @@ test("a merge records whether the issue was closed, and is still recorded when t
 
 test("a merge seconds old waits for the next check, so the host has closed its issue by then", async (t) => {
   outcomes.set(30, { state: "MERGED", closedAt: new Date(), diff: rendered });
-  const saved = stubDatabase(t, [execution("fresh", 30)]);
+  outcomes.set(31, { state: "MERGED", closedAt: new Date(), diff: rendered });
+  const saved = stubDatabase(t, [
+    { ...execution("fresh", 30), projectId: "p", workItem: { externalSystem: "TEST_TRACKER", externalId: "closed" } },
+    // A ticket no merge closes has nothing to wait for.
+    { ...execution("card", 31), projectId: "p", workItem: { externalSystem: "TRELLO", externalId: "card" } },
+  ]);
+  const real = prisma.integrationConnection;
+  prisma.integrationConnection = { findFirst: async () => null };
+  t.after(() => (prisma.integrationConnection = real));
   await recordPullRequestOutcomes();
-  assert.deepEqual(saved.events, []);
+  assert.deepEqual(saved.events.map((event) => event.executionId), ["card"]);
 });

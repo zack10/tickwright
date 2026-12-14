@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { IntegrationType } from '@prisma/client';
 import { z } from 'zod';
-import { approve, cancel, retry, createIntegration, createPlan, createRepository, getExecution, updateRepository, approveEnvironment, getDiff, getToolCalls, getWorkItem,listExecutions, listIntegrations, listRepositories, listWorkItems, startExecution, syncIntegration, updateIntegration } from '../controllers/executionController';
+import { approve, cancel, retry, createIntegration, createPlan, createRepository, getExecution, updateRepository, approveEnvironment, getDiff, getToolCalls, getWorkItem,listExecutions, listIntegrations, listRepositories, listTickets, listWorkItems, startExecution, syncIntegration, updateIntegration } from '../controllers/executionController';
 import { validate } from '../middleware/validate';
 import { TOOL_OUTPUT_CEILINGS } from '../services/sandbox/tools';
 import { verificationConfigSchema } from '../services/toolchain';
@@ -11,6 +11,7 @@ const secretsSchema = z
   .record(z.string().regex(/^[A-Za-z_][A-Za-z0-9_]*$/), z.string().min(1).max(4000))
   .refine((secrets) => Object.keys(secrets).length <= 20, 'at most 20 secrets');
 const router = Router();
+import { TICKET_GROUPS } from '../services/paging';
 const uuid = z.string().uuid();
 // Code-host logins whose reviews and comments count as feedback on the agent's PRs.
 const reviewersSchema = z.array(z.string().trim().min(1).max(100)).max(50);
@@ -28,6 +29,7 @@ router.get('/work-items', listWorkItems);
 router.get('/work-items/:id', validate(z.object({ params: z.object({ id: uuid }) })), getWorkItem);
 router.post('/executions', validate(z.object({ body: z.object({ projectId: uuid, workItemId: uuid, repositoryId: uuid }) })), startExecution);
 router.get('/executions', validate(z.object({ query: z.object({ projectId: z.string().optional(), repositoryId: uuid.optional(), workItemId: uuid.optional() }) })), listExecutions);
+router.get('/executions/tickets', validate(z.object({ query: z.object({ repositoryId: uuid.optional(), group: z.enum(TICKET_GROUPS).optional(), page: z.coerce.number().int().min(1).optional(), size: z.coerce.number().int().min(1).max(100).optional() }) })), listTickets);
 router.get('/executions/:id', validate(z.object({ params: z.object({ id: uuid }) })), getExecution);
 router.get('/executions/:id/tool-calls', validate(z.object({ params: z.object({ id: uuid }) })), getToolCalls);
 router.get('/executions/:id/diff', validate(z.object({ params: z.object({ id: uuid }) })), getDiff);

@@ -12,9 +12,9 @@ const call = (over: Partial<ToolCall>): ToolCall => ({ id: "c", attemptId: "one"
 describe("the relay", () => {
   const id = "00000000-0000-4000-8000-000000000000";
   it("passes only the reads the page makes", () => {
-    for (const url of ["/api/executions", "/api/repositories", `/api/executions?repositoryId=${id}`, `/api/executions?workItemId=${id}`, `/api/executions/${id}`, `/api/executions/${id}/tool-calls`, `/api/executions/${id}/diff`, "/health"])
+    for (const url of ["/api/executions/tickets", "/api/repositories", `/api/executions/tickets?page=2&size=20&group=waiting&repositoryId=${id}`, `/api/executions?workItemId=${id}`, `/api/executions/${id}`, `/api/executions/${id}/tool-calls`, `/api/executions/${id}/diff`, "/health"])
       expect(refusal("GET", url, "localhost:5180")).toBeNull();
-    for (const url of ["/health/", "/healthz", "/health?x=1", "/api/integrations", "/api/agents", `/api/repositories/${id}`, `/api/executions/${id}/cancel`, "/api/executions?x=1", `/api/executions?repositoryId=${id}&x=1`, `/api/executions/${id}/../agents`, "/api/executions/%2e%2e"])
+    for (const url of ["/health/", "/healthz", "/health?x=1", "/api/integrations", "/api/agents", `/api/repositories/${id}`, `/api/executions/${id}/cancel`, "/api/executions?x=1", "/api/executions", "/api/executions/tickets?size=1000", "/api/executions/tickets?group=all", "/api/executions/tickets?page=1&x=1", `/api/executions/${id}/../agents`, "/api/executions/%2e%2e"])
       expect(refusal("GET", url, "localhost:5180")?.status).toBe(404);
   });
   it("passes the Cost tab's one summary read with plain filters, and the stored prices read, and no other LLM path", () => {
@@ -36,7 +36,7 @@ describe("the relay", () => {
       "/api/llm/usage/summary?model=a%2Fb",
       "/api/llm/usage/summary?model=",
       `/api/llm/usage/summary?model=${"a".repeat(201)}`,
-      "/api/llm/usage/summary?from=1&from=2&from=3&from=4&from=5&from=6",
+      `/api/llm/usage/summary?${Array(10).fill("from=1").join("&")}`,
     ])
       expect(refusal("GET", url, "localhost:5180")?.status).toBe(404);
   });
@@ -65,7 +65,7 @@ describe("the relay", () => {
       expect(decisionOf(bad)).toBeNull();
   });
   it("refuses another name for this machine", () => {
-    for (const host of ["evil.example", "localhost.evil.example:5180", undefined]) expect(refusal("GET", "/api/executions", host)?.status).toBe(403);
+    for (const host of ["evil.example", "localhost.evil.example:5180", undefined]) expect(refusal("GET", "/api/executions/tickets", host)?.status).toBe(403);
   });
 });
 

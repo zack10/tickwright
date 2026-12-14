@@ -112,6 +112,11 @@ export const usageSummarySchema = z.object({
       repositoryId: z.string().uuid().optional(),
       model: z.string().min(1).max(200).regex(/^[A-Za-z0-9._:/-]+$/).optional(),
       outcome: z.enum(['merged_as_written', 'merged_changed', 'pr_open', 'in_progress', 'no_merged_change']).optional(),
+      // The page of the runs table; the figures always cover the whole period.
+      sort: z.enum(['createdAt', 'title', 'planTokens', 'changeTokens', 'roundTokens', 'tokens']).optional(),
+      descending: z.enum(['true', 'false']).optional(),
+      page: z.coerce.number().int().min(1).optional(),
+      size: z.coerce.number().int().min(1).max(200).optional(),
     })
     .strict(),
 });

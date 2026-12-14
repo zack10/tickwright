@@ -1,7 +1,7 @@
 // All data here is made up: the repository is public, and real runs hold other projects' tickets and code.
 import { describe, expect, it } from "vitest";
 import { refusal } from "../../relay";
-import { activeSection, attemptSplit, chartDays, chartScale, compact, CostDay, CostRun, dollars, legendOf, outcomeChip, outcomeCounts, OUTCOMES, PAGE_SIZES, paginate, percent, segmentsOf, sortRuns, summaryPath, tipSide, tokenText, tooltipOf, unpricedModels } from "./cost";
+import { activeSection, attemptSplit, chartDays, chartScale, compact, CostDay, CostRun, dollars, legendOf, outcomeChip, outcomeCounts, OUTCOMES, percent, segmentsOf, summaryPath, tipSide, tokenText, tooltipOf, unpricedModels } from "./cost";
 
 const now = Date.UTC(2026, 11, 11, 15, 0, 0);
 const day = (date: string, plan: number, change: number, other = 0, byModel: CostDay["byModel"] = []): CostDay => ({ day: date, tokens: plan + change + other, calls: 0, byGroup: { plan, change, other }, byModel });
@@ -93,32 +93,15 @@ describe("the chart of days", () => {
 });
 
 describe("the run list", () => {
-  const runs = [run({ id: "a", title: "Beta", tokens: 20, createdAt: "2026-12-02T00:00:00Z" }), run({ id: "b", title: "Alpha", tokens: 30, createdAt: "2026-12-03T00:00:00Z" }), run({ id: "c", title: "Gamma", tokens: 10, createdAt: "2026-12-01T00:00:00Z" })];
-  it("sorts by a number either way, by date, and by title", () => {
-    expect(sortRuns(runs, "tokens", true).map((r) => r.id)).toEqual(["b", "a", "c"]);
-    expect(sortRuns(runs, "tokens", false).map((r) => r.id)).toEqual(["c", "a", "b"]);
-    expect(sortRuns(runs, "createdAt", true).map((r) => r.id)).toEqual(["b", "a", "c"]);
-    expect(sortRuns(runs, "title", false).map((r) => r.title)).toEqual(["Alpha", "Beta", "Gamma"]);
-  });
-  it("does not reorder the list it was given", () => {
-    const before = runs.map((r) => r.id);
-    sortRuns(runs, "tokens", true);
-    expect(runs.map((r) => r.id)).toEqual(before);
-  });
-  it("pages the list: rows of a page, where it starts and ends, and how many pages there are", () => {
-    const items = Array.from({ length: 25 }, (_, i) => i + 1);
-    expect(paginate(items, 1, 10)).toMatchObject({ rows: items.slice(0, 10), page: 1, pages: 3, from: 1, to: 10, total: 25 });
-    expect(paginate(items, 3, 10)).toMatchObject({ rows: [21, 22, 23, 24, 25], page: 3, pages: 3, from: 21, to: 25, total: 25 });
-    expect(paginate(items, 1, 100)).toMatchObject({ pages: 1, from: 1, to: 25 });
-    expect(PAGE_SIZES).toEqual([10, 20, 50, 100]);
-  });
-  it("falls back to the last page when the list got shorter, and says 0 of 0 for an empty one", () => {
-    expect(paginate([1, 2, 3], 9, 2)).toMatchObject({ rows: [3], page: 2, pages: 2 });
-    expect(paginate([1, 2, 3], 0, 2).page).toBe(1);
-    expect(paginate([], 1, 10)).toEqual({ rows: [], page: 1, pages: 1, from: 0, to: 0, total: 0 });
-  });
   it("counts how runs ended over every repository, not only the listed ones", () => {
     expect(outcomeCounts({ perRepository: [{ mergedAsWritten: 2, mergedChanged: 1, noMergedChange: 5 }, { mergedAsWritten: 1, mergedChanged: 0, noMergedChange: 3 }] })).toEqual({ asWritten: 3, changed: 1, none: 8 });
+  });
+});
+
+describe("asking for a page of the runs table", () => {
+  it("names the sort and the page, and the relay passes it on", () => {
+    for (const sort of ["createdAt", "title", "planTokens", "changeTokens", "roundTokens", "tokens"] as const)
+      expect(refusal("GET", summaryPath({ days: 30, outcome: "pr_open" }, Date.UTC(2026, 11, 12), { sort, descending: false, page: 3, size: 50 }), "localhost:5180")).toBeNull();
   });
 });
 

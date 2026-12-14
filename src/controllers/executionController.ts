@@ -18,6 +18,7 @@ import {
 import { getSourceControlAdapter } from "../integrations/sourceControl";
 import { getTrackerAdapter } from "../integrations/trackerRegistry";
 import { syncIntegrationConnection } from "../services/ingestionService";
+import { TicketGroup, ticketPage } from "../services/paging";
 import { latestDiffOf, toolCallsOf, withOutcomes } from "../services/runView";
 import { sealSetupSecrets, sealTestSecrets } from "../services/setupSecrets";
 import {
@@ -253,6 +254,19 @@ export const listExecutions = asyncHandler(
     res.json(await withOutcomes([...newest, ...waiting.filter((execution) => !listed.has(execution.id))]));
   },
 );
+// The runs list, one page of tickets at a time, each with all its runs; `counts` are for the filter buttons.
+export const listTickets = asyncHandler(async (req: Request, res: Response) => {
+  const where = { repositoryId: req.query.repositoryId as string | undefined };
+  // shortcut: every run's id and status are read for each page; group and cut in SQL when that takes over ~100 ms.
+  const narrow = await prisma.execution.findMany({ where, select: { workItemId: true, status: true, createdAt: true } });
+  const { workItemIds, ...view } = ticketPage(narrow, {
+    group: req.query.group as TicketGroup | undefined,
+    page: Number(req.query.page ?? 1),
+    size: Number(req.query.size ?? 10),
+  });
+  const runs = await prisma.execution.findMany({ where: { ...where, workItemId: { in: workItemIds } }, orderBy: { createdAt: "desc" }, include: named });
+  res.json({ ...view, runs: await withOutcomes(runs) });
+});
 export const getToolCalls = asyncHandler(async (req: Request, res: Response) => {
   res.json(await toolCallsOf(req.params.id));
 });

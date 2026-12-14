@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { useRead } from "../shared/api";
+import { useKept, useRead } from "../shared/api";
 import { CostBreakdowns } from "./CostBreakdowns";
 import { Pager, usePageSize } from "../shared/Pager";
 import { SectionBar } from "./SectionBar";
@@ -15,11 +15,10 @@ import {
   OUTCOMES,
   outcomeChip,
   outcomeCounts,
-  paginate,
   percent,
   PERIODS,
   segmentsOf,
-  sortRuns,
+  RunsPage,
   SortKey,
   Split,
   summaryPath,
@@ -147,24 +146,17 @@ const COLUMNS: Array<[SortKey, string, boolean]> = [
   ["tokens", "Tokens", true],
 ];
 
-const Runs = ({ summary }: { summary: UsageSummary }) => {
-  const [sort, setSort] = useState<{ key: SortKey; descending: boolean }>({ key: "createdAt", descending: true });
-  const [page, setPage] = useState(1);
-  const [size, setSize] = usePageSize("costPageSize");
-  const sorted = sortRuns(summary.perRun, sort.key, sort.descending);
-  const view = paginate(sorted, page, size);
-  const runs = view.rows;
+const Runs = ({ summary, asked, ask }: { summary: UsageSummary; asked: RunsPage; ask: (change: Partial<RunsPage>) => void }) => {
+  const runs = summary.perRun;
+  const view = summary.runsPage;
   const head = (key: SortKey, label: string, number: boolean) => (
-    <th key={key} className={number ? "n" : ""} aria-sort={sort.key === key ? (sort.descending ? "descending" : "ascending") : "none"}>
+    <th key={key} className={number ? "n" : ""} aria-sort={asked.sort === key ? (asked.descending ? "descending" : "ascending") : "none"}>
       <button
         type="button"
-        onClick={() => {
-          setSort({ key, descending: sort.key === key ? !sort.descending : key !== "title" });
-          setPage(1);
-        }}
+        onClick={() => ask({ sort: key, descending: asked.sort === key ? !asked.descending : key !== "title", page: 1 })}
       >
         {label}
-        {sort.key === key ? (sort.descending ? " ↓" : " ↑") : ""}
+        {asked.sort === key ? (asked.descending ? " ↓" : " ↑") : ""}
       </button>
     </th>
   );
@@ -210,19 +202,11 @@ const Runs = ({ summary }: { summary: UsageSummary }) => {
       {view.total > 0 && (
         <Pager
           view={view}
-          size={size}
+          size={asked.size}
           label="Pages of runs"
-          onSize={(next) => {
-            setSize(next);
-            setPage(1);
-          }}
-          onPage={setPage}
+          onSize={(size) => ask({ size, page: 1 })}
+          onPage={(page) => ask({ page })}
         />
-      )}
-      {summary.runsTotal > summary.perRun.length && (
-        <p className="sub">
-          The newest {summary.perRun.length} of {summary.runsTotal} runs can be paged. The figures above count all of them; narrow the period or the filters to reach the others.
-        </p>
       )}
     </div>
   );
@@ -231,7 +215,16 @@ const Runs = ({ summary }: { summary: UsageSummary }) => {
 export const CostScreen = () => {
   // The repository chosen on the Runs list carries over, so a person looking at one project sees its cost.
   const [filters, setFilters] = useState<CostFilters>(() => ({ days: 30, repositoryId: sessionStorage.getItem("repository") || undefined }));
-  const { data, error } = useRead<UsageSummary>(summaryPath(filters), 60_000);
+  const [size, setSize] = usePageSize("costPageSize");
+  const [table, setTable] = useState<Omit<RunsPage, "size">>({ sort: "createdAt", descending: true, page: 1 });
+  const asked = { ...table, size };
+  const askRuns = ({ size: next, ...change }: Partial<RunsPage>) => {
+    if (next) setSize(next);
+    setTable({ ...table, ...change });
+  };
+  const read = useRead<UsageSummary>(summaryPath(filters, Date.now(), asked), 60_000);
+  const data = useKept(read.data, summaryPath(filters));
+  const { error } = read;
   const { data: repositories } = useRead<Array<{ id: string; owner: string; name: string }>>("/api/repositories", null);
   // Kept from the unfiltered read: filtering to one model would otherwise leave that model alone in the list.
   const [models, setModels] = useState<string[]>([]);
@@ -239,7 +232,11 @@ export const CostScreen = () => {
     if (data && !filters.model) setModels(data.perModel.map((m) => m.model));
   }, [data, filters.model]);
 
-  const set = (change: Partial<CostFilters>) => setFilters({ ...filters, ...change });
+  // Another period or filter is another list: its first page.
+  const set = (change: Partial<CostFilters>) => {
+    setFilters({ ...filters, ...change });
+    setTable({ ...table, page: 1 });
+  };
   const counts = data && outcomeCounts(data);
   // Memoised: the bar listens for scrolling afresh when the list changes, not on every render.
   const sections = useMemo(
@@ -337,7 +334,7 @@ export const CostScreen = () => {
             <Chart summary={data} period={filters.days} />
           </div>
           <div id="cost-runs">
-            <Runs summary={data} />
+            <Runs summary={data} asked={asked} ask={askRuns} />
           </div>
           <CostBreakdowns summary={data} />
         </>

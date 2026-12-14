@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 // The API's per-minute limit is shared with evals and other callers on this machine, so the page yields first.
 const LEAVE_FOR_OTHERS = 40;
@@ -28,6 +28,16 @@ export const decide = async (executionId: string, type: "plan" | "publish", deci
   });
   const body = await response.json().catch(() => null);
   if (!response.ok) throw new Error(body?.error?.message ?? `The API answered ${response.status}`);
+};
+
+/**
+ * The last answer for `key`, kept while the next one is read: turning a page must not blank the screen.
+ * A new key (another repository, another period) starts from nothing.
+ */
+export const useKept = <T>(data: T | undefined, key: string) => {
+  const kept = useRef<{ key: string; data: T }>(undefined);
+  if (data !== undefined) kept.current = { key, data };
+  return kept.current?.key === key ? kept.current.data : undefined;
 };
 
 /**

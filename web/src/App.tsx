@@ -1,11 +1,11 @@
 import { useEffect, useState } from "react";
-import { Build } from "./Build";
-import { CostScreen } from "./CostScreen";
-import { Icon } from "./Icon";
-import { PricesScreen } from "./PricesScreen";
-import { RunScreen } from "./RunScreen";
-import { RunsScreen } from "./RunsScreen";
-import { WhatsNewScreen } from "./WhatsNewScreen";
+import { Build } from "./shared/Build";
+import { CostScreen } from "./cost/CostScreen";
+import { Icon } from "./shared/Icon";
+import { PricesScreen } from "./cost/PricesScreen";
+import { RunScreen } from "./runs/RunScreen";
+import { RunsScreen } from "./runs/RunsScreen";
+import { WhatsNewScreen } from "./whatsnew/WhatsNewScreen";
 
 const systemDark = () => window.matchMedia("(prefers-color-scheme: dark)").matches;
 

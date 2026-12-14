@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { staticFile } from "../static";
+import { staticFile } from "../../static";
 
 describe("the files the production page serves", () => {
   const base = mkdtempSync(path.join(tmpdir(), "page-"));

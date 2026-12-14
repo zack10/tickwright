@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { decide } from "./api";
+import { decide } from "../shared/api";
 import { joinFeedback, LineNote } from "./model";
 
 type Choice = "approve" | "changes" | "reject";

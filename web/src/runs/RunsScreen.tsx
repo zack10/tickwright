@@ -1,8 +1,7 @@
 import { useState } from "react";
-import { useRead } from "./api";
-import { paginate } from "./cost";
-import { Icon } from "./Icon";
-import { Pager, usePageSize } from "./Pager";
+import { useKept, useRead } from "../shared/api";
+import { Icon } from "../shared/Icon";
+import { Pager, PageView, usePageSize } from "../shared/Pager";
 import { ago, byTicket, Group, Outcome, outcomeInfo, repositoryOf, RunRow, statusInfo, titleOf } from "./model";
 
 const FILTERS: Array<[Group | "all", string]> = [
@@ -65,6 +64,12 @@ const Ticket = ({ lead, runs, outcome, total }: ReturnType<typeof byTicket>[numb
   );
 };
 
+/** One page of tickets as GET /api/executions/tickets gives it: every run of each ticket on the page, and how many tickets there are of each kind. */
+interface Tickets extends PageView {
+  runs: RunRow[];
+  counts: Record<Group | "all", number>;
+}
+
 export const RunsScreen = () => {
   // Filter and page are kept for the tab too: opening a run and coming back must not restart the list.
   const [filter, setFilter] = useState(() => FILTERS.find(([key]) => key === sessionStorage.getItem("runsFilter"))?.[0] ?? "all");
@@ -76,19 +81,19 @@ export const RunsScreen = () => {
   };
   // Kept for the tab, so coming back from a run shows the same repository.
   const [repository, setRepository] = useState(() => sessionStorage.getItem("repository") ?? "");
-  // Asked of the server: narrowing what was loaded hid a repository whose runs were all older than that.
-  const { data, error } = useRead<RunRow[]>(repository ? `/api/executions?repositoryId=${repository}` : "/api/executions", 10_000);
+  // The server filters and cuts the page, so every ticket is reachable and the browser holds one page of them.
+  const query = [`page=${page}`, `size=${size}`, ...(filter === "all" ? [] : [`group=${filter}`]), ...(repository ? [`repositoryId=${repository}`] : [])];
+  const read = useRead<Tickets>(`/api/executions/tickets?${query.join("&")}`, 10_000);
+  const data = useKept(read.data, repository);
+  const { error } = read;
   const { data: repositories } = useRead<Array<{ id: string; owner: string; name: string }>>("/api/repositories", null);
 
-  const tickets = byTicket(data ?? []);
-  const of = (key: Group | "all") => tickets.filter(({ lead }) => key === "all" || statusInfo(lead.status).group === key);
-  const shown = of(filter);
-  const view = paginate(shown, page, size);
+  const tickets = byTicket(data?.runs ?? []);
 
   return (
     <main className="narrow">
       <h1>Runs</h1>
-      <p className="muted">One row per ticket, from the {repository ? 500 : 100} newest runs and any older one waiting for you. Open a run waiting for you to approve, ask for changes or reject.</p>
+      <p className="muted">One row per ticket, the latest activity first. Open a run waiting for you to approve, ask for changes or reject.</p>
       {error && <p role="alert" className="notice danger">{error}</p>}
 
       <div className="filters" role="group" aria-label="Filter by status">
@@ -103,7 +108,7 @@ export const RunsScreen = () => {
               turnTo(1);
             }}
           >
-            {label} · {of(key).length}
+            {label}{data ? ` · ${data.counts[key]}` : ""}
           </button>
         ))}
         <select
@@ -127,13 +132,13 @@ export const RunsScreen = () => {
       </div>
 
       <div className="card list">
-        {view.rows.map((ticket) => (
+        {tickets.map((ticket) => (
           <Ticket key={ticket.lead.workItemId} {...ticket} />
         ))}
-        {!shown.length && <p className="empty">{data ? "No ticket of this kind." : error ? "Nothing to show." : "Reading…"}</p>}
-        {view.total > 0 && (
+        {!tickets.length && <p className="empty">{data ? "No ticket of this kind." : error ? "Nothing to show." : "Reading…"}</p>}
+        {data && data.total > 0 && (
           <Pager
-            view={view}
+            view={data}
             size={size}
             label="Pages of tickets"
             onSize={(next) => {

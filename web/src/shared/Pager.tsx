@@ -1,5 +1,14 @@
 import { useState } from "react";
-import { PAGE_SIZES, paginate } from "./cost";
+export const PAGE_SIZES = [10, 20, 50, 100];
+
+/** Which page the server sent, and of how many. */
+export interface PageView {
+  page: number;
+  pages: number;
+  from: number;
+  to: number;
+  total: number;
+}
 
 /** Rows per page, kept across visits: a person who wants 50 rows wants them every time. */
 export const usePageSize = (key: string) => {
@@ -15,7 +24,7 @@ export const usePageSize = (key: string) => {
 };
 
 interface Props {
-  view: Omit<ReturnType<typeof paginate>, "rows">;
+  view: PageView;
   size: number;
   label: string;
   onSize: (size: number) => void;

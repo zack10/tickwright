@@ -1,5 +1,6 @@
 // Turns the usage summary (GET /api/llm/usage/summary) into what the Cost tab shows. Nothing here claims more than the summary says.
-import type { Tone } from "./model";
+import type { Tone } from "../runs/model";
+import type { PageView } from "../shared/Pager";
 
 export type RunOutcome = "merged_as_written" | "merged_changed" | "pr_open" | "in_progress" | "no_merged_change";
 
@@ -96,6 +97,7 @@ export interface UsageSummary {
   perRepository: RepositoryRow[];
   perRun: CostRun[];
   runsTotal: number;
+  runsPage: PageView;
   efficiency: Efficiency;
   today: { used: number; limit: number };
 }
@@ -131,12 +133,13 @@ export interface CostFilters {
  * The read for a period and its filters. Values go in as they are: the relay passes only plain ones.
  * The period starts at midnight UTC, so the path is the same all day: a path that moved with the clock made the page read again on every render.
  */
-export const summaryPath = ({ days, repositoryId, model, outcome }: CostFilters, now = Date.now()) => {
+export const summaryPath = ({ days, repositoryId, model, outcome }: CostFilters, now = Date.now(), runs?: RunsPage) => {
   const today = Math.floor(now / 86_400_000) * 86_400_000;
   const query = [`from=${new Date(today - (days - 1) * 86_400_000).toISOString()}`];
   if (repositoryId) query.push(`repositoryId=${repositoryId}`);
   if (model) query.push(`model=${model}`);
   if (outcome) query.push(`outcome=${outcome}`);
+  if (runs) query.push(`sort=${runs.sort}`, `descending=${runs.descending}`, `page=${runs.page}`, `size=${runs.size}`);
   return `/api/llm/usage/summary?${query.join("&")}`;
 };
 
@@ -231,23 +234,14 @@ export const chartScale = (days: Array<{ tokens: number }>, limit: number) => {
 };
 
 export type SortKey = "createdAt" | "title" | "planTokens" | "changeTokens" | "roundTokens" | "tokens";
-export const sortRuns = (runs: CostRun[], key: SortKey, descending: boolean) =>
-  [...runs].sort((a, b) => {
-    const order = key === "title" ? a.title.localeCompare(b.title) : key === "createdAt" ? Date.parse(a.createdAt) - Date.parse(b.createdAt) : a[key] - b[key];
-    return descending ? -order : order;
-  });
-
-export const PAGE_SIZES = [10, 20, 50, 100];
-
-/** One page of a list. A page past the end (the list got shorter, or a filter changed) falls back to the last one, so a table is never empty while the list is not. */
-export const paginate = <T>(items: T[], page: number, size: number) => {
-  const pages = Math.max(1, Math.ceil(items.length / size));
-  const current = Math.min(Math.max(1, page), pages);
-  const start = (current - 1) * size;
-  return { rows: items.slice(start, start + size), page: current, pages, from: items.length ? start + 1 : 0, to: Math.min(start + size, items.length), total: items.length };
-};
-
-/** How many runs ended each way, over every run of the period (the list below is cut at the newest 200). */
+/** The page of the runs table asked of the server, which sorts every run of the period before it cuts. */
+export interface RunsPage {
+  sort: SortKey;
+  descending: boolean;
+  page: number;
+  size: number;
+}
+/** How many runs ended each way, over every run of the period (the list below is one page of them). */
 export const outcomeCounts = (summary: { perRepository: Array<Pick<RepositoryRow, "mergedAsWritten" | "mergedChanged" | "noMergedChange">> }) => ({
   asWritten: summary.perRepository.reduce((sum, r) => sum + r.mergedAsWritten, 0),
   changed: summary.perRepository.reduce((sum, r) => sum + r.mergedChanged, 0),

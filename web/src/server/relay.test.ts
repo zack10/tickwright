@@ -1,7 +1,7 @@
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { relay } from "../relay";
+import { relay } from "../../relay";
 
 // The relay itself, between a made-up API and a made-up page: what reaches the API, and with what.
 describe("deciding an approval through the relay", () => {

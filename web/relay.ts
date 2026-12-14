@@ -3,16 +3,20 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 
 const ID = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
+// One page of a table: only the values the page's own controls send.
+const PAGE = "page=[0-9]{1,6}|size=(10|20|50|100)";
 // One filter of the Cost tab's summary: a plain value, no escapes, so nothing but a date, an id or a model name gets through.
-const FILTER = "(from|to|repositoryId|model|outcome)=[A-Za-z0-9._:/-]{1,200}";
+const FILTER = `((from|to|repositoryId|model|outcome)=[A-Za-z0-9._:/-]{1,200}|sort=(createdAt|title|planTokens|changeTokens|roundTokens|tokens)|descending=(true|false)|${PAGE})`;
+const TICKETS = `(repositoryId=${ID}|group=(running|waiting|blocked|done)|${PAGE})`;
 const READS = [
   // The stored model prices (read only: adding or deleting one needs the API token and stays on the API).
   new RegExp("^/api/llm/prices$"),
-  new RegExp(`^/api/llm/usage/summary(\\?${FILTER}(&${FILTER}){0,4})?$`),
+  new RegExp(`^/api/llm/usage/summary(\\?${FILTER}(&${FILTER}){0,8})?$`),
   // The app's version and build, open without a token; it also lists whether the database and queue answer.
   new RegExp("^/health$"),
   new RegExp("^/api/repositories$"),
-  new RegExp(`^/api/executions(\\?(repositoryId|workItemId)=${ID})?$`),
+  new RegExp(`^/api/executions\\?workItemId=${ID}$`),
+  new RegExp(`^/api/executions/tickets(\\?${TICKETS}(&${TICKETS}){0,3})?$`),
   new RegExp(`^/api/executions/${ID}(/tool-calls|/diff)?$`),
 ];
 const DECISION = new RegExp(`^/api/executions/${ID}/approvals/(plan|publish)$`);

@@ -7,8 +7,8 @@ export default defineConfig(({ mode }) => {
   // Read here only. No VITE_ prefix, so nothing of this reaches the browser or the built files.
   const env = loadEnv(mode, process.cwd(), "TICKWRIGHT_");
   return {
-    // The page's own build, set by the image build; shown beside the app's (src/Build.tsx).
-    // The changelog is the What's new page's text (src/WhatsNewScreen.tsx); it sits one folder up, in the image too.
+    // The page's own build, set by the image build; shown beside the app's (src/shared/Build.tsx).
+    // The changelog is the What's new page's text (src/whatsnew/WhatsNewScreen.tsx); it sits one folder up, in the image too.
     define: {
       __PAGE_BUILD__: JSON.stringify(process.env.GIT_BUILD || "unknown"),
       __CHANGELOG__: JSON.stringify(readFileSync(new URL("../CHANGELOG.md", import.meta.url), "utf8")),

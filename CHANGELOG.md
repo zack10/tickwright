@@ -17,6 +17,10 @@ Prompt files keep their own versions (`src/prompts/execution/*.vN.md`).
 
 - **A ticket that changes behaviour can now update the tests that check the old behaviour.** The plan lists each existing test line it needs to change; approving the plan allows those lines and no others. A changed test should fail on the old code; if it still passes after the retries, you are warned before publishing. The pull request says which lines changed.
 
+### Changed
+
+- **The Runs list and the Cost table now reach every run.** The server sends one page at a time, so older runs are no longer cut off at the newest 100 (or 200 on the Cost tab), and the page stays light however long the history gets. The Cost table sorts over every run of the period, and turning its pages or sorting it answers at once: the figures are kept for up to a minute.
+
 ## [0.3.1] - 2026-12-13
 
 Tickets can now come from GitHub Issues, and the web page shows what is new in each release. Database migrations apply on start.

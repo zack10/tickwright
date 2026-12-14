@@ -1,8 +1,8 @@
 import { useMemo, useRef, useState } from "react";
-import { useRead } from "./api";
+import { useRead } from "../shared/api";
 import { Decision } from "./Decision";
 import { DiffView } from "./DiffView";
-import { Icon } from "./Icon";
+import { Icon } from "../shared/Icon";
 import { PlanView } from "./PlanView";
 import { ago, buildSteps, byTicket, callOutcome, callSummary, hasEnded, LineNote, outcomeInfo, parseDiff, pendingApproval, planRequests, pullRequestUrl, repositoryOf, Run, RunRow, statusInfo, titleOf, ToolCall, verdictOf } from "./model";
 

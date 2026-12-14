@@ -41,6 +41,7 @@ src/
     workspaceService.ts     everything that shells out to docker and git: clone, setup, snapshot, sandbox, verify, diff, publish
     environmentSweep.ts     removes what ended runs left behind (containers, snapshots, clones)
     runView.ts              what the web page reads about one run: its tool calls and latest diff
+    paging.ts               the pages the web page asks for: tickets of the Runs list, runs of the Cost table
     usageSummary.ts         what the Cost tab reads: tokens and dollars by day, model, purpose, repository and run (GET /api/llm/usage/summary); `summarize` is pure, prices come from `prices` on a provider profile
     feedbackIntake.ts       stores approvers' ticket replies, listed reviewers' reviews and PR comments, listed review bots' findings (`reviewBots`, one per new line comment in an unresolved thread), and failed checks on open PRs (ExecutionFeedback); the rules for whose text is read
     followUps.ts            starts a follow-up round on an open PR from stored feedback; how the feedback is quoted for the agent; the answers to review bots' findings (`replyToFindings`)
@@ -84,7 +85,7 @@ tests/
     reviewerEval.js         replays stored diffs through the reviewer alone
     coding-scenarios/<suite>/   one benchmark project per stack: suite.json, repo/, NN-*/ (scenario.json, bug/, hidden/)
     reference-projects/     projects.json and tickets/
-web/                        local page on the runs (React, Vite; own package.json): `npm run dev`, `npm run verify`. `relay.ts` holds the API token and passes on only the page's reads and one write, a decision on an approval (same origin, JSON, four fields); in production `server.ts` and `Dockerfile` run it as the `web` service of `docker-compose.prod.yml` (127.0.0.1 only)
+web/                        local page on the runs (React, Vite; own package.json; `src/` by feature: runs/, cost/, whatsnew/, shared/, server/ for the relay's tests): `npm run dev`, `npm run verify`. `relay.ts` holds the API token and passes on only the page's reads and one write, a decision on an approval (same origin, JSON, four fields); in production `server.ts` and `Dockerfile` run it as the `web` service of `docker-compose.prod.yml` (127.0.0.1 only)
 docs/
   plans/AGENTIC_ROADMAP.md  the plan of record: phases, Known limitations table, reference projects, results log
   testing/                  eval reports (coding-eval-*.md, reference-*.md), written by the evals; TESTING_PRACTICES.md: which test to run for which change

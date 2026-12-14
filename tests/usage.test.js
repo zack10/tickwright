@@ -79,6 +79,19 @@ test("a run's tokens split into plans, change and follow-up rounds, and a round 
   assert.equal(r.title, "Add a transformation");
 });
 
+test("the runs table is sorted over the whole period and then cut to the page asked for", () => {
+  const rows = [row({ executionId: "a", inputTokens: 20 }), row({ executionId: "b", inputTokens: 30 }), row({ executionId: "c", inputTokens: 10 })];
+  const runs = [run({ id: "a", title: "Beta", createdAt: at(2) }), run({ id: "b", title: "Alpha", createdAt: at(3) }), run({ id: "c", title: "Gamma", createdAt: at(1) })];
+  const listed = (runsPage) => summarize({ rows, runs, events: [], priceOf: none, runsPage }).perRun.map((r) => r.id);
+  assert.deepStrictEqual(listed(), ["b", "a", "c"]);
+  assert.deepStrictEqual(listed({ sort: "tokens", descending: false }), ["c", "a", "b"]);
+  assert.deepStrictEqual(listed({ sort: "title", descending: false }), ["b", "a", "c"]);
+  assert.deepStrictEqual(listed({ sort: "tokens", page: 2, size: 2 }), ["c"]);
+  const summary = summarize({ rows, runs, events: [], priceOf: none, runsPage: { page: 2, size: 2 } });
+  assert.deepStrictEqual(summary.runsPage, { page: 2, pages: 2, from: 3, to: 3, total: 3 });
+  assert.equal(summary.totals.tokens, 60);
+});
+
 test("a call belongs to the plan version submitted after it and to the attempt started before it, and a rejected attempt says why", () => {
   const [r] = summarize(story()).perRun;
   assert.deepEqual(r.planVersions, [{ version: 1, tokens: 10 + 90 }, { version: 2, tokens: 60 }]);

@@ -3,9 +3,20 @@
 import prisma from "../db";
 import { getProviderRegistry, ModelPrice } from "./llm/registry";
 import { withOutcomes } from "./runView";
+import { pageOf } from "./paging";
+import { keeper } from "../utils/keep";
 
 export const MAX_RANGE_DAYS = 366;
 export const MAX_RUNS_LISTED = 200;
+export const RUN_SORTS = ["createdAt", "title", "planTokens", "changeTokens", "roundTokens", "tokens"] as const;
+
+/** Which page of the runs table to send; without one, the newest `MAX_RUNS_LISTED`. */
+export interface RunsPage {
+  sort?: (typeof RUN_SORTS)[number];
+  descending?: boolean;
+  page?: number;
+  size?: number;
+}
 const ENDED = ["COMPLETED", "BLOCKED", "FAILED", "CANCELED"];
 const EVENT_TYPES = ["PLAN_SUBMITTED", "GRAPH_ATTEMPT_STARTED", "GRAPH_DIFF_REVIEW_FAILED"];
 
@@ -166,9 +177,22 @@ export interface SummaryInput {
   events: RunEvent[];
   priceOf: PriceOf;
   outcome?: RunOutcome;
+  runsPage?: RunsPage;
 }
 
-export const summarize = ({ rows, runs, events, priceOf, outcome }: SummaryInput) => {
+/** Sorted over every run of the period before the page is cut, so the biggest run is found wherever it is. */
+export const pageRuns = <T extends { title: string; createdAt: Date; planTokens: number; changeTokens: number; roundTokens: number; tokens: number }>(
+  runs: T[],
+  { sort = "createdAt", descending = true, page = 1, size = MAX_RUNS_LISTED }: RunsPage = {},
+) => {
+  const sorted = [...runs].sort((a, b) => {
+    const order = sort === "title" ? a.title.localeCompare(b.title) : sort === "createdAt" ? +a.createdAt - +b.createdAt : a[sort] - b[sort];
+    return descending ? -order : order;
+  });
+  return pageOf(sorted, page, size);
+};
+
+export const summarize = ({ rows, runs, events, priceOf, outcome, runsPage }: SummaryInput) => {
   const runById = new Map(runs.map((run) => [run.id, run]));
   const rootOf = (executionId: string) => {
     const run = runById.get(executionId);
@@ -240,6 +264,8 @@ export const summarize = ({ rows, runs, events, priceOf, outcome }: SummaryInput
     })
     .sort((a, b) => +b.createdAt - +a.createdAt);
 
+  const { rows: listed, ...runsView } = pageRuns(perRun, runsPage);
+
   const merged = perRun.filter((run) => run.outcome === "merged_as_written" || run.outcome === "merged_changed");
   const asWritten = perRun.filter((run) => run.outcome === "merged_as_written");
   const finished = perRun.filter((run) => run.outcome === "no_merged_change" || merged.includes(run));
@@ -269,8 +295,9 @@ export const summarize = ({ rows, runs, events, priceOf, outcome }: SummaryInput
     perModel,
     perPurpose,
     perRepository,
-    // The list is the newest runs only: a period holds thousands on a database that also ran benchmarks. Every figure above and below counts all of them.
-    perRun: perRun.slice(0, MAX_RUNS_LISTED),
+    // One page of the runs: a period holds thousands on a database that also ran benchmarks. Every figure above and below counts all of them.
+    perRun: listed,
+    runsPage: runsView,
     runsTotal: perRun.length,
     efficiency: {
       runs: perRun.length,
@@ -294,9 +321,11 @@ export interface SummaryQuery {
   repositoryId?: string;
   model?: string;
   outcome?: RunOutcome;
+  runsPage?: RunsPage;
 }
 
-export const usageSummary = async (query: SummaryQuery) => {
+// Every run of the period: the page asked for is cut from it afterwards.
+const computeSummary = async (query: SummaryQuery) => {
   const repositoryExecutions = query.repositoryId
     ? (await prisma.execution.findMany({ where: { repositoryId: query.repositoryId }, select: { id: true } })).map((execution) => execution.id)
     : undefined;
@@ -334,5 +363,15 @@ export const usageSummary = async (query: SummaryQuery) => {
 
   const registry = getProviderRegistry();
   const priceOf = priceLookup(await prisma.modelPrice.findMany(), (provider, model) => registry.priceOf(provider, model));
-  return { range: { from: query.from, to: query.to }, ...summarize({ rows, runs, events, priceOf, outcome: query.outcome }) };
+  return { range: { from: query.from, to: query.to }, ...summarize({ rows, runs, events, priceOf, outcome: query.outcome, runsPage: { size: Number.MAX_SAFE_INTEGER } }) };
+};
+
+// Turning a page or sorting asks for the same figures again, which cost 1.5 s to add up from 82,000 calls (2026-12-14).
+export const keptSummaries = keeper<Awaited<ReturnType<typeof computeSummary>>>(60_000);
+
+/** `key` names what was asked, not the moment: the period ends "now" on every request. */
+export const usageSummary = async (query: SummaryQuery, key: string) => {
+  const summary = await keptSummaries.get(key, () => computeSummary(query));
+  const { rows, ...runsPage } = pageRuns(summary.perRun, query.runsPage);
+  return { ...summary, perRun: rows, runsPage };
 };

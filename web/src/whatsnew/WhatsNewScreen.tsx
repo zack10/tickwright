@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Change, parseChangelog, Release } from "./changelog";
-import { Icon } from "./Icon";
+import { Icon } from "../shared/Icon";
 
 const RELEASES = parseChangelog(__CHANGELOG__);
 const KINDS = ["All", "New", "Changed", "Fixed"];

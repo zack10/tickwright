@@ -129,6 +129,12 @@ export interface CostFilters {
   outcome?: string;
 }
 
+/** The filters to open the Cost tab with: the ones last chosen in this tab. The repository is shared with the Runs list. */
+export const savedFilters = (saved: string | null, repository: string | null): CostFilters => {
+  const kept: Partial<CostFilters> = JSON.parse(saved ?? "{}");
+  return { days: PERIODS.find((days) => days === kept.days) ?? 30, repositoryId: repository || undefined, model: kept.model, outcome: kept.outcome };
+};
+
 /**
  * The read for a period and its filters. Values go in as they are: the relay passes only plain ones.
  * The period starts at midnight UTC, so the path is the same all day: a path that moved with the clock made the page read again on every render.

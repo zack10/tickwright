@@ -13,6 +13,10 @@ Prompt files keep their own versions (`src/prompts/execution/*.vN.md`).
 
 ## [Unreleased]
 
+## [0.3.2] - 2026-12-14
+
+The agent can now update the tests a behaviour change makes outdated, and the web page's lists reach every run. No database migrations or new settings are required.
+
 ### Added
 
 - **A ticket that changes behaviour can now update the tests that check the old behaviour.** The plan lists each existing test line it needs to change; approving the plan allows those lines and no others. A changed test should fail on the old code; if it still passes after the retries, you are warned before publishing. The pull request says which lines changed.
@@ -207,7 +211,8 @@ First tagged version. It covers roadmap Phases 0–3 and the Phase 4 work done s
 - A failed model listing (`GET /api/llm/models`, `POST /api/llm/discover`) answers 502 `BAD_GATEWAY` with the provider's message instead of a generic 500.
 - An MCP resource type without a connector fails with an error instead of returning a simulated success.
 
-[Unreleased]: https://github.com/zack10/tickwright/compare/v0.3.1...HEAD
+[Unreleased]: https://github.com/zack10/tickwright/compare/v0.3.2...HEAD
+[0.3.2]: https://github.com/zack10/tickwright/compare/v0.3.1...v0.3.2
 [0.3.1]: https://github.com/zack10/tickwright/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/zack10/tickwright/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/zack10/tickwright/compare/v0.1.0...v0.2.0

@@ -11,6 +11,24 @@ const SHAPES = {
   chevron: <path d="M9 6l6 6-6 6" />,
   check: <path d="M5 12.5l4.5 4.5L19 7.5" />,
   cross: <path d="M6 6l12 12M18 6L6 18" />,
+  list: <path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01" />,
+  play: <path d="M8 5l11 7-11 7z" />,
+  clock: (
+    <>
+      <circle cx="12" cy="12" r="9" />
+      <path d="M12 7v5l3 2" />
+    </>
+  ),
+  block: (
+    <>
+      <circle cx="12" cy="12" r="9" />
+      <path d="M5.6 5.6l12.8 12.8" />
+    </>
+  ),
+  repo: <path d="M6 3h13v14H7a2 2 0 0 0-2 2V5a2 2 0 0 1 1-2zM5 19a2 2 0 0 0 2 2h12v-4M9 7h6" />,
+  calendar: <path d="M5 5h14v15H5zM5 10h14M9 3v4M15 3v4" />,
+  chip: <path d="M7 7h10v10H7zM10 4v3M14 4v3M10 17v3M14 17v3M4 10h3M4 14h3M17 10h3M17 14h3" />,
+  flag: <path d="M6 21V4h11l-2 4 2 4H6" />,
   dot: <circle cx="12" cy="12" r="4" fill="currentColor" />,
 };
 

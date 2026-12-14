@@ -30,8 +30,9 @@ test("a ticket is waiting if any of its runs waits for a person, else running if
     run("c", "BLOCKED", 2),
     run("d", "CANCELED", 1),
     run("e", "SOMETHING_NEW", 1),
+    run("f", "COMPLETED", 1),
   ];
-  assert.deepStrictEqual(ticketPage(runs, { page: 1, size: 10 }).counts, { all: 5, waiting: 1, running: 2, blocked: 1, done: 1 });
+  assert.deepStrictEqual(ticketPage(runs, { page: 1, size: 10 }).counts, { all: 6, waiting: 1, running: 2, blocked: 1, done: 1, canceled: 1 });
 });
 
 test("a filter pages only its own kind, while the counts still cover every kind", () => {

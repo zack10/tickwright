@@ -1,15 +1,17 @@
-import { useState } from "react";
+import { ComponentProps, useState } from "react";
 import { useKept, useRead } from "../shared/api";
 import { Icon } from "../shared/Icon";
+import { Picker } from "../shared/Picker";
 import { Pager, PageView, usePageSize } from "../shared/Pager";
 import { ago, byTicket, Group, Outcome, outcomeInfo, repositoryOf, RunRow, statusInfo, titleOf } from "./model";
 
-const FILTERS: Array<[Group | "all", string]> = [
-  ["all", "All"],
-  ["running", "Running"],
-  ["waiting", "Waiting for you"],
-  ["blocked", "Blocked"],
-  ["done", "Done"],
+const FILTERS: Array<[Group | "all", string, ComponentProps<typeof Icon>["name"]]> = [
+  ["all", "All", "list"],
+  ["running", "Running", "play"],
+  ["waiting", "Waiting for you", "clock"],
+  ["blocked", "Blocked", "block"],
+  ["done", "Done", "check"],
+  ["canceled", "Canceled", "cross"],
 ];
 
 const End = ({ run, outcome }: { run: RunRow; outcome?: Outcome | null }) => {
@@ -50,7 +52,7 @@ const Ticket = ({ lead, runs, outcome, total }: ReturnType<typeof byTicket>[numb
           <span className="fold">
             <Icon name="chevron" />
           </span>
-          {total} runs of this ticket
+          {total.toLocaleString("en-US")} runs of this ticket
         </button>
       )}
       {open &&
@@ -96,22 +98,26 @@ export const RunsScreen = () => {
       <p className="muted">One row per ticket, the latest activity first. Open a run waiting for you to approve, ask for changes or reject.</p>
       {error && <p role="alert" className="notice danger">{error}</p>}
 
-      <div className="filters" role="group" aria-label="Filter by status">
-        {FILTERS.map(([key, label]) => (
+      <div className="filters statuses" role="group" aria-label="Filter by status">
+        {FILTERS.map(([key, label, icon]) => (
           <button
             key={key}
             type="button"
             aria-pressed={filter === key}
+            data-group={key}
             onClick={() => {
               sessionStorage.setItem("runsFilter", key);
               setFilter(key);
               turnTo(1);
             }}
           >
-            {label}{data ? ` · ${data.counts[key]}` : ""}
+            <Icon name={icon} size={15} />
+            {label}
+            {data && <span className={data.counts[key] ? "count" : "count none"}>{data.counts[key].toLocaleString("en-US")}</span>}
           </button>
         ))}
-        <select
+        <Picker
+          icon="repo"
           aria-label="Repository"
           value={repository}
           onChange={(event) => {
@@ -128,7 +134,7 @@ export const RunsScreen = () => {
                 {item.owner}/{item.name}
               </option>
             ))}
-        </select>
+        </Picker>
       </div>
 
       <div className="card list">

@@ -44,13 +44,13 @@ export const Pager = ({ view, size, label, onSize, onPage }: Props) => (
       </select>
     </label>
     <span aria-live="polite">
-      {view.from}–{view.to} of {view.total}
+      {view.from.toLocaleString("en-US")}–{view.to.toLocaleString("en-US")} of {view.total.toLocaleString("en-US")}
     </span>
     <button type="button" disabled={view.page <= 1} onClick={() => onPage(view.page - 1)}>
       ‹ Previous
     </button>
     <span>
-      Page {view.page} of {view.pages}
+      Page {view.page.toLocaleString("en-US")} of {view.pages.toLocaleString("en-US")}
     </span>
     <button type="button" disabled={view.page >= view.pages} onClick={() => onPage(view.page + 1)}>
       Next ›

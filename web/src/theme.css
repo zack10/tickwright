@@ -42,12 +42,10 @@ header { background: var(--surface); border-bottom: 1px solid var(--border); pad
 .brandrow { gap: 8px 20px; }
 .brand { gap: 8px; font-weight: 700; font-size: 16px; letter-spacing: -0.01em; }
 header nav { gap: 2px; }
-header nav a, header nav .later { padding: 10px 12px; border-radius: 8px; text-decoration: none; }
+header nav a { padding: 10px 12px; border-radius: 8px; text-decoration: none; }
 header nav a[aria-current] { background: var(--accent-soft); color: var(--accent-text); font-weight: 600; }
-header nav .later { color: var(--muted); opacity: 0.6; }
 .brand .build { margin-left: 8px; font-weight: 600; cursor: help; }
-/* The sections not built yet would fill a phone's screen. */
-@media (max-width: 600px) { header nav .later { display: none; } .brandrow { flex: 1; min-width: 0; } }
+@media (max-width: 600px) { .brandrow { flex: 1; min-width: 0; } }
 .themebutton { width: 44px; height: 44px; display: inline-flex; align-items: center; justify-content: center; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); }
 .logo, .chevron, .mark { display: inline-flex; justify-content: center; }
 .logo { color: var(--accent); }
@@ -72,6 +70,21 @@ main > p.muted { margin: 6px 0 20px; }
 .filters { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 16px; }
 .filters button, .filters select { min-height: 44px; padding: 0 16px; border: 1px solid var(--border); border-radius: 999px; background: var(--surface); font-weight: 500; }
 .filters button[aria-pressed="true"] { border-color: var(--accent); background: var(--accent); color: var(--on-accent); font-weight: 600; }
+.picker { position: relative; display: flex; align-items: center; min-width: 0; }
+.picker svg { position: absolute; left: 13px; color: var(--muted); pointer-events: none; }
+/* Our own arrow: the system's sits on the rounded border. */
+.picker svg:last-child { left: auto; right: 13px; transform: rotate(90deg); }
+.filters .picker select { appearance: none; min-width: 0; padding: 0 34px; text-overflow: ellipsis; }
+/* Each status in the colour its chips have; the chosen one takes its button's. Tighter, to leave room for the repository. */
+.statuses button { display: inline-flex; align-items: center; gap: 6px; padding: 0 12px; }
+.statuses button[aria-pressed="false"][data-group="running"] svg { color: var(--accent-text); }
+.statuses button[aria-pressed="false"][data-group="waiting"] svg { color: var(--warn); }
+.statuses button[aria-pressed="false"][data-group="blocked"] svg { color: var(--danger); }
+.statuses button[aria-pressed="false"][data-group="done"] svg { color: var(--ok); }
+.statuses button[aria-pressed="false"][data-group="canceled"] svg { color: var(--muted); }
+/* Takes what the status buttons leave, however long the repository names are, so it stays on their line. */
+.statuses .picker { flex: 1 1 175px; max-width: 300px; }
+.statuses .picker select { width: 100%; }
 
 .card { background: var(--surface); border: 1px solid var(--border); border-radius: 16px; box-shadow: var(--shadow); box-sizing: border-box; }
 .list { overflow: hidden; }
@@ -309,6 +322,9 @@ p.change { padding: 11px 0; }
 .sections { position: sticky; top: 0; z-index: 2; display: flex; gap: 24px; overflow-x: auto; scrollbar-width: none; margin-bottom: 16px; background: var(--bg); border-bottom: 1px solid var(--border); }
 .sections button { min-height: 44px; padding: 0 2px; border: 0; border-bottom: 2px solid transparent; background: none; color: var(--muted); font-weight: 600; white-space: nowrap; }
 .sections button[aria-current] { color: var(--text); border-bottom-color: var(--accent); }
-.sections .count { margin-left: 6px; padding: 1px 7px; border-radius: 999px; background: var(--raised); font-size: 11px; }
+.sections .count, .statuses .count { padding: 1px 7px; border-radius: 999px; background: var(--raised); font-size: 11px; }
+.sections .count { margin-left: 6px; }
+.statuses .count.none { opacity: 0.5; }
+.statuses button[aria-pressed="true"] .count { background: var(--surface); color: var(--text); }
 [id^="cost-"] { scroll-margin-top: 60px; }
 .lastsection { min-height: calc(100vh - 110px); }

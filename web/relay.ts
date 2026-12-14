@@ -7,7 +7,7 @@ const ID = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
 const PAGE = "page=[0-9]{1,6}|size=(10|20|50|100)";
 // One filter of the Cost tab's summary: a plain value, no escapes, so nothing but a date, an id or a model name gets through.
 const FILTER = `((from|to|repositoryId|model|outcome)=[A-Za-z0-9._:/-]{1,200}|sort=(createdAt|title|planTokens|changeTokens|roundTokens|tokens)|descending=(true|false)|${PAGE})`;
-const TICKETS = `(repositoryId=${ID}|group=(running|waiting|blocked|done)|${PAGE})`;
+const TICKETS = `(repositoryId=${ID}|group=(running|waiting|blocked|done|canceled)|${PAGE})`;
 const READS = [
   // The stored model prices (read only: adding or deleting one needs the API token and stays on the API).
   new RegExp("^/api/llm/prices$"),

@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useKept, useRead } from "../shared/api";
 import { CostBreakdowns } from "./CostBreakdowns";
 import { Pager, usePageSize } from "../shared/Pager";
+import { Picker } from "../shared/Picker";
 import { SectionBar } from "./SectionBar";
 import {
   chartDays,
@@ -262,14 +263,15 @@ export const CostScreen = () => {
       {error && <p role="alert" className="notice danger">{error}</p>}
 
       <div className="filters" role="group" aria-label="Filters">
-        <select aria-label="Period" value={filters.days} onChange={(event) => set({ days: Number(event.target.value) })}>
+        <Picker icon="calendar" aria-label="Period" value={filters.days} onChange={(event) => set({ days: Number(event.target.value) })}>
           {PERIODS.map((days) => (
             <option key={days} value={days}>
               Last {days} days
             </option>
           ))}
-        </select>
-        <select
+        </Picker>
+        <Picker
+          icon="repo"
           aria-label="Repository"
           value={filters.repositoryId ?? ""}
           onChange={(event) => {
@@ -285,8 +287,8 @@ export const CostScreen = () => {
                 {item.owner}/{item.name}
               </option>
             ))}
-        </select>
-        <select aria-label="Model" value={filters.model ?? ""} onChange={(event) => set({ model: event.target.value || undefined })}>
+        </Picker>
+        <Picker icon="chip" aria-label="Model" value={filters.model ?? ""} onChange={(event) => set({ model: event.target.value || undefined })}>
           <option value="">All models</option>
           {/* A remembered model is listed before the unfiltered list has been read. */}
           {(filters.model && !models.includes(filters.model) ? [filters.model, ...models] : models).map((model) => (
@@ -294,15 +296,15 @@ export const CostScreen = () => {
               {model}
             </option>
           ))}
-        </select>
-        <select aria-label="How a run ended" value={filters.outcome ?? ""} onChange={(event) => set({ outcome: event.target.value || undefined })}>
+        </Picker>
+        <Picker icon="flag" aria-label="How a run ended" value={filters.outcome ?? ""} onChange={(event) => set({ outcome: event.target.value || undefined })}>
           <option value="">Any outcome</option>
           {OUTCOMES.map(([key, label]) => (
             <option key={key} value={key}>
               {label}
             </option>
           ))}
-        </select>
+        </Picker>
       </div>
 
       {data && counts ? (

@@ -84,7 +84,7 @@ export const RunScreen = ({ id }: { id: string }) => {
   const steps = groups.flatMap((group) => group.steps);
   // Open on what a person came to read: the change once it is theirs to read, else the last failure, else what the agent did.
   const showPlan = run.plans.length > 0 && (picked === PLAN || (!picked && run.status === "AWAITING_PLAN_APPROVAL"));
-  const showChanges = !showPlan && files.length > 0 && (picked === CHANGES || (!picked && (status.group === "waiting" || status.group === "done")));
+  const showChanges = !showPlan && files.length > 0 && (picked === CHANGES || (!picked && (status.group === "waiting" || status.group === "done" || status.group === "canceled")));
   const current = showChanges || showPlan
     ? undefined
     : (steps.find((step) => step.id === picked) ??

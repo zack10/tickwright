@@ -8,7 +8,7 @@ export const pageOf = <T>(items: T[], page: number, size: number) => {
   return { rows: items.slice(start, start + size), page: current, pages, from: items.length ? start + 1 : 0, to: Math.min(start + size, items.length), total: items.length };
 };
 
-export const TICKET_GROUPS = ["running", "waiting", "blocked", "done"] as const;
+export const TICKET_GROUPS = ["running", "waiting", "blocked", "done", "canceled"] as const;
 export type TicketGroup = (typeof TICKET_GROUPS)[number];
 
 // The same grouping as `statusInfo` in web/src/runs/model.ts; a status it does not know counts as running there too.
@@ -18,7 +18,7 @@ const GROUP_OF: Record<string, TicketGroup> = {
   BLOCKED: "blocked",
   FAILED: "blocked",
   COMPLETED: "done",
-  CANCELED: "done",
+  CANCELED: "canceled",
 };
 
 export interface TicketRun {
@@ -42,7 +42,7 @@ export const ticketPage = (runs: TicketRun[], { group, page, size }: { group?: T
     workItemId,
     group: groups.includes("waiting") ? ("waiting" as const) : groups.includes("running") ? ("running" as const) : groups[0],
   }));
-  const counts = { all: all.length, running: 0, waiting: 0, blocked: 0, done: 0 };
+  const counts = { all: all.length, running: 0, waiting: 0, blocked: 0, done: 0, canceled: 0 };
   for (const ticket of all) counts[ticket.group] += 1;
   const { rows, ...view } = pageOf(group ? all.filter((ticket) => ticket.group === group) : all, page, size);
   return { ...view, counts, workItemIds: rows.map((ticket) => ticket.workItemId) };

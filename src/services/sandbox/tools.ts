@@ -3,7 +3,7 @@ import path from "node:path";
 import { z } from "zod";
 import { config } from "../../config";
 import { findSymlink, isGitPath, resolveInsideRoot } from "../../utils/safePath";
-import { isProtectedPath, onlyAddsLines } from "../agentGraph/repoPolicy";
+import { DEFAULT_MAX_TEST_CHANGE_LINES, TestLineChange, isLine, isProtectedPath, onlyAddsLines, withoutApprovedLines } from "../agentGraph/repoPolicy";
 import { ToolDefinition } from "../llm/types";
 import { SandboxResult } from "../workspaceService";
 
@@ -32,10 +32,12 @@ export interface ToolContext {
   isBaseFile: (file: string) => boolean;
   /** A tracked file's content at the base commit; the file as it is now where unset. */
   baseContent?: (file: string) => Promise<string>;
+  /** Lines of existing tests the approved plan lets the run change or remove. */
+  approvedTestLines?: TestLineChange[];
   /** Whether the problem was shown before code changed; updated by the tools. */
   reproduction: Reproduction;
   /** The repository's output limits; TOOL_OUTPUT_DEFAULTS where unset. */
-  limits?: Partial<ToolOutputLimits> & { checkTimeoutSeconds?: number; maxFileBytes?: number };
+  limits?: Partial<ToolOutputLimits> & { checkTimeoutSeconds?: number; maxFileBytes?: number; maxTestChangeLines?: number };
   /** Checks that failed on the unmodified code, with the end of that output. */
   failingBefore?: Record<string, string>;
   /** Tests the last review asked for; finish(done) waits until the test files use their names. */
@@ -302,7 +304,7 @@ export const SANDBOX_TOOLS: ToolDefinition[] = [
   {
     name: "run_command",
     description:
-      "Run a shell command in the repository's sandbox and see its output and exit code: build, run tests or a single test, use the language's tools, inspect the environment. The working directory is the repository root; there is no network, and dependencies are already installed. Files the command changes are part of your change, and the same rules apply to them: protected files must not change, and existing test files may only gain lines. .git is read-only.",
+      "Run a shell command in the repository's sandbox and see its output and exit code: build, run tests or a single test, use the language's tools, inspect the environment. The working directory is the repository root; there is no network, and dependencies are already installed. Files the command changes are part of your change, and the same rules apply to them: protected files must not change, and existing test files may only gain lines, except the lines the approved plan lists under testsToChange. .git is read-only.",
     parameters: {
       type: "object",
       properties: {
@@ -421,6 +423,9 @@ const ARGS = {
     filesToEdit: z.array(z.string()).default([]),
     risk: z.enum(["low", "medium", "high"]),
     testStrategy: z.array(z.string()).default([]),
+    testsToChange: z
+      .array(z.object({ file: z.string().trim().min(1), line: z.number().int().positive(), text: z.string().trim().min(1), expect: z.string().trim().min(1) }))
+      .default([]),
     requirements: z
       .array(z.object({ requirement: z.number().int().positive(), example: noneOrNumber, question: noneOrNumber }))
       .default([]),
@@ -545,6 +550,21 @@ export const PLAN_TOOLS: ToolDefinition[] = [
         filesToEdit: { type: "array", items: { type: "string" }, description: "Relative paths" },
         risk: { type: "string", enum: ["low", "medium", "high"] },
         testStrategy: { type: "array", items: { type: "string" }, description: "Check names or commands" },
+        testsToChange: {
+          type: "array",
+          description:
+            "Lines of existing test files that the asked change makes wrong, so they have to change. One entry per line. Empty if none. The person approves them with the plan, and no other existing test line can be changed or removed",
+          items: {
+            type: "object",
+            properties: {
+              file: { type: "string", description: "Relative path of the existing test file" },
+              line: { type: "integer", description: "Line number, as read_file shows it" },
+              text: { type: "string", description: "The line as it is now" },
+              expect: { type: "string", description: "What it should expect after the change" },
+            },
+            required: ["file", "line", "text", "expect"],
+          },
+        },
         requirements: {
           type: "array",
           description: "One entry per numbered requirement of the ticket: the expectedBehaviour example that shows it, or the question that raises it (both numbered from 1). Required when requirements are listed",
@@ -758,9 +778,9 @@ const editFile = async (ctx: ToolContext, args: z.infer<typeof ARGS.edit_file>) 
   }
   if (exists && testFile && ctx.isBaseFile(file)) {
     const base = ctx.baseContent ? await ctx.baseContent(file) : fs.readFileSync(target.fullPath, "utf8");
-    if (!onlyAddsLines(base, content))
+    if (!onlyAddsLines(withoutApprovedLines(base, file, ctx.approvedTestLines ?? []), content))
       return denied(
-        `"${file}" is an existing test file: you may add lines to it (for example to add your new test to the project's list of tests), but the lines it had before your change cannot be changed or removed. Put new tests in new lines or in a new file.`,
+        `"${file}" is an existing test file: you may add lines to it (for example to add your new test to the project's list of tests), but the lines it had before your change cannot be changed or removed, except those the approved plan lists under testsToChange. Put new tests in new lines or in a new file.`,
       );
   }
   const maxFileBytes = ctx.limits?.maxFileBytes ?? config.generatedCodeMaxFileBytes;
@@ -917,6 +937,20 @@ const runCommand = async (ctx: ToolContext, args: z.infer<typeof ARGS.run_comman
 
 export const MAX_PLAN_REFUSALS = 2;
 
+const existingTestLine = (ctx: ToolContext, change: TestLineChange) => {
+  const target = checkPath(ctx, change.file);
+  if (typeof target === "string") return false;
+  const file = target.relativePath;
+  return (
+    file === change.file &&
+    ctx.isTestFile(file) &&
+    !isProtectedPath(file, ctx.protectedPaths) &&
+    fs.existsSync(target.fullPath) &&
+    fs.statSync(target.fullPath).isFile() &&
+    isLine(fs.readFileSync(target.fullPath, "utf8"), change.line, change.text)
+  );
+};
+
 /**
  * A plan maps every stated requirement to one of its examples or questions.
  * Each refusal still carries the plan, with the gaps added as questions, so a
@@ -933,18 +967,34 @@ const submitPlan = (ctx: ToolContext, args: z.infer<typeof ARGS.submit_plan>): T
     );
   const stated = ctx.requirements?.list ?? [];
   const gaps = stated.map((requirement, index) => ({ requirement, number: index + 1 })).filter(({ number }) => !covered(number));
+  // A permission to change a test must name a real line of a real test, or it is not shown to the person.
+  const wrong = plan.testsToChange.filter((change) => !existingTestLine(ctx, change));
+  const max = ctx.limits?.maxTestChangeLines ?? DEFAULT_MAX_TEST_CHANGE_LINES;
+  const real = plan.testsToChange.filter((change) => !wrong.includes(change));
+  const allowed = real.slice(0, max);
+  // What is left out is said, or the run blocks later with no hint that a test was meant to change.
+  const dropped = [...wrong, ...real.slice(max)];
   const kept = {
     ...plan,
-    questions: [...plan.questions, ...gaps.map(({ requirement }) => `The ticket says "${requirement}"; this plan does not cover it yet.`)],
+    testsToChange: allowed,
+    questions: [
+      ...plan.questions,
+      ...gaps.map(({ requirement }) => `The ticket says "${requirement}"; this plan does not cover it yet.`),
+      ...dropped.map((change) => `I may also need to change ${change.file} line ${change.line} ("${change.text}"), but this plan does not include it, so it cannot change.`),
+    ],
   };
-  if (gaps.length && ctx.requirements && ctx.requirements.refusals < MAX_PLAN_REFUSALS) {
+  const problems = [
+    gaps.length
+      ? `These requirements of the ticket are not mapped to an expectedBehaviour example or a question:\n${gaps.map(({ requirement, number }) => `${number}. ${requirement}`).join("\n")}\nAdd an example for each, or a question if you think it is wrong or unclear, and list it under requirements (numbers start at 1).`
+      : "",
+    wrong.length
+      ? `These testsToChange entries are not a line of an existing test file:\n${wrong.map((change) => `- ${change.file} line ${change.line}: ${change.text}`).join("\n")}\nRead the file and give the line number and the line exactly as it is now.`
+      : "",
+    real.length > max ? `testsToChange has ${real.length} lines; this repository allows ${max}. List only the lines the ticket itself changes.` : "",
+  ].filter(Boolean);
+  if (problems.length && ctx.requirements && ctx.requirements.refusals < MAX_PLAN_REFUSALS) {
     ctx.requirements.refusals += 1;
-    return {
-      ...failed(
-        `Plan not submitted: these requirements of the ticket are not mapped to an expectedBehaviour example or a question:\n${gaps.map(({ requirement, number }) => `${number}. ${requirement}`).join("\n")}\nAdd an example for each, or a question if you think it is wrong or unclear, and list it under requirements (numbers start at 1).`,
-      ),
-      plan: kept,
-    };
+    return { ...failed(`Plan not submitted. ${problems.join("\n")}`), plan: kept };
   }
   // finish ends the loop; the plan is what the caller keeps.
   return { ...completed("Plan submitted."), finish: { status: "done", summary: plan.summary }, plan: kept };

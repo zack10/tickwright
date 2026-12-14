@@ -235,8 +235,10 @@ describe("the plan conversation", () => {
 
   it("reads the parts of a plan from what it stored, and leaves out what is missing", () => {
     const stored = { ...plan(1, "a"), summary: "S", acceptanceCriteria: ["one"], tasks: [{ attempts: [], expectedOutput: { questions: ["q"], filesToEdit: ["a.txt"], testStrategy: ["run it"], risk: "low" } }] };
-    expect(planParts(stored)).toEqual({ summary: "S", questions: ["q"], examples: ["one"], files: ["a.txt"], tests: ["run it"], risk: "low" });
-    expect(planParts(plan(1, "a"))).toEqual({ summary: "", questions: [], examples: [], files: [], tests: [], risk: null });
+    expect(planParts(stored)).toEqual({ summary: "S", questions: ["q"], examples: ["one"], files: ["a.txt"], tests: ["run it"], testsToChange: [], risk: "low" });
+    const changing = { ...plan(1, "a"), tasks: [{ attempts: [], expectedOutput: { testsToChange: [{ file: "t/a", line: 3, text: "  old", expect: "new" }] } }] };
+    expect(planParts(changing).testsToChange).toEqual(["t/a line 3: old → new"]);
+    expect(planParts(plan(1, "a"))).toEqual({ summary: "", questions: [], examples: [], files: [], tests: [], testsToChange: [], risk: null });
   });
 
   it("sends only the free text when there are no line comments, and nothing when both are empty", () => {

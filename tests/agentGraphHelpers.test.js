@@ -213,6 +213,17 @@ test("implement replies without usable FILE blocks are rejected with a specific 
   assert.equal(check(good), undefined);
 });
 
+test("an approved plan lets only its own lines of an existing test go; every other line must stay", () => {
+  const { withoutApprovedLines } = require("../dist/services/agentGraph/repoPolicy");
+  const base = "a\n  old\nb\n";
+  const approved = [{ file: "test/x", line: 2, text: "old", expect: "new" }];
+  const rest = withoutApprovedLines(base, "test/x", approved);
+  assert.equal(onlyAddsLines(rest, "a\n  new\nb\n"), true);
+  assert.equal(onlyAddsLines(rest, "a\n  new\n"), false, "another line removed");
+  assert.equal(onlyAddsLines(withoutApprovedLines(base, "test/y", approved), "a\n  new\nb\n"), false, "another file");
+  assert.equal(onlyAddsLines(withoutApprovedLines(base, "test/x", [{ ...approved[0], line: 3 }]), "a\nb\n"), false, "the text is not on that line");
+});
+
 test("existing tests may not be modified or deleted by any means; new tests and added lines are allowed", () => {
   const isTest = (file) => file.startsWith("tests/");
   assert.equal(

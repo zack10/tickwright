@@ -13,6 +13,10 @@ Prompt files keep their own versions (`src/prompts/execution/*.vN.md`).
 
 ## [Unreleased]
 
+### Added
+
+- **A ticket that changes behaviour can now update the tests that check the old behaviour.** The plan lists each existing test line it needs to change; approving the plan allows those lines and no others. A changed test should fail on the old code; if it still passes after the retries, you are warned before publishing. The pull request says which lines changed.
+
 ## [0.3.1] - 2026-12-13
 
 Tickets can now come from GitHub Issues, and the web page shows what is new in each release. Database migrations apply on start.

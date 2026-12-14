@@ -9,17 +9,17 @@ import path from "node:path";
 export const EXECUTION_PROMPTS = {
   triage: "triage.v1",
   plan: "plan.v5",
-  planner: "planner.v4",
+  planner: "planner.v5",
   requirements: "requirements.v1",
   implement: "implement.v2",
-  agent: "agent.v7",
-  analyze: "analyze.v2",
+  agent: "agent.v8",
+  analyze: "analyze.v3",
   review: "review.v6",
-  reviewer: "reviewer.v12",
+  reviewer: "reviewer.v13",
   discover: "discover.v4",
   fileFormat: "file-format.v1",
   // Added to the ticket of a follow-up round, so every prompt of the run reads the feedback.
-  followUp: "follow-up.v6",
+  followUp: "follow-up.v7",
 } as const;
 
 export type ExecutionPromptName = keyof typeof EXECUTION_PROMPTS;

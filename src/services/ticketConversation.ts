@@ -48,6 +48,12 @@ export const formatPlanComment = (
       : "",
     plan.filesToEdit.length ? `**Files I expect to change:** ${plan.filesToEdit.join(", ")}` : "",
     plan.testStrategy.length ? ["**How I'll check it:**", ...plan.testStrategy.map((step) => `- ${step}`)].join("\n") : "",
+    plan.testsToChange?.length
+      ? [
+          "**Existing tests I need to change (approving the plan allows these lines and no others):**",
+          ...plan.testsToChange.map((change) => `- ${change.file} line ${change.line}: \`${change.text.trim()}\` → ${change.expect}`),
+        ].join("\n")
+      : "",
     VERIFICATION_NOTES[verification],
     // With no checks at all the note above already says nothing will test it.
     verification === "none" ? "" : describeTestCoverage(coverage),

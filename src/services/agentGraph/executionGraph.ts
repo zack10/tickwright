@@ -32,6 +32,7 @@ import { describeFailedCheck, keepFailedCheck } from "./failedCheck";
 import {
   executionToolContext,
   lockedTestsCommit,
+  approvedTestChanges,
   prismaToolCallRecorder,
   runRecordedTool,
 } from "../sandbox/toolRunner";
@@ -89,7 +90,7 @@ import { fileActionsError } from "./outputFormat";
 import { RepoContext, collectRepoContext, instructionsOf } from "./repoContext";
 import { describeApprovedPlan, storedPlan } from "./planning";
 import { answerUnchangedRound, describeKeptAnswers, followUpTicket, onlyAnswers, replyToFindings, roundFindings, saveFindingAnswers } from "../followUps";
-import { DEFAULT_SETUP_ANCESTORS, RepositoryPolicy, checkExistingTests, checkRepositoryPolicy, onlyAddsLines } from "./repoPolicy";
+import { DEFAULT_SETUP_ANCESTORS, RepositoryPolicy, TestLineChange, checkExistingTests, checkRepositoryPolicy, onlyAddsLines, withoutApprovedLines } from "./repoPolicy";
 
 const MAX_ATTEMPTS = 3;
 const DEFAULT_ATTEMPT_SHARE = 0.5;
@@ -906,11 +907,13 @@ const enforceRepositoryPolicy = async (
   const lockedAt = await lockedTestsCommit(state.executionId);
   const locked = lockedAt === "HEAD" ? undefined : new Set(await trackedFiles(state.executionId, lockedAt));
   const testChanges = locked ? diff.filter((change) => locked.has(change.file)) : diff;
+  const approved = await approvedTestChanges(state.executionId);
   const extended = new Set<string>();
   for (const change of testChanges)
     if (change.status === "M" && isTestFile(toolchain, change.file)) {
       const now = (await runDocker(state.executionId, ["cat", "--", change.file])).stdout;
-      if (onlyAddsLines(await baseFileContent(state.executionId, change.file, lockedAt), now)) extended.add(change.file);
+      const base = await baseFileContent(state.executionId, change.file, lockedAt);
+      if (onlyAddsLines(withoutApprovedLines(base, change.file, approved), now)) extended.add(change.file);
     }
   const violation =
     checkRepositoryPolicy(
@@ -993,6 +996,60 @@ const unprovenFindingTests = async (
     if (result.passed && !result.flaky) found(item, `passes without your change to the files that are not tests (command: ${item.testCommand})`);
   return unproven;
 };
+
+/**
+ * Proof that a changed test still tests: with only that file's change, on the
+ * code as it was, a check must fail. A weakened or emptied assertion passes
+ * there, in any language. `changed` lists the approved lines the change took
+ * out; `rejected` the files whose new version passes on the old code, tried
+ * again while attempts last; `unproven` those no check can judge, which the
+ * person is told about, as for a rejected one on the last attempt.
+ * shortcut: the whole file is applied, so a new failing test added to the same
+ * file hides a weakened line; the person reads the diff. A follow-up round is
+ * not proven, since its base already holds the new behaviour.
+ */
+const proveTestChanges = async (
+  executionId: string,
+  toolchain: Toolchain,
+  checks: ReturnType<typeof selectChecks>,
+  state: { setupOutputs: string[]; failingBefore: Record<string, string> },
+  policy: RepositoryPolicy | null,
+  secrets: Record<string, string>,
+  report: ProgressReporter,
+  round: boolean,
+) => {
+  const approved = await approvedTestChanges(executionId);
+  const changed: TestLineChange[] = [];
+  const rejected: string[] = [];
+  const unproven: string[] = [];
+  if (!approved.length) return { changed, rejected, unproven };
+  const modified = new Set((await changes(executionId)).filter((change) => change.status === "M").map((change) => change.file));
+  const lockedAt = await lockedTestsCommit(executionId);
+  for (const file of new Set(approved.map((change) => change.file))) {
+    if (!modified.has(file)) continue;
+    const now = (await runDocker(executionId, ["cat", "--", file])).stdout;
+    if (onlyAddsLines(await baseFileContent(executionId, file, lockedAt), now)) continue;
+    changed.push(...approved.filter((change) => change.file === file));
+    if (round) continue;
+    const { results } = await withPartialChange(executionId, (candidate) => candidate === file, async () => {
+      // Build output from the changed code must not stand in for the old sources.
+      await prepareVerification(executionId, toolchain.image, state.setupOutputs);
+      return verifyWorkspace(executionId, toolchain, checks, Object.keys(state.failingBefore), report, policy, secrets);
+    });
+    if (results.some((result) => !result.passed && !result.failingBefore && !result.unavailable)) continue;
+    // A check that was red before cannot show a new failure, and without checks nothing can.
+    if (!checks.run.length || Object.keys(state.failingBefore).length) unproven.push(file);
+    else rejected.push(file);
+  }
+  return { changed, rejected, unproven };
+};
+
+export const describeRejectedTestChanges = (files: string[], lines: TestLineChange[]) =>
+  [
+    `Your change to these existing tests is not shown to test the new behaviour: with only the test file changed, on the code as it was before your change, every check still passes: ${files.join(", ")}.`,
+    "Either a line you changed must expect the new result exactly, so the old code fails it, or, if it did not need to change (for example the same value written another way), leave it exactly as it was. The lines as they were:",
+    ...lines.filter((line) => files.includes(line.file)).map((line) => `- ${line.file} line ${line.line}: ${line.text.trim()}`),
+  ].join("\n");
 
 /** A "not changed" answer to a finding whose code the final diff edits goes to the person: run_command edits pass answer_finding's check (row 101). */
 const contradictedAnswers = async (executionId: string) => {
@@ -1098,6 +1155,37 @@ const verifyChange = async (state: typeof ExecutionGraphState.State) => {
   }
   if (execution.parentExecutionId) await contradictedAnswers(state.executionId);
 
+  const tests = await proveTestChanges(
+    state.executionId,
+    toolchain,
+    checks,
+    state,
+    execution.repository.executionPolicy as RepositoryPolicy | null,
+    await testSecretsOf(execution.repository.id),
+    reportProgress(state.executionId),
+    Boolean(execution.parentExecutionId),
+  );
+  if (tests.rejected.length) {
+    const retry = state.attemptNumber < MAX_ATTEMPTS;
+    await graphEvent(state.executionId, "GRAPH_TEST_CHANGE_UNPROVEN", {
+      attemptId: state.attemptId,
+      attemptNumber: state.attemptNumber,
+      files: tests.rejected,
+      retry,
+    });
+    if (retry) {
+      const lastFailure = describeRejectedTestChanges(tests.rejected, tests.changed);
+      await prisma.taskAttempt.update({
+        where: { id: state.attemptId },
+        data: { status: "FAILED", error: lastFailure, completedAt: new Date() },
+      });
+      return { lastFailure, verification: { ...verification, passed: false }, route: "retry" as GraphRoute };
+    }
+    // Out of attempts: the person decides, told so. Blocking lost a correct change over one line that
+    // did not need editing (x3 2026-12-13, python-db/02: Decimal("15") rewritten as Decimal("15.00")).
+    tests.unproven.push(...tests.rejected);
+  }
+
   // Passing with no checks run means unverified, and the reviewer must see that.
   await graphEvent(state.executionId, "GRAPH_VERIFICATION_PASSED", {
     attemptId: state.attemptId,
@@ -1107,7 +1195,10 @@ const verifyChange = async (state: typeof ExecutionGraphState.State) => {
     failingBefore: verification.results.filter((result) => result.failingBefore).map((result) => result.script),
     unverified: verification.checksRun === 0,
   });
-  return { verification, route: "review" };
+  return {
+    verification: tests.changed.length ? { ...verification, changedTests: tests.changed, unprovenTests: tests.unproven } : verification,
+    route: "review",
+  };
 };
 
 const analyzeFailure = async (state: typeof ExecutionGraphState.State) => {

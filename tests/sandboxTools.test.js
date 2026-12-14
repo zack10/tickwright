@@ -156,6 +156,35 @@ test("edit_file gives a file it may not write back to this process once, then wr
   assert.match(fs.readFileSync(target, "utf8"), /return a \+ b;/);
 });
 
+test("only the existing test lines the approved plan lists can be changed", async (t) => {
+  const { ctx } = workspace(t);
+  const base = "// existing test\n";
+  ctx.baseContent = async () => base;
+  ctx.approvedTestLines = [{ file: "tests/math.test.js", line: 1, text: "// something else", expect: "new" }];
+  const wrongText = await run(ctx, "edit_file", { path: "tests/math.test.js", oldText: "// existing test", newText: "// new result" });
+  assert.equal(wrongText.status, "DENIED", "an approval names the line's text too");
+  ctx.approvedTestLines = [{ file: "tests/math.test.js", line: 1, text: "// existing test", expect: "new" }];
+  const approved = await run(ctx, "edit_file", { path: "tests/math.test.js", oldText: "// existing test", newText: "// new result" });
+  assert.equal(approved.status, "COMPLETED");
+});
+
+test("submit_plan keeps only tests to change that name a real line of an existing test", async (t) => {
+  const { ctx } = workspace(t);
+  ctx.requirements = { list: [], refusals: 0 };
+  const change = (file, text) => ({ file, line: 1, text, expect: "new" });
+  const plan = { summary: "s", expectedBehaviour: ["e"], risk: "low", testsToChange: [change("tests/math.test.js", "// existing test"), change("src/math.js", "x"), change("tests/math.test.js", "made up")] };
+  const result = await executeTool(ctx, "submit_plan", plan, PLAN_TOOLS);
+  assert.equal(result.status, "FAILED");
+  assert.match(result.output, /not a line of an existing test file/);
+  assert.deepEqual(result.plan.testsToChange, [plan.testsToChange[0]], "a permission that names no real test line is never shown");
+  assert.equal(result.plan.questions.filter((question) => question.includes("does not include it")).length, 2, "and the person is told what was left out");
+
+  ctx.limits = { maxTestChangeLines: 0 };
+  const none = await executeTool(ctx, "submit_plan", { ...plan, testsToChange: [plan.testsToChange[0]] }, PLAN_TOOLS);
+  assert.match(none.output, /this repository allows 0/);
+  assert.deepEqual(none.plan.testsToChange, []);
+});
+
 test("protected paths and existing tests are denied; new test files are allowed", async (t) => {
   const { root, ctx } = workspace(t);
   const pkg = await run(ctx, "edit_file", { path: "package.json", oldText: "node --test", newText: "echo ok" });
@@ -571,7 +600,7 @@ test("the planner reads a long file to its end, then submits one plan; it cannot
   const result = await runPlanner(ctx, prompt, { generate, maxTokens: 10_000, deadline: Date.now() + 60_000 });
   assert.match(seen[1], /src\/rates\.js:421: const tier = TIERS\.find\(\(c\) => weightKg < c\.maxKg\)/, "the search reaches the end of the file");
   assert.match(seen[2], /Unknown tool "edit_file"/);
-  assert.deepEqual(result, { ...plan, questions: [], filesToEdit: [], testStrategy: [] });
+  assert.deepEqual(result, { ...plan, questions: [], filesToEdit: [], testStrategy: [], testsToChange: [] });
   assert.match(fs.readFileSync(path.join(root, "src/rates.js"), "utf8"), /weightKg < c\.maxKg/, "nothing was changed");
 
   const vague = await executeTool(ctx, "submit_plan", { ...plan, expectedBehaviour: [] }, PLAN_TOOLS);

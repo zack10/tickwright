@@ -156,6 +156,7 @@ const TITLES: Record<string, string> = {
   GRAPH_FEEDBACK_ANSWERED: "Feedback answered",
   GRAPH_FINDINGS_ANSWERED: "Findings answered",
   GRAPH_FINDING_TESTS_UNPROVEN: "Finding tests did not prove the fix",
+  GRAPH_TEST_CHANGE_UNPROVEN: "Changed tests did not fail on the old code",
 };
 
 const SETUP = new Set(["GRAPH_TOOLCHAIN_RESOLVED", "GRAPH_ENVIRONMENT_DISCOVERED", "GRAPH_SETUP_FALLBACK", "GRAPH_CONTEXT_LOADED"]);
@@ -364,6 +365,9 @@ export const planParts = (plan: Run["plans"][number]) => {
     examples: criteriaOf(plan),
     files: strings(stored.filesToEdit),
     tests: strings(stored.testStrategy),
+    testsToChange: (Array.isArray(stored.testsToChange) ? stored.testsToChange : []).map(
+      (change: { file?: string; line?: number; text?: string; expect?: string }) => `${change.file} line ${change.line}: ${String(change.text).trim()} → ${change.expect}`,
+    ),
     risk: typeof stored.risk === "string" ? stored.risk : null,
   };
 };

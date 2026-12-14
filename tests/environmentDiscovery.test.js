@@ -12,6 +12,12 @@ const {
 const { resolveToolchain } = require("../dist/services/toolchain");
 const { describeVerification } = require("../dist/services/workspaceService");
 
+require("node:test")("the approver is told which existing tests changed and which no check could judge", () => {
+  const text = describeVerification({ checksRun: 1, results: [{ script: "test", passed: true }], changedTests: [{ file: "t/a", line: 3 }, { file: "t/a", line: 4 }], unprovenTests: ["t/a"] });
+  require("node:assert").match(text, /Existing tests changed, as approved in the plan:\*\* t\/a \(line 3, 4\)/);
+  require("node:assert").match(text, /Not shown to test the new behaviour:\*\* t\/a/);
+});
+
 const reply = (fields) => JSON.stringify({ works: false, rationale: "from the CI file", ...fields });
 const PROPOSAL = { image: "example/runtime:1.2", setup: "make deps", checks: { test: "make test" }, language: "Example" };
 

@@ -36,8 +36,12 @@ export interface RepositoryPolicy {
   maxSetupAncestors?: number;
   /** Seconds a ticket's text must stay unchanged before it is planned or replanned; default DEFAULT_TICKET_SETTLE_SECONDS (60), 0 acts at once. */
   ticketSettleSeconds?: number;
+  /** Existing test lines one plan may ask to change; default DEFAULT_MAX_TEST_CHANGE_LINES (40), 0 allows none. */
+  maxTestChangeLines?: number;
 }
 
+// So the person approving a plan can still read the whole list.
+export const DEFAULT_MAX_TEST_CHANGE_LINES = 40;
 // Card 5's title and description were saved 31 s apart and planned as two edits (row 96); 60 s covers two polls.
 export const DEFAULT_TICKET_SETTLE_SECONDS = 60;
 // A red main is usually one bad merge; three earlier commits find the last that builds without long setups (row 111).
@@ -109,6 +113,33 @@ export const checkExistingTests = (
   const describe = (change: { status: string; file: string }) =>
     `${change.file} (${change.status === "D" ? "deleted" : "modified"})`;
   return `Repository policy rejected the change. Existing test files may gain lines, but the lines they have must not be changed or removed, and the files must not be deleted: ${touched.map(describe).join(", ")}. Restore those lines and put new tests in new lines or new files.`;
+};
+
+/** One line of an existing test that the approved plan says must change (limitation 31). */
+export interface TestLineChange {
+  file: string;
+  /** Line number at the base commit, from 1. */
+  line: number;
+  text: string;
+  /** What the line should expect instead, in the planner's words. */
+  expect: string;
+}
+
+export const testChangesOf = (value: unknown): TestLineChange[] =>
+  Array.isArray(value)
+    ? value.filter(
+        (item): item is TestLineChange =>
+          typeof item?.file === "string" && Number.isInteger(item.line) && typeof item.text === "string" && typeof item.expect === "string",
+      )
+    : [];
+
+/** Whether `text` is line `line` (from 1) of `content`, indentation aside. */
+export const isLine = (content: string, line: number, text: string) => content.split(/\r?\n/)[line - 1]?.trim() === text.trim();
+
+/** `base` without the lines the approved plan lets change; what is left still has to be kept. */
+export const withoutApprovedLines = (base: string, file: string, approved: TestLineChange[]) => {
+  const dropped = new Set(approved.filter((change) => change.file === file && isLine(base, change.line, change.text)).map((change) => change.line));
+  return base.split(/\r?\n/).filter((_line, index) => !dropped.has(index + 1)).join("\n");
 };
 
 /**

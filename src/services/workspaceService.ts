@@ -1148,6 +1148,14 @@ export const describeVerification = (verification: unknown) => {
   const coverageNote = checksRun ?? ran.length ? describeTestCoverage(coverage) : "";
   if (coverageNote) lines.push(coverageNote);
   if (unavailable.length) lines.push(`Not available in this repository: ${unavailable.join(", ")}.`);
+  const { changedTests = [], unprovenTests = [] } = (verification ?? {}) as { changedTests?: { file: string; line: number }[]; unprovenTests?: string[] };
+  if (changedTests.length) {
+    const files = [...new Set(changedTests.map((change) => change.file))];
+    lines.push(
+      `**Existing tests changed, as approved in the plan:** ${files.map((file) => `${file} (line ${changedTests.filter((change) => change.file === file).map((change) => change.line).join(", ")})`).join(", ")}.`,
+    );
+  }
+  if (unprovenTests.length) lines.push(`**Not shown to test the new behaviour:** ${unprovenTests.join(", ")}. No check was seen to fail on the old code with the new test, so it may check less than before; read these changes closely.`);
   const { environmentProposal: proposal } = (verification ?? {}) as {
     environmentProposal?: { repositoryId: string; hash: string; checks: Record<string, string[]>; unconfirmed?: true };
   };

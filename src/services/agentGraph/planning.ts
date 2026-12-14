@@ -21,7 +21,7 @@ import { cloneWorkspace, removeWorkspace, trackedFiles, workspacePath } from "..
 import { CallContext, askAgent, askAgentWithTools, executionTokensUsed, graphEvent, parseJsonRecord, resolveAgentCalls } from "./agentCalls";
 import { PLAN_MAX_TOKENS, PlanNotWrittenError, runPlanner } from "./planner";
 import { collectRepoContext, instructionsOf } from "./repoContext";
-import { RepositoryPolicy } from "./repoPolicy";
+import { RepositoryPolicy, TestLineChange, testChangesOf } from "./repoPolicy";
 
 /** The agent's plan as the person approves it and the run follows it. */
 export interface AgentPlan {
@@ -35,6 +35,8 @@ export interface AgentPlan {
   testStrategy: string[];
   /** What the ticket itself asks for, in its words; the plan and the review answer each (limitation 64). */
   requirements: string[];
+  /** Existing test lines the change makes wrong; approving the plan lets the run change these and no others (limitation 31). */
+  testsToChange: TestLineChange[];
 }
 
 const MAX_REQUIREMENTS = 20;
@@ -53,6 +55,7 @@ export const planFromReply = (parsed: Record<string, unknown>, title: string): A
   risk: typeof parsed.risk === "string" && ["low", "medium", "high"].includes(parsed.risk) ? parsed.risk : "unknown",
   testStrategy: strings(parsed.testStrategy),
   requirements: [],
+  testsToChange: testChangesOf(parsed.testsToChange),
 });
 
 /** A plan a person can approve shows at least one example of the behaviour it promises. */
@@ -72,6 +75,7 @@ export const storedPlan = (plan: Plan & { tasks: PlanTask[] }): AgentPlan => {
     risk: written?.risk ?? "unknown",
     testStrategy: strings(written?.testStrategy),
     requirements: strings(written?.requirements),
+    testsToChange: testChangesOf(written?.testsToChange),
   };
 };
 
@@ -192,14 +196,15 @@ export const planExecution = async (executionId: string): Promise<PlanningOutcom
     };
     const tools: ToolContext = {
       root,
-      protectedPaths: [],
+      // Nothing is edited here; submit_plan reads this so a protected file is never offered as a test to change.
+      protectedPaths: policy?.protectedPaths ?? toolchain.protectedPaths,
       checkScripts: [],
       runCheck: noSandbox,
       runCommand: noSandbox,
       isTestFile: (file) => isTestFile(toolchain, file),
       isBaseFile: () => true,
       reproduction: { shown: false, newTest: false },
-      limits: { maxOutputChars: policy?.maxToolOutputChars, maxReadLines: policy?.maxReadLines },
+      limits: { maxOutputChars: policy?.maxToolOutputChars, maxReadLines: policy?.maxReadLines, maxTestChangeLines: policy?.maxTestChangeLines },
       requirements: { list: requirements, refusals: 0 },
     };
     const reply = withTools
@@ -259,13 +264,14 @@ const listRequirements = async (ctx: CallContext, ticket: string) => {
 /** The approved plan as the run's agent, analysis and reviewer read it, with the approver's note. */
 export const describeApprovedPlan = (plan: Plan & { tasks: PlanTask[] }, approval: Approval | undefined, followUpRound = false) => {
   // The questions were for the person; approving the plan settled them.
-  const { summary, expectedBehaviour, filesToEdit, risk, testStrategy, requirements } = storedPlan(plan);
+  const { summary, expectedBehaviour, filesToEdit, risk, testStrategy, requirements, testsToChange } = storedPlan(plan);
   const described = {
     summary,
     expectedBehaviour,
     filesToEdit,
     risk,
     testStrategy,
+    ...(testsToChange.length ? { testsToChange } : {}),
     ...(requirements.length ? { requirements: requirements.map((requirement, index) => `${index + 1}. ${requirement}`) } : {}),
     ...(approval?.comment ? { approverNote: approval.comment } : {}),
   };

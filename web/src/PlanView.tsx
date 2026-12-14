@@ -92,6 +92,7 @@ export const PlanView = ({ plans, canComment, notes, onNote }: { plans: Run["pla
       <Section title="What it should do" part="example" numbered items={parts.examples} {...common} />
       <Section title="Files it expects to change" part="file" numbered={false} items={parts.files} mono {...common} />
       <Section title="How it will be tested" part="test strategy" numbered items={parts.tests} {...common} />
+      <Section title="Existing tests it needs to change (approving allows only these lines)" part="test change" numbered items={parts.testsToChange} mono {...common} />
       {open && <p className="muted">Comments are sent together when you choose Request changes.</p>}
     </div>
   );

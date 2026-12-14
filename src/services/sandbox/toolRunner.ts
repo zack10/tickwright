@@ -1,5 +1,5 @@
 import prisma, { json } from "../../db";
-import { RepositoryPolicy } from "../agentGraph/repoPolicy";
+import { RepositoryPolicy, testChangesOf } from "../agentGraph/repoPolicy";
 import { ToolCall, ToolDefinition } from "../llm/types";
 import { Toolchain, isTestFile, selectChecks } from "../toolchain";
 import { testSecretsOf } from "../setupSecrets";
@@ -83,6 +83,15 @@ export const lockedTestsCommit = async (executionId: string) =>
   (await prisma.execution.findUnique({ where: { id: executionId }, select: { parentExecution: { select: { baseSha: true } } } }))
     ?.parentExecution?.baseSha ?? "HEAD";
 
+/**
+ * The existing test lines this run may change: read from the plan a person approved,
+ * never from anything the agent says during the run (limitation 31).
+ */
+export const approvedTestChanges = async (executionId: string) => {
+  const plan = await prisma.plan.findFirst({ where: { executionId, status: "APPROVED" }, orderBy: { version: "desc" }, include: { tasks: true } });
+  return testChangesOf((plan?.tasks[0]?.expectedOutput as { testsToChange?: unknown } | null)?.testsToChange);
+};
+
 /** The tool context for an execution, from its repository's settings and toolchain. */
 export const executionToolContext = async (
   executionId: string,
@@ -123,6 +132,7 @@ export const executionToolContext = async (
     isTestFile: (file) => isTestFile(toolchain, file),
     isBaseFile: (file) => lockedFiles.has(file),
     baseContent: (file) => baseFileContent(executionId, file, lockedAt),
+    approvedTestLines: await approvedTestChanges(executionId),
     changedLines: (file) => changedLines(executionId, file),
     reproduction: { shown: newTest, newTest },
     limits: {

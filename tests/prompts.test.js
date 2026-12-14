@@ -299,8 +299,24 @@ test("the prompts in use name no language, package manager or file type", () => 
   }
   assert.deepEqual(
     rendered.map((prompt) => prompt.version),
-    ["plan.v5", "implement.v2", "analyze.v2", "review.v6", "agent.v7", "discover.v4", "triage.v1", "reviewer.v12", "planner.v4", "requirements.v1"],
+    ["plan.v5", "implement.v2", "analyze.v3", "review.v6", "agent.v8", "discover.v4", "triage.v1", "reviewer.v13", "planner.v5", "requirements.v1"],
   );
+});
+
+// Limitation 31.
+test("the test-change prompt versions each rewrite one line or add one paragraph to the last", () => {
+  const read = (version) => lines(require("node:fs").readFileSync(require.resolve(`../dist/prompts/execution/${version}.md`), "utf8"));
+  for (const [before, after] of [["agent.v7", "agent.v8"], ["analyze.v2", "analyze.v3"], ["planner.v4", "planner.v5"], ["reviewer.v12", "reviewer.v13"], ["follow-up.v6", "follow-up.v7"]]) {
+    assert.equal(read(before).filter((line) => !read(after).includes(line)).length, 1, `${after} changes one line`);
+    assert.ok(read(after).filter((line) => !read(before).includes(line)).length <= 2, after);
+  }
+});
+
+test("the new prompt versions allow only the existing test lines the approved plan lists", () => {
+  const run = { ticket: "t", environment: "e", internalPlan: "p", repoOverview: "o", instructions: "i", lastFailure: "f" };
+  const planner = { ticket: "t", requirements: "r", environment: "e", repoOverview: "o", instructions: "i", revisions: "v" };
+  for (const [name, vars] of [["agent.v8", run], ["analyze.v3", current.analyze], ["planner.v5", planner], ["reviewer.v13", { ...current.review, verification: "v", instructions: "i" }]])
+    assert.match(renderPromptVersion(name, vars).system, /testsToChange/, name);
 });
 
 test("agent.v7, planner.v3 and reviewer.v7 add the project's instructions as untrusted guidance and change nothing else", () => {

@@ -31,7 +31,13 @@ const skip = !DATABASE_URL || !RABBITMQ_URL ? "PIPELINE_TEST_DATABASE_URL and PI
 
 const git = (cwd, ...args) => execFileSync("git", args, { cwd, encoding: "utf8" }).trim();
 
-/** A tiny repository with a bug: add() subtracts. Its one test passes anyway. */
+// An existing test that expects the bug, so the ticket makes it wrong (limitation 31).
+const OLD_LINE = 'test("two and three", () => assert.equal(add(2, 3), -1));';
+
+// An existing test that is right before and after, which the plan needlessly offers to change.
+const SAME_LINE = 'test("nothing and nothing", () => assert.equal(add(0, 0), 0));';
+
+/** A tiny repository with a bug: add() subtracts. One test passes anyway and one expects the bug. */
 const makeRepository = (dir) => {
   fs.mkdirSync(path.join(dir, "src"), { recursive: true });
   fs.mkdirSync(path.join(dir, "test"), { recursive: true });
@@ -39,6 +45,14 @@ const makeRepository = (dir) => {
   fs.writeFileSync(
     path.join(dir, "test", "zero.test.js"),
     'const test = require("node:test");\nconst assert = require("node:assert");\nconst { add } = require("../src/math");\ntest("zero plus zero", () => assert.equal(add(0, 0), 0));\n',
+  );
+  fs.writeFileSync(
+    path.join(dir, "test", "old.test.js"),
+    `const test = require("node:test");\nconst assert = require("node:assert");\nconst { add } = require("../src/math");\n${OLD_LINE}\n`,
+  );
+  fs.writeFileSync(
+    path.join(dir, "test", "same.test.js"),
+    `const test = require("node:test");\nconst assert = require("node:assert");\nconst { add } = require("../src/math");\n${SAME_LINE}\n`,
   );
   git(dir, "init", "-q", "-b", "main");
   git(dir, "add", ".");
@@ -61,6 +75,8 @@ const DIVIDE_ZERO_TEST = 'const test = require("node:test");\nconst assert = req
  * prompt; the agent's steps by how many tool results it has had. A request
  * it does not expect fails loudly, naming the call.
  */
+let weakened = false;
+let needlessEdits = 0;
 const scriptedReply = (body) => {
   const tools = (body.tools ?? []).map((tool) => tool.function.name);
   const system = body.messages.find((message) => message.role === "system")?.content ?? "";
@@ -140,6 +156,10 @@ const scriptedReply = (body) => {
       filesToEdit: ["src/math.js"],
       risk: "low",
       testStrategy: ["test"],
+      testsToChange: [
+        { file: "test/old.test.js", line: 4, text: OLD_LINE, expect: "5" },
+        { file: "test/same.test.js", line: 4, text: SAME_LINE, expect: "0.0" },
+      ],
     });
   if (tools.includes("verdict")) {
     const yes = (evidence) => ({ answer: "yes", evidence });
@@ -182,6 +202,17 @@ const scriptedReply = (body) => {
       () => call("edit_file", { path: "test/sum.test.js", oldText: "", newText: NEW_TEST }),
       () => call("run_check", { check: "test" }),
       () => call("edit_file", { path: "src/math.js", oldText: "a - b", newText: "a + b" }),
+      // The first try loosens the old test, which passes on the old code too; verification must not take it.
+      () => {
+        const newText = weakened ? "assert.equal(add(2, 3), 5)" : "assert.ok(add(2, 3))";
+        weakened = true;
+        return call("edit_file", { path: "test/old.test.js", oldText: "assert.equal(add(2, 3), -1)", newText });
+      },
+      // A harmless edit, three times: refused twice, then handed to the person instead of blocking.
+      () =>
+        needlessEdits++ < 3
+          ? call("edit_file", { path: "test/same.test.js", oldText: "add(0, 0), 0)", newText: "add(0, 0), 0.0)" })
+          : call("read_file", { path: "test/same.test.js" }),
       () => call("run_check", { check: "test" }),
       () => call("finish", { status: "done", summary: "add() returns the sum; test/sum.test.js shows it." }),
     ];
@@ -425,7 +456,7 @@ test("a ticket goes from the tracker to a completed draft PR through every stage
   await approve(execution, "PLAN");
   execution = await waitFor(["AWAITING_PUBLISH_APPROVAL"], 10);
   const starts = await prisma.executionEvent.findMany({ where: { executionId: execution.id, type: "GRAPH_ATTEMPT_STARTED" }, orderBy: { sequence: "asc" } });
-  assert.deepEqual(starts.map((event) => event.payload.attemptNumber), [1, 1], "the second run starts fresh, not from the first run's checkpoint");
+  assert.deepEqual(starts.map((event) => event.payload.attemptNumber), [1, 2, 3, 1], "the second run starts fresh, not from the first run's checkpoint");
   assert.equal(published.length, 0, "the rejected change was never published");
   // Row 99: another PR merged while the change waited for approval; it is still published, from the commit it was verified on.
   fs.writeFileSync(path.join(sourceRepo, "NOTES.md"), "Merged meanwhile.\n");
@@ -438,6 +469,10 @@ test("a ticket goes from the tracker to a completed draft PR through every stage
   assert.equal(published.length, 1);
   assert.match(published[0].diff, /\+exports\.add = \(a, b\) => a \+ b;/);
   assert.match(published[0].diff, /test\/sum\.test\.js/);
+  // The approved line of the old test changed, and the person is told (limitation 31).
+  assert.match(published[0].diff, /\+test\("two and three", \(\) => assert\.equal\(add\(2, 3\), 5\)\);/);
+  assert.match(pullRequests[0].body, /Existing tests changed, as approved in the plan:\*\* test\/old\.test\.js \(line 4\)/);
+  assert.match(ticketComments.join("\n"), /Existing tests I need to change[\s\S]*test\/old\.test\.js line 4/);
   assert.equal(published[0].baseSha, baseSha);
   assert.equal(pullRequests.length, 1);
   assert.equal(pullRequests[0].head, `agent/${execution.id}`);
@@ -458,11 +493,15 @@ test("a ticket goes from the tracker to a completed draft PR through every stage
   // twice from the plan on, since the first change was rejected with feedback (row 79).
   const events = (await prisma.executionEvent.findMany({ where: { executionId: execution.id }, orderBy: { sequence: "asc" } })).map((event) => event.type);
   const run = ["PLAN_WRITTEN", "GRAPH_BASELINE_CHECKED", "GRAPH_AGENT_FINISHED", "GRAPH_POLICY_PASSED", "GRAPH_VERIFICATION_PASSED", "GRAPH_DIFF_REVIEW_PASSED", "GRAPH_DIFF_ARTIFACT_CREATED"];
-  const stages = ["GRAPH_TICKET_TRIAGED", ...run, "CHANGE_REVISION_REQUESTED", ...run];
+  // The loosened test was refused, then the harmless edit; the third attempt goes to the person, told.
+  const attempt = [...run.slice(2, 4), "GRAPH_TEST_CHANGE_UNPROVEN"];
+  const refused = [...run.slice(0, 2), ...attempt, ...attempt, ...attempt, ...run.slice(4)];
+  assert.match(ticketComments.join("\n"), /Not shown to test the new behaviour:\*\* test\/same\.test\.js\./);
+  const stages = ["GRAPH_TICKET_TRIAGED", ...refused, "CHANGE_REVISION_REQUESTED", ...run];
   assert.deepEqual(events.filter((type) => stages.includes(type)), stages, `events: ${events.join(", ")}`);
   // The new test failed before the fix and passed after it, in the sandbox.
   const checks = await prisma.toolCall.findMany({ where: { attempt: { planTask: { plan: { executionId: execution.id } } }, name: "run_check" }, orderBy: { createdAt: "asc" } });
-  assert.deepEqual(checks.map((call) => /test check: (passed|failed)/i.exec(JSON.stringify(call.output))?.[1]?.toLowerCase()), ["failed", "passed", "failed", "passed"], "each run starts from the unchanged code");
+  assert.deepEqual(checks.map((call) => /test check: (passed|failed)/i.exec(JSON.stringify(call.output))?.[1]?.toLowerCase()), Array(4).fill(["failed", "passed"]).flat(), "each attempt starts from the unchanged code");
 
   // A follow-up round: a listed reviewer asks for changes on the open PR; someone not listed tries to plant instructions.
   const root = execution;

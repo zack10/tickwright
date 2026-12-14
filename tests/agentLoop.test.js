@@ -341,7 +341,7 @@ test("the agent prompt gets the environment and keeps ticket text out of the sys
     lastFailure: "None",
     instructions: "None are configured for this repository.",
   });
-  assert.equal(prompt.version, "agent.v7");
+  assert.equal(prompt.version, "agent.v8");
   assert.match(prompt.user, /Repository overview:\nRepository file tree sample/);
   assert.match(prompt.user, /Repository environment:\nImage: example\/image:1\nChecks:\n- test: make test/);
   assert.match(prompt.system, /run_command/);

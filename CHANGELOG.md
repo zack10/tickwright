@@ -13,6 +13,10 @@ Prompt files keep their own versions (`src/prompts/execution/*.vN.md`).
 
 ## [Unreleased]
 
+### Changed
+
+- **A plan's changes to existing tests read like a diff on the web page.** The line as it is now sits above the line it would become, and long lines wrap.
+
 ## [0.3.2] - 2026-12-14
 
 The agent can now update the tests a behaviour change makes outdated, and the web page's lists reach every run. No database migrations or new settings are required.

@@ -365,9 +365,11 @@ export const planParts = (plan: Run["plans"][number]) => {
     examples: criteriaOf(plan),
     files: strings(stored.filesToEdit),
     tests: strings(stored.testStrategy),
-    testsToChange: (Array.isArray(stored.testsToChange) ? stored.testsToChange : []).map(
-      (change: { file?: string; line?: number; text?: string; expect?: string }) => `${change.file} line ${change.line}: ${String(change.text).trim()} → ${change.expect}`,
-    ),
+    // Shown as a diff; `note` is the one-line form a comment on it quotes.
+    testsToChange: (Array.isArray(stored.testsToChange) ? stored.testsToChange : []).map((change: { file?: string; line?: number; text?: string; expect?: string }) => {
+      const [where, before, after] = [`${change.file} line ${change.line}`, String(change.text).trim(), String(change.expect).trim()];
+      return { where, before, after, note: `${where}: ${before} → ${after}` };
+    }),
     risk: typeof stored.risk === "string" ? stored.risk : null,
   };
 };

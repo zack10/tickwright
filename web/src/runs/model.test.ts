@@ -237,7 +237,7 @@ describe("the plan conversation", () => {
     const stored = { ...plan(1, "a"), summary: "S", acceptanceCriteria: ["one"], tasks: [{ attempts: [], expectedOutput: { questions: ["q"], filesToEdit: ["a.txt"], testStrategy: ["run it"], risk: "low" } }] };
     expect(planParts(stored)).toEqual({ summary: "S", questions: ["q"], examples: ["one"], files: ["a.txt"], tests: ["run it"], testsToChange: [], risk: "low" });
     const changing = { ...plan(1, "a"), tasks: [{ attempts: [], expectedOutput: { testsToChange: [{ file: "t/a", line: 3, text: "  old", expect: "new" }] } }] };
-    expect(planParts(changing).testsToChange).toEqual(["t/a line 3: old → new"]);
+    expect(planParts(changing).testsToChange).toEqual([{ where: "t/a line 3", before: "old", after: "new", note: "t/a line 3: old → new" }]);
     expect(planParts(plan(1, "a"))).toEqual({ summary: "", questions: [], examples: [], files: [], tests: [], testsToChange: [], risk: null });
   });
 

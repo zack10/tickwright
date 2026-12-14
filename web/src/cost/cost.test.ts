@@ -1,7 +1,7 @@
 // All data here is made up: the repository is public, and real runs hold other projects' tickets and code.
 import { describe, expect, it } from "vitest";
 import { refusal } from "../../relay";
-import { activeSection, attemptSplit, chartDays, chartScale, compact, CostDay, CostRun, dollars, legendOf, outcomeChip, outcomeCounts, OUTCOMES, percent, segmentsOf, summaryPath, tipSide, tokenText, tooltipOf, unpricedModels } from "./cost";
+import { activeSection, attemptSplit, chartDays, chartScale, compact, CostDay, CostRun, dollars, legendOf, outcomeChip, outcomeCounts, OUTCOMES, percent, segmentsOf, savedFilters, summaryPath, tipSide, tokenText, tooltipOf, unpricedModels } from "./cost";
 
 const now = Date.UTC(2026, 11, 11, 15, 0, 0);
 const day = (date: string, plan: number, change: number, other = 0, byModel: CostDay["byModel"] = []): CostDay => ({ day: date, tokens: plan + change + other, calls: 0, byGroup: { plan, change, other }, byModel });
@@ -102,6 +102,18 @@ describe("asking for a page of the runs table", () => {
   it("names the sort and the page, and the relay passes it on", () => {
     for (const sort of ["createdAt", "title", "planTokens", "changeTokens", "roundTokens", "tokens"] as const)
       expect(refusal("GET", summaryPath({ days: 30, outcome: "pr_open" }, Date.UTC(2026, 11, 12), { sort, descending: false, page: 3, size: 50 }), "localhost:5180")).toBeNull();
+  });
+});
+
+describe("the filters the Cost tab opens with", () => {
+  it("are the ones last chosen, with the repository shared with the Runs list", () => {
+    const saved = JSON.stringify({ days: 90, repositoryId: "old", model: "luna", outcome: "pr_open" });
+    expect(savedFilters(saved, "repo")).toEqual({ days: 90, repositoryId: "repo", model: "luna", outcome: "pr_open" });
+    expect(savedFilters(saved, "").repositoryId).toBeUndefined();
+  });
+  it("are the last 30 days of everything on a first visit, and for a period that is no longer offered", () => {
+    expect(savedFilters(null, null)).toEqual({ days: 30 });
+    expect(savedFilters(JSON.stringify({ days: 5 }), null).days).toBe(30);
   });
 });
 

@@ -17,6 +17,10 @@ Prompt files keep their own versions (`src/prompts/execution/*.vN.md`).
 
 - **A plan's changes to existing tests read like a diff on the web page.** The line as it is now sits above the line it would become, and long lines wrap.
 
+### Fixed
+
+- **The Cost tab remembers its filters.** Leaving the tab and coming back shows the period, repository, model and outcome you had chosen.
+
 ## [0.3.2] - 2026-12-14
 
 The agent can now update the tests a behaviour change makes outdated, and the web page's lists reach every run. No database migrations or new settings are required.

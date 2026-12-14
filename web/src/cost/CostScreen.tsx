@@ -19,6 +19,7 @@ import {
   PERIODS,
   segmentsOf,
   RunsPage,
+  savedFilters,
   SortKey,
   Split,
   summaryPath,
@@ -213,8 +214,8 @@ const Runs = ({ summary, asked, ask }: { summary: UsageSummary; asked: RunsPage;
 };
 
 export const CostScreen = () => {
-  // The repository chosen on the Runs list carries over, so a person looking at one project sees its cost.
-  const [filters, setFilters] = useState<CostFilters>(() => ({ days: 30, repositoryId: sessionStorage.getItem("repository") || undefined }));
+  // Kept for the tab, so coming back shows what was being looked at; the repository chosen on the Runs list carries over too.
+  const [filters, setFilters] = useState<CostFilters>(() => savedFilters(sessionStorage.getItem("costFilters"), sessionStorage.getItem("repository")));
   const [size, setSize] = usePageSize("costPageSize");
   const [table, setTable] = useState<Omit<RunsPage, "size">>({ sort: "createdAt", descending: true, page: 1 });
   const asked = { ...table, size };
@@ -234,7 +235,9 @@ export const CostScreen = () => {
 
   // Another period or filter is another list: its first page.
   const set = (change: Partial<CostFilters>) => {
-    setFilters({ ...filters, ...change });
+    const next = { ...filters, ...change };
+    sessionStorage.setItem("costFilters", JSON.stringify(next));
+    setFilters(next);
     setTable({ ...table, page: 1 });
   };
   const counts = data && outcomeCounts(data);
@@ -285,7 +288,8 @@ export const CostScreen = () => {
         </select>
         <select aria-label="Model" value={filters.model ?? ""} onChange={(event) => set({ model: event.target.value || undefined })}>
           <option value="">All models</option>
-          {models.map((model) => (
+          {/* A remembered model is listed before the unfiltered list has been read. */}
+          {(filters.model && !models.includes(filters.model) ? [filters.model, ...models] : models).map((model) => (
             <option key={model} value={model}>
               {model}
             </option>

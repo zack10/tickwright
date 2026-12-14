@@ -22,6 +22,7 @@ import { TicketGroup, ticketPage } from "../services/paging";
 import { latestDiffOf, toolCallsOf, withOutcomes } from "../services/runView";
 import { sealSetupSecrets, sealTestSecrets } from "../services/setupSecrets";
 import { setupStatus } from "../services/setupStatus";
+import { modelSetting, modelsFor, saveModel } from "../services/modelSetup";
 import {
   openIntegrationConfig,
   redactIntegration,
@@ -131,6 +132,18 @@ export const approveEnvironment = asyncHandler(
 );
 export const getSetupStatus = asyncHandler(async (_req: Request, res: Response) => {
   res.json(await setupStatus());
+});
+
+export const getSetupModel = asyncHandler(async (_req: Request, res: Response) => {
+  res.json(await modelSetting());
+});
+
+export const listSetupModels = asyncHandler(async (req: Request, res: Response) => {
+  res.json({ models: await modelsFor(req.body.provider, req.body.apiKey) });
+});
+
+export const saveSetupModel = asyncHandler(async (req: Request, res: Response) => {
+  res.json(await saveModel(req.body));
 });
 
 export const listRepositories = asyncHandler(

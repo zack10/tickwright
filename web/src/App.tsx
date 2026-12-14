@@ -3,6 +3,7 @@ import { Build } from "./shared/Build";
 import { CostScreen } from "./cost/CostScreen";
 import { Icon } from "./shared/Icon";
 import { PricesScreen } from "./cost/PricesScreen";
+import { ModelScreen } from "./setup/ModelScreen";
 import { RunScreen } from "./runs/RunScreen";
 import { RunsScreen } from "./runs/RunsScreen";
 import { useRead } from "./shared/api";
@@ -28,7 +29,8 @@ export const App = () => {
   const onPrices = hash === "#/cost/prices";
   const onCost = hash === "#/cost" || onPrices;
   const onNew = hash === "#/whats-new";
-  const onSetup = hash === "#/setup";
+  const onModel = hash === "#/setup/model";
+  const onSetup = hash === "#/setup" || onModel;
   const { data: setup } = useRead<SetupStatus>("/api/setup", null, hash);
   // Opens by itself only on the bare address, so no link into the page is taken over.
   useEffect(() => {
@@ -65,7 +67,7 @@ export const App = () => {
           <Icon name={theme === "dark" ? "sun" : "moon"} size={20} />
         </button>
       </header>
-      {runId ? <RunScreen key={runId} id={runId} /> : onSetup ? <SetupScreen status={setup} /> : onPrices ? <PricesScreen /> : onCost ? <CostScreen /> : onNew ? <WhatsNewScreen /> : <RunsScreen />}
+      {runId ? <RunScreen key={runId} id={runId} /> : onModel ? <ModelScreen /> : onSetup ? <SetupScreen status={setup} /> : onPrices ? <PricesScreen /> : onCost ? <CostScreen /> : onNew ? <WhatsNewScreen /> : <RunsScreen />}
     </>
   );
 };

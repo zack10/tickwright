@@ -1,5 +1,6 @@
 // The only way the page reaches the API. The token stays in this Node process. The page reads, and
-// it makes one kind of change: deciding an approval. Nothing else is passed on, even if its code tries.
+// it makes two kinds of change: deciding an approval, and the setup screens' model. Nothing else is
+// passed on, even if its code tries.
 import type { IncomingMessage, ServerResponse } from "node:http";
 
 const ID = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
@@ -16,12 +17,15 @@ const READS = [
   new RegExp("^/health$"),
   new RegExp("^/api/repositories$"),
   // Which setup steps are done, as yes or no only.
-  new RegExp("^/api/setup$"),
+  new RegExp("^/api/setup(/model)?$"),
   new RegExp(`^/api/executions\\?workItemId=${ID}$`),
   new RegExp(`^/api/executions/tickets(\\?${TICKETS}(&${TICKETS}){0,3})?$`),
   new RegExp(`^/api/executions/${ID}(/tool-calls|/diff)?$`),
 ];
 const DECISION = new RegExp(`^/api/executions/${ID}/approvals/(plan|publish)$`);
+// Check a key (list its models) and save the model. A key goes in and is never read back.
+const SETUP = /^\/api\/setup\/(model|models)$/;
+const SETUP_FIELDS = ["provider", "model", "apiKey"];
 // A site that points its own domain at this machine sends its own name here.
 const LOCAL_HOST = /^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/;
 const MAX_BODY = 8_000;
@@ -29,13 +33,13 @@ const MAX_BODY = 8_000;
 /** Why a request is refused, or null when it may be passed on. */
 export const refusal = (method: string | undefined, url: string, host: string | undefined, origin?: string, contentType?: string) => {
   if (!LOCAL_HOST.test(host ?? "")) return { status: 403, message: "This page only answers on this machine" };
-  if (method === "POST" && DECISION.test(url)) {
+  if (method === "POST" && (DECISION.test(url) || SETUP.test(url))) {
     // Any site you visit can make your browser POST to this machine; only the page itself sends its own origin.
-    if (origin !== `http://${host}`) return { status: 403, message: "A decision must come from this page" };
-    if (!contentType?.startsWith("application/json")) return { status: 415, message: "A decision is sent as JSON" };
+    if (origin !== `http://${host}`) return { status: 403, message: "A change must come from this page" };
+    if (!contentType?.startsWith("application/json")) return { status: 415, message: "A change is sent as JSON" };
     return null;
   }
-  if (method !== "GET") return { status: 405, message: "This page can only read and decide approvals" };
+  if (method !== "GET") return { status: 405, message: "This page cannot make that change" };
   if (!READS.some((pattern) => pattern.test(url))) return { status: 404, message: "Not something this page reads" };
   return null;
 };
@@ -54,6 +58,17 @@ export const decisionOf = (raw: string) => {
   if (comment !== undefined && (typeof comment !== "string" || comment.length > 2000)) return null;
   if (revise !== undefined && typeof revise !== "boolean") return null;
   return { approved, snapshotHash, comment, revise };
+};
+
+/** The fields of a setup request, each a string, or null when the body is anything else. */
+export const setupOf = (raw: string) => {
+  try {
+    const body: unknown = JSON.parse(raw);
+    if (!body || typeof body !== "object" || Array.isArray(body)) return null;
+    return Object.entries(body).every(([name, value]) => SETUP_FIELDS.includes(name) && typeof value === "string") ? body : null;
+  } catch {
+    return null;
+  }
 };
 
 const readBody = async (req: IncomingMessage) => {
@@ -77,17 +92,18 @@ export const relay = (api: string, token: string) => async (req: IncomingMessage
   const refused = refusal(req.method, url, req.headers.host, req.headers.origin, req.headers["content-type"]);
   if (refused) return error(refused.status, refused.message);
   if (!token) return error(500, "Set TICKWRIGHT_API_TOKEN in web/.env.local");
-  const deciding = req.method === "POST";
+  const changing = req.method === "POST";
   let body: string | undefined;
-  if (deciding) {
-    const decision = decisionOf((await readBody(req)) ?? "");
-    if (!decision) return error(400, "That is not a decision this page can send");
-    body = JSON.stringify(decision);
+  if (changing) {
+    const sent = (await readBody(req)) ?? "";
+    const change = SETUP.test(url) ? setupOf(sent) : decisionOf(sent);
+    if (!change) return error(400, "That is not a change this page can send");
+    body = JSON.stringify(change);
   }
   try {
     const upstream = await fetch(`${api}${url}`, {
-      method: deciding ? "POST" : "GET",
-      headers: { authorization: `Bearer ${token}`, ...(deciding ? { "content-type": "application/json" } : {}) },
+      method: changing ? "POST" : "GET",
+      headers: { authorization: `Bearer ${token}`, ...(changing ? { "content-type": "application/json" } : {}) },
       body,
       redirect: "error",
     });

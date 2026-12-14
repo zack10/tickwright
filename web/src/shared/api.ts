@@ -19,15 +19,17 @@ export interface Decision {
   revise?: boolean;
 }
 
-/** Decides an approval. The hash is the one the page read, so a plan or diff that changed since is refused. */
-export const decide = async (executionId: string, type: "plan" | "publish", decision: Decision) => {
-  const response = await fetch(`/api/executions/${executionId}/approvals/${type}`, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify(decision),
-  });
+/** One of the few changes the relay passes on. */
+export const send = async <T = unknown>(path: string, change: object) => {
+  const response = await fetch(path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(change) });
   const body = await response.json().catch(() => null);
   if (!response.ok) throw new Error(body?.error?.message ?? `The API answered ${response.status}`);
+  return body as T;
+};
+
+/** Decides an approval. The hash is the one the page read, so a plan or diff that changed since is refused. */
+export const decide = async (executionId: string, type: "plan" | "publish", decision: Decision) => {
+  await send(`/api/executions/${executionId}/approvals/${type}`, decision);
 };
 
 /**

@@ -91,7 +91,12 @@ main > p.muted { margin: 6px 0 20px; }
 .setup .what { flex: 1 1 220px; min-width: 0; }
 .setup .num { width: 32px; height: 32px; flex: none; border: 1px solid var(--border); border-radius: 999px; display: flex; align-items: center; justify-content: center; font-weight: 700; }
 .setup .num.done { background: var(--ok-soft); color: var(--ok); border-color: transparent; }
-.setup .action { display: inline-flex; align-items: center; min-height: 44px; padding: 0 20px; border: 1px solid var(--border); border-radius: 999px; background: var(--raised); font-weight: 600; text-decoration: none; }
+.action { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: 0 20px; border: 1px solid var(--border); border-radius: 999px; background: var(--raised); color: var(--text); font: inherit; font-weight: 600; text-decoration: none; }
+.action.primary, .action.primary:hover { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.action:disabled { opacity: 0.5; cursor: default; }
+.form { display: flex; flex-direction: column; align-items: flex-start; gap: 16px; padding: 20px; }
+.form label { display: flex; flex-direction: column; gap: 6px; width: 100%; font-weight: 600; font-size: 13px; }
+.form input, .form select { box-sizing: border-box; width: 100%; min-height: 44px; padding: 0 14px; border: 1px solid var(--border); border-radius: 12px; background: var(--bg); color: var(--text); font: inherit; }
 
 .card { background: var(--surface); border: 1px solid var(--border); border-radius: 16px; box-shadow: var(--shadow); box-sizing: border-box; }
 .list { overflow: hidden; }

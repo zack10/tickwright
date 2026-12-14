@@ -9,7 +9,9 @@ export interface SetupStatus {
 
 const GUIDE = "https://github.com/zack10/tickwright/blob/main/docs/guides/SETUP.md";
 
-// shortcut: each step links to the guide until its own screen exists (docs/plans/WEB_SETUP_DESIGN.md).
+// shortcut: a step without a screen links to the guide until it has one (docs/plans/WEB_SETUP_DESIGN.md).
+const SCREENS: Partial<Record<keyof SetupStatus, string>> = { model: "#/setup/model" };
+
 const STEPS: Array<[keyof SetupStatus, string, string]> = [
   ["model", "Add a model", "Your API key, and the model that writes the code."],
   ["github", "Connect GitHub", "Where your code lives and pull requests open."],
@@ -33,7 +35,12 @@ export const SetupScreen = ({ status }: { status?: SetupStatus }) => {
             <li key={key} className="card">
               <span className={status[key] ? "num done" : "num"}>{status[key] ? <Icon name="check" /> : index + 2}</span>
               <span className="what"><strong>{title}</strong><span className="sub">{text}</span></span>
-              {status[key] ? <span className="chip ok">Done</span> : <a className="action" href={GUIDE} target="_blank" rel="noreferrer">How to do this</a>}
+              {status[key] && <span className="chip ok">Done</span>}
+              {SCREENS[key] ? (
+                <a className={status[key] ? "action" : "action primary"} href={SCREENS[key]}>{status[key] ? "Change" : "Set up"}</a>
+              ) : (
+                !status[key] && <a className="action" href={GUIDE} target="_blank" rel="noreferrer">How to do this</a>
+              )}
             </li>
           ))}
       </ol>

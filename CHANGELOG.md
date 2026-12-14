@@ -16,6 +16,7 @@ Prompt files keep their own versions (`src/prompts/execution/*.vN.md`).
 ### Added
 
 - **An easier first start.** `sh scripts/setup.sh` creates the passwords and keys and starts everything, and a Get started page shows what is left to set up.
+- **Add a model from the web page.** Pick a provider, paste its key, check it and choose a model; the key is stored encrypted and never shown again.
 - **A Canceled filter on the Runs list.** Rejected and canceled runs have their own filter and no longer count as Done. The filters on Runs and Cost have icons.
 
 ### Changed

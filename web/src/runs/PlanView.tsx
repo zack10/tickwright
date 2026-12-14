@@ -1,10 +1,10 @@
-import { useState } from "react";
+import { ReactNode, useState } from "react";
 import { LineNote, planParts, riskTone, Run } from "./model";
 
 type OnNote = (part: string, line: string, text: string) => void;
 
 /** One commentable line of the plan, with a comment box when the person can still ask for changes. */
-const Line = ({ part, line, mono, noted, canComment, onNote }: { part: string; line: string; mono?: boolean; noted: boolean; canComment: boolean; onNote: OnNote }) => {
+const Line = ({ part, line, mono, noted, canComment, onNote, children }: { part: string; line: string; mono?: boolean; noted: boolean; canComment: boolean; onNote: OnNote; children?: ReactNode }) => {
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState("");
   const save = () => {
@@ -15,7 +15,7 @@ const Line = ({ part, line, mono, noted, canComment, onNote }: { part: string; l
   return (
     <li className={`planline${noted ? " noted" : ""}`}>
       <div className="row">
-        <span className={mono ? "mono" : undefined}>{line}</span>
+        {children ?? <span className={mono ? "mono" : undefined}>{line}</span>}
         {canComment && !open && (
           <button type="button" className="ghost" onClick={() => setOpen(true)} aria-label={`Comment on ${part}`}>
             {noted ? "Add another" : "Comment"}
@@ -44,6 +44,34 @@ const Section = ({ title, part, numbered, items, mono, notes, canComment, onNote
         {items.map((line, index) => {
           const name = numbered ? `${part} ${index + 1}` : part;
           return <Line key={`${name}-${line}`} part={name} line={line} mono={mono} noted={notes.some((note) => note.part === name && note.line === line)} canComment={canComment} onNote={onNote} />;
+        })}
+      </ol>
+    </>
+  ) : null;
+
+/** The existing test lines the plan asks to change, each as the line it is now and the line it would become. */
+const TestChanges = ({ changes, notes, canComment, onNote }: { changes: ReturnType<typeof planParts>["testsToChange"]; notes: LineNote[]; canComment: boolean; onNote: OnNote }) =>
+  changes.length ? (
+    <>
+      <h3 className="label">Existing tests it needs to change (approving allows only these lines)</h3>
+      <ol>
+        {changes.map(({ where, before, after, note }, index) => {
+          const name = `test change ${index + 1}`;
+          return (
+            <Line key={`${name}-${note}`} part={name} line={note} noted={notes.some((made) => made.part === name && made.line === note)} canComment={canComment} onNote={onNote}>
+              <div className="testchange mono">
+                <div>{where}</div>
+                <div className="scroll">
+                  {([["del", "−", before], ["add", "+", after]] as const).map(([type, sign, code]) => (
+                    <div key={type} className={`line ${type}`}>
+                      <span className="sign">{sign}</span>
+                      <span className="code">{code}</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </Line>
+          );
         })}
       </ol>
     </>
@@ -92,7 +120,7 @@ export const PlanView = ({ plans, canComment, notes, onNote }: { plans: Run["pla
       <Section title="What it should do" part="example" numbered items={parts.examples} {...common} />
       <Section title="Files it expects to change" part="file" numbered={false} items={parts.files} mono {...common} />
       <Section title="How it will be tested" part="test strategy" numbered items={parts.tests} {...common} />
-      <Section title="Existing tests it needs to change (approving allows only these lines)" part="test change" numbered items={parts.testsToChange} mono {...common} />
+      <TestChanges changes={parts.testsToChange} {...common} />
       {open && <p className="muted">Comments are sent together when you choose Request changes.</p>}
     </div>
   );

@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { PAGE_SIZES, paginate } from "./cost";
+import { PAGE_SIZES, paginate } from "../cost/cost";
 
 /** Rows per page, kept across visits: a person who wants 50 rows wants them every time. */
 export const usePageSize = (key: string) => {

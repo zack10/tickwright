@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
-import { useRead } from "./api";
+import { useRead } from "../shared/api";
 import { CostBreakdowns } from "./CostBreakdowns";
-import { Pager, usePageSize } from "./Pager";
+import { Pager, usePageSize } from "../shared/Pager";
 import { SectionBar } from "./SectionBar";
 import {
   chartDays,
@@ -28,7 +28,7 @@ import {
   tooltipOf,
   UsageSummary,
 } from "./cost";
-import { ago } from "./model";
+import { ago } from "../runs/model";
 
 // A shorter period shows fewer bars: the days before it were not read, and would show as quiet days.
 const CHART_DAYS = 14;

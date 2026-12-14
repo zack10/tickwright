@@ -1,4 +1,4 @@
-import { useRead } from "./api";
+import { useRead } from "../shared/api";
 import { compact, StoredPrice, summaryPath, unpricedModels, UsageSummary } from "./cost";
 
 const rate = (value: number | null) => (value === null ? "–" : `$${value}`);

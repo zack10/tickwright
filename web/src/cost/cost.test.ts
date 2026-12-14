@@ -1,6 +1,6 @@
 // All data here is made up: the repository is public, and real runs hold other projects' tickets and code.
 import { describe, expect, it } from "vitest";
-import { refusal } from "../relay";
+import { refusal } from "../../relay";
 import { activeSection, attemptSplit, chartDays, chartScale, compact, CostDay, CostRun, dollars, legendOf, outcomeChip, outcomeCounts, OUTCOMES, PAGE_SIZES, paginate, percent, segmentsOf, sortRuns, summaryPath, tipSide, tokenText, tooltipOf, unpricedModels } from "./cost";
 
 const now = Date.UTC(2026, 11, 11, 15, 0, 0);

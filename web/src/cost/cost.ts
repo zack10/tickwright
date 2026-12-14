@@ -1,5 +1,5 @@
 // Turns the usage summary (GET /api/llm/usage/summary) into what the Cost tab shows. Nothing here claims more than the summary says.
-import type { Tone } from "./model";
+import type { Tone } from "../runs/model";
 
 export type RunOutcome = "merged_as_written" | "merged_changed" | "pr_open" | "in_progress" | "no_merged_change";
 

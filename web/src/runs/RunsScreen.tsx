@@ -1,8 +1,8 @@
 import { useState } from "react";
-import { useRead } from "./api";
-import { paginate } from "./cost";
-import { Icon } from "./Icon";
-import { Pager, usePageSize } from "./Pager";
+import { useRead } from "../shared/api";
+import { paginate } from "../cost/cost";
+import { Icon } from "../shared/Icon";
+import { Pager, usePageSize } from "../shared/Pager";
 import { ago, byTicket, Group, Outcome, outcomeInfo, repositoryOf, RunRow, statusInfo, titleOf } from "./model";
 
 const FILTERS: Array<[Group | "all", string]> = [

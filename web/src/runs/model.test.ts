@@ -1,7 +1,7 @@
 // All data here is made up: the repository is public, and real runs hold other projects' tickets and code.
 import { all, createLowlight } from "lowlight";
 import { describe, expect, it } from "vitest";
-import { decisionOf, refusal } from "../relay";
+import { decisionOf, refusal } from "../../relay";
 import { colour, languageOf } from "./highlight";
 import { buildLabels, buildSteps, byTicket, callOutcome, criteriaOf, joinFeedback, outcomeInfo, parseDiff, pendingApproval, planParts, planRequests, pullRequestUrl, riskTone, RunEvent, RunRow, shortBuild, statusInfo, ToolCall, verdictOf } from "./model";
 

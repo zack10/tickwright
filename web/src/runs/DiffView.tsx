@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { colour, languageOf } from "./highlight";
-import { Icon } from "./Icon";
+import { Icon } from "../shared/Icon";
 import { DiffFile } from "./model";
 
 // Every language it knows, so none is picked here. Loaded only when a diff is shown: it is large.

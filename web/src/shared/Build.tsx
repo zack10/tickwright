@@ -1,5 +1,5 @@
 import { useRead } from "./api";
-import { buildLabels } from "./model";
+import { buildLabels } from "../runs/model";
 
 // Set when the page is built (vite.config.ts): the git description of the commit, or "unknown".
 declare const __PAGE_BUILD__: string;

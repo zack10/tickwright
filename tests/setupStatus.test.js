@@ -10,6 +10,7 @@ test("a setup step is done only when what it needs is stored, and GitHub also ne
     prisma.repository.count = async () => repositories;
     prisma.integrationConnection.count = async () => trackers;
   };
+  prisma.hostApp.findUnique = async () => null;
   config.githubAppId = "1";
   config.githubAppPrivateKey = "key";
   has(0, 0, 0);

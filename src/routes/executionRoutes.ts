@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { IntegrationType } from '@prisma/client';
 import { z } from 'zod';
-import { approve, cancel, retry, createIntegration, createPlan, createRepository, getExecution, updateRepository, approveEnvironment, getDiff, getToolCalls, getWorkItem,listExecutions, listIntegrations, listRepositories, listTickets, getSetupStatus, getSetupModel, listSetupModels, saveSetupModel, listWorkItems, startExecution, syncIntegration, updateIntegration } from '../controllers/executionController';
+import { approve, cancel, retry, createIntegration, createPlan, createRepository, getExecution, updateRepository, approveEnvironment, getDiff, getToolCalls, getWorkItem,listExecutions, listIntegrations, listRepositories, listTickets, getSetupStatus, getSetupModel, listSetupModels, saveSetupModel, getSetupGithub, saveSetupGithubApp, connectSetupRepository, listWorkItems, startExecution, syncIntegration, updateIntegration } from '../controllers/executionController';
 import { validate } from '../middleware/validate';
 import { TOOL_OUTPUT_CEILINGS } from '../services/sandbox/tools';
 import { verificationConfigSchema } from '../services/toolchain';
@@ -34,6 +34,10 @@ const setupKey = { provider: z.string().min(1).max(64), apiKey: z.string().trim(
 router.get('/setup/model', getSetupModel);
 router.post('/setup/models', validate(z.object({ body: z.object(setupKey).strict() })), listSetupModels);
 router.post('/setup/model', validate(z.object({ body: z.object({ ...setupKey, model: z.string().min(1).max(200) }).strict() })), saveSetupModel);
+const repoName = z.string().regex(/^[a-zA-Z0-9_.-]+$/).max(100);
+router.get('/setup/github', getSetupGithub);
+router.post('/setup/github/app', validate(z.object({ body: z.union([z.object({ code: z.string().regex(/^[a-zA-Z0-9_-]{1,200}$/) }).strict(), z.object({ appId: z.string().regex(/^[0-9]{1,20}$/), privateKey: z.string().max(6000).regex(/PRIVATE KEY/) }).strict()]) })), saveSetupGithubApp);
+router.post('/setup/github/repository', validate(z.object({ body: z.object({ installationId: z.string().regex(/^[0-9]{1,20}$/), owner: repoName, name: repoName }).strict() })), connectSetupRepository);
 router.get('/executions/tickets', validate(z.object({ query: z.object({ repositoryId: uuid.optional(), group: z.enum(TICKET_GROUPS).optional(), page: z.coerce.number().int().min(1).optional(), size: z.coerce.number().int().min(1).max(100).optional() }) })), listTickets);
 router.get('/executions/:id', validate(z.object({ params: z.object({ id: uuid }) })), getExecution);
 router.get('/executions/:id/tool-calls', validate(z.object({ params: z.object({ id: uuid }) })), getToolCalls);

@@ -96,6 +96,12 @@ main > p.muted { margin: 6px 0 20px; }
 .action:disabled { opacity: 0.5; cursor: default; }
 .form { display: flex; flex-direction: column; align-items: flex-start; gap: 16px; padding: 20px; }
 .form label { display: flex; flex-direction: column; gap: 6px; width: 100%; font-weight: 600; font-size: 13px; }
+.card.form h2 { margin: 0; font-size: 16px; }
+.form p { margin: 0; }
+.form textarea { box-sizing: border-box; width: 100%; padding: 10px 14px; border: 1px solid var(--border); border-radius: 12px; background: var(--bg); color: var(--text); font: 12.5px "JetBrains Mono", monospace; resize: vertical; }
+.form label.pick { flex-direction: row; align-items: center; gap: 10px; min-height: 44px; font-weight: 500; font-size: 14px; overflow-wrap: anywhere; }
+.form label.pick input { width: auto; min-height: 0; }
+.form + .form { margin-top: 16px; }
 .form input, .form select { box-sizing: border-box; width: 100%; min-height: 44px; padding: 0 14px; border: 1px solid var(--border); border-radius: 12px; background: var(--bg); color: var(--text); font: inherit; }
 
 .card { background: var(--surface); border: 1px solid var(--border); border-radius: 16px; box-shadow: var(--shadow); box-sizing: border-box; }

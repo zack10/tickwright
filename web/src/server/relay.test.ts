@@ -49,6 +49,16 @@ describe("deciding an approval through the relay", () => {
     expect(seen.length).toBe(before);
   });
 
+  it("gives each GitHub change only its own fields", async () => {
+    expect((await post("/api/setup/github/app", JSON.stringify({ code: "c" }))).status).toBe(200);
+    expect((await post("/api/setup/github/repository", JSON.stringify({ installationId: "1", owner: "o", name: "n" }))).status).toBe(200);
+    const before = seen.length;
+    expect((await post("/api/setup/model", JSON.stringify({ code: "c" }))).status).toBe(400);
+    expect((await post("/api/setup/github/app", JSON.stringify({ provider: "openai" }))).status).toBe(400);
+    expect((await post("/api/repositories", JSON.stringify({ owner: "o" }))).status).toBe(405);
+    expect(seen.length).toBe(before);
+  });
+
   it("sends on only the decision, with the token the page never sees", async () => {
     const response = await post(`/api/executions/${id}/approvals/publish`, JSON.stringify({ approved: false, snapshotHash: hash, comment: "no", revise: true }));
     expect(response.status).toBe(200);

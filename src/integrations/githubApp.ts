@@ -4,21 +4,33 @@ import crypto from "node:crypto";
 import { z } from "zod";
 
 import { config } from "../config";
+import prisma from "../db";
+import { openIntegrationConfig } from "../services/integrationConfigService";
 import { NonRetryableError, describeError } from "../utils/safeError";
 import { CommitChecks, ReviewFeedback, PullRequestOutcome, SourceControlAdapter, SourceControlTarget } from "./types";
 
 const base64url = (value: string) => Buffer.from(value).toString("base64url");
-const appJwt = () => {
-  const appId = config.githubAppId;
-  const privateKey = config.githubAppPrivateKey.replaceAll(
-    String.raw`\n`,
-    "\n",
-  );
-  if (!appId || !privateKey)
-    throw new Error("GITHUB_APP_ID and GITHUB_APP_PRIVATE_KEY are required");
+
+/** The app's id and private key: from the environment, else as the setup page stored them. */
+export const appCredentials = async (): Promise<{ appId: string; privateKey: string; source: "env" | "page" } | null> => {
+  if (config.githubAppId && config.githubAppPrivateKey)
+    return { appId: config.githubAppId, privateKey: config.githubAppPrivateKey.replaceAll(String.raw`\n`, "\n"), source: "env" };
+  const stored = await prisma.hostApp.findUnique({ where: { provider: "GITHUB" }, omit: { encryptedConfig: false } });
+  if (!stored) return null;
+  const { appId, privateKey } = openIntegrationConfig(stored.encryptedConfig) as { appId: string; privateKey: string };
+  return { appId, privateKey, source: "page" };
+};
+
+export const signAppJwt = (appId: string, privateKey: string) => {
   const now = Math.floor(Date.now() / 1000);
   const unsigned = `${base64url(JSON.stringify({ alg: "RS256", typ: "JWT" }))}.${base64url(JSON.stringify({ iat: now - 60, exp: now + 540, iss: appId }))}`;
   return `${unsigned}.${crypto.sign("RSA-SHA256", Buffer.from(unsigned), privateKey).toString("base64url")}`;
+};
+
+const appJwt = async () => {
+  const app = await appCredentials();
+  if (!app) throw new Error("No GitHub App: set GITHUB_APP_ID and GITHUB_APP_PRIVATE_KEY, or connect GitHub on the setup page");
+  return signAppJwt(app.appId, app.privateKey);
 };
 
 export const getInstallationToken = async (installationId: string) => {
@@ -27,7 +39,7 @@ export const getInstallationToken = async (installationId: string) => {
     {},
     {
       headers: {
-        Authorization: `Bearer ${appJwt()}`,
+        Authorization: `Bearer ${await appJwt()}`,
         Accept: "application/vnd.github+json",
         "X-GitHub-Api-Version": "2022-11-28",
       },

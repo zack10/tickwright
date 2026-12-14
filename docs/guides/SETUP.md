@@ -2,6 +2,8 @@
 
 ## Setting up the Trello → GitHub workflow
 
+The web page (`#/setup/github`) does steps 1 and 2: it creates the app or takes the ID and key of yours, and connects repositories. An app set in the environment wins over one stored by the page. By hand:
+
 1. **GitHub App**: create one with *Contents* and *Pull requests* read/write, install it on the target repository, and set `GITHUB_APP_ID` and `GITHUB_APP_PRIVATE_KEY` (PEM on one line with `\n`).
 2. **Repository record**: `POST /api/repositories` with owner, name and installation ID. Its environment can be set in `verificationConfig`, or left to discovery and approved once (see [Repository environment](ENVIRONMENT.md)).
 3. **Trello integration**: `POST /api/integrations` with `type: "TRELLO"` and config `apiKey`, `token`, `boardId`, `eligibleLabel`, `eligibleLists` (the names of the lists whose cards are ready for the agent, e.g. `["Ready for Agent"]`), `repositoryId`. Change settings later with `PATCH /api/integrations/:id` and `{"config": {...}}`.

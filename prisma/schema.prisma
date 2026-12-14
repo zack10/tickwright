@@ -598,6 +598,14 @@ model ApiContract {
   @@index([name, status])
 }
 
+// The code host's app this server acts as, when the setup page stored it (the environment wins over it).
+model HostApp {
+  /// The source-control adapter it belongs to (an IntegrationType value).
+  provider        String   @id
+  encryptedConfig Json
+  createdAt       DateTime @default(now())
+}
+
 // What a model costs, in dollars per million tokens, from validFrom on. A price is never edited: a new one with a
 // later validFrom replaces it for calls made from then, so a run keeps the price that applied when it ran.
 // The `prices` field of LLM_PROVIDERS is the fallback for a model with no row here.

@@ -29,7 +29,7 @@ compiles are many times slower.
 
 ## First start
 
-On a new machine `sh scripts/setup.sh` (from WSL on Windows) does steps 1 to 3: it writes `.env.prod` with random passwords and keys, never over an existing file, and starts the stack. The model is added on the web page (`#/setup`); the GitHub App is still set by hand (steps below). By hand, without the script:
+On a new machine `sh scripts/setup.sh` (from WSL on Windows) does steps 1 to 3: it writes `.env.prod` with random passwords and keys, never over an existing file, and starts the stack. The model and the GitHub App are added on the web page (`#/setup`). By hand, without the script:
 
 1. `cp .env.prod.example .env.prod` and fill it in. It has the settings that differ
    from `.env.example`; any other setting from there can be added.

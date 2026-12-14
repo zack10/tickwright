@@ -21,17 +21,18 @@ The product goal that shapes every decision: the agent must work on a repository
 src/
   index.ts              wires middleware, then starts the background loops
   config.ts             the only place that reads process.env
-  db.ts                 Prisma client (Accelerate or pg adapter); hides secret columns by default
+  db.ts                 Prisma client (Accelerate or pg adapter); hides secret columns by default (repository secrets, the stored GitHub App)
   routes/               Express routers; request shapes are Zod schemas, checked by middleware/validate
   controllers/          thin handlers wrapped in asyncHandler; call services
   middleware/           securityHeaders, authenticate, rateLimit, validate, errorHandler, asyncHandler
   schemas/index.ts      shared Zod schemas (agents, skills, tasks)
   errors/AppError.ts    the error type controllers and services throw
-  integrations/         vendor adapters: githubApp.ts, trelloAdapter.ts, githubIssuesAdapter.ts, trackerRegistry.ts, sourceControl.ts, types.ts (IssueTrackerAdapter, SourceControlAdapter)
+  integrations/         vendor adapters: githubApp.ts, githubAppSetup.ts (the setup page's calls), trelloAdapter.ts, githubIssuesAdapter.ts, trackerRegistry.ts, sourceControl.ts, types.ts (IssueTrackerAdapter, SourceControlAdapter)
   prompts/
     index.ts            which version of each prompt is live (EXECUTION_PROMPTS)
     execution/*.vN.md   versioned prompt files: "<!-- system -->" and "<!-- user -->" sections, {{variables}}
   services/
+    setupStatus.ts, modelSetup.ts, githubSetup.ts   the web page's setup screens; they store into the project named `default`
     executionService.ts     execution state machine: create, submit plan, approvals, plan revision
     executionWorker.ts      consumes execution.plan / .run / .publish; leases, recovery of stalled runs
     outboxService.ts        flushes OutboxEvent rows to RabbitMQ
@@ -85,7 +86,7 @@ tests/
     reviewerEval.js         replays stored diffs through the reviewer alone
     coding-scenarios/<suite>/   one benchmark project per stack: suite.json, repo/, NN-*/ (scenario.json, bug/, hidden/)
     reference-projects/     projects.json and tickets/
-web/                        local page on the runs (React, Vite; own package.json; `src/` by feature: runs/, cost/, whatsnew/, setup/, shared/, server/ for the relay's tests): `npm run dev`, `npm run verify`. `relay.ts` holds the API token and passes on only the page's reads and one write, a decision on an approval (same origin, JSON, four fields); in production `server.ts` and `Dockerfile` run it as the `web` service of `docker-compose.prod.yml` (127.0.0.1 only)
+web/                        local page on the runs (React, Vite; own package.json; `src/` by feature: runs/, cost/, whatsnew/, setup/, shared/, server/ for the relay's tests): `npm run dev`, `npm run verify`. `relay.ts` holds the API token and passes on only the page's reads and a few writes, each same origin, JSON and only its own fields: a decision on an approval, and the setup screens' model, GitHub App and repository; in production `server.ts` and `Dockerfile` run it as the `web` service of `docker-compose.prod.yml` (127.0.0.1 only)
 docs/
   plans/AGENTIC_ROADMAP.md  the plan of record: phases, Known limitations table, reference projects, results log
   testing/                  eval reports (coding-eval-*.md, reference-*.md), written by the evals; TESTING_PRACTICES.md: which test to run for which change

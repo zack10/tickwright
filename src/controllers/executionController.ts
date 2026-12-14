@@ -23,6 +23,7 @@ import { latestDiffOf, toolCallsOf, withOutcomes } from "../services/runView";
 import { sealSetupSecrets, sealTestSecrets } from "../services/setupSecrets";
 import { setupStatus } from "../services/setupStatus";
 import { modelSetting, modelsFor, saveModel } from "../services/modelSetup";
+import { connectRepository, githubSetup, saveGithubApp } from "../services/githubSetup";
 import {
   openIntegrationConfig,
   redactIntegration,
@@ -144,6 +145,18 @@ export const listSetupModels = asyncHandler(async (req: Request, res: Response) 
 
 export const saveSetupModel = asyncHandler(async (req: Request, res: Response) => {
   res.json(await saveModel(req.body));
+});
+
+export const getSetupGithub = asyncHandler(async (_req: Request, res: Response) => {
+  res.json(await githubSetup());
+});
+
+export const saveSetupGithubApp = asyncHandler(async (req: Request, res: Response) => {
+  res.json(await saveGithubApp(req.body));
+});
+
+export const connectSetupRepository = asyncHandler(async (req: Request, res: Response) => {
+  res.json(await connectRepository(req.body));
 });
 
 export const listRepositories = asyncHandler(

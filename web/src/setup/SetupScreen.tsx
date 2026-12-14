@@ -10,7 +10,7 @@ export interface SetupStatus {
 const GUIDE = "https://github.com/zack10/tickwright/blob/main/docs/guides/SETUP.md";
 
 // shortcut: a step without a screen links to the guide until it has one (docs/plans/WEB_SETUP_DESIGN.md).
-const SCREENS: Partial<Record<keyof SetupStatus, string>> = { model: "#/setup/model" };
+const SCREENS: Partial<Record<keyof SetupStatus, string>> = { model: "#/setup/model", github: "#/setup/github" };
 
 const STEPS: Array<[keyof SetupStatus, string, string]> = [
   ["model", "Add a model", "Your API key, and the model that writes the code."],

@@ -1,6 +1,6 @@
 // The only way the page reaches the API. The token stays in this Node process. The page reads, and
-// it makes two kinds of change: deciding an approval, and the setup screens' model. Nothing else is
-// passed on, even if its code tries.
+// it makes two kinds of change: deciding an approval, and the setup screens' model and GitHub. Nothing
+// else is passed on, even if its code tries.
 import type { IncomingMessage, ServerResponse } from "node:http";
 
 const ID = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
@@ -17,15 +17,19 @@ const READS = [
   new RegExp("^/health$"),
   new RegExp("^/api/repositories$"),
   // Which setup steps are done, as yes or no only.
-  new RegExp("^/api/setup(/model)?$"),
+  new RegExp("^/api/setup(/model|/github)?$"),
   new RegExp(`^/api/executions\\?workItemId=${ID}$`),
   new RegExp(`^/api/executions/tickets(\\?${TICKETS}(&${TICKETS}){0,3})?$`),
   new RegExp(`^/api/executions/${ID}(/tool-calls|/diff)?$`),
 ];
 const DECISION = new RegExp(`^/api/executions/${ID}/approvals/(plan|publish)$`);
-// Check a key (list its models) and save the model. A key goes in and is never read back.
-const SETUP = /^\/api\/setup\/(model|models)$/;
-const SETUP_FIELDS = ["provider", "model", "apiKey"];
+// What the setup screens change, each with its own fields. A key goes in and is never read back.
+const SETUP: Array<[RegExp, string[]]> = [
+  [/^\/api\/setup\/(model|models)$/, ["provider", "model", "apiKey"]],
+  [/^\/api\/setup\/github\/app$/, ["code", "appId", "privateKey"]],
+  [/^\/api\/setup\/github\/repository$/, ["installationId", "owner", "name"]],
+];
+const setupFields = (url: string) => SETUP.find(([path]) => path.test(url))?.[1];
 // A site that points its own domain at this machine sends its own name here.
 const LOCAL_HOST = /^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/;
 const MAX_BODY = 8_000;
@@ -33,7 +37,7 @@ const MAX_BODY = 8_000;
 /** Why a request is refused, or null when it may be passed on. */
 export const refusal = (method: string | undefined, url: string, host: string | undefined, origin?: string, contentType?: string) => {
   if (!LOCAL_HOST.test(host ?? "")) return { status: 403, message: "This page only answers on this machine" };
-  if (method === "POST" && (DECISION.test(url) || SETUP.test(url))) {
+  if (method === "POST" && (DECISION.test(url) || setupFields(url))) {
     // Any site you visit can make your browser POST to this machine; only the page itself sends its own origin.
     if (origin !== `http://${host}`) return { status: 403, message: "A change must come from this page" };
     if (!contentType?.startsWith("application/json")) return { status: 415, message: "A change is sent as JSON" };
@@ -61,11 +65,11 @@ export const decisionOf = (raw: string) => {
 };
 
 /** The fields of a setup request, each a string, or null when the body is anything else. */
-export const setupOf = (raw: string) => {
+export const setupOf = (raw: string, fields: string[]) => {
   try {
     const body: unknown = JSON.parse(raw);
     if (!body || typeof body !== "object" || Array.isArray(body)) return null;
-    return Object.entries(body).every(([name, value]) => SETUP_FIELDS.includes(name) && typeof value === "string") ? body : null;
+    return Object.entries(body).every(([name, value]) => fields.includes(name) && typeof value === "string") ? body : null;
   } catch {
     return null;
   }
@@ -96,7 +100,8 @@ export const relay = (api: string, token: string) => async (req: IncomingMessage
   let body: string | undefined;
   if (changing) {
     const sent = (await readBody(req)) ?? "";
-    const change = SETUP.test(url) ? setupOf(sent) : decisionOf(sent);
+    const fields = setupFields(url);
+    const change = fields ? setupOf(sent, fields) : decisionOf(sent);
     if (!change) return error(400, "That is not a change this page can send");
     body = JSON.stringify(change);
   }

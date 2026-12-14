@@ -4,6 +4,7 @@ import { CostScreen } from "./cost/CostScreen";
 import { Icon } from "./shared/Icon";
 import { PricesScreen } from "./cost/PricesScreen";
 import { ModelScreen } from "./setup/ModelScreen";
+import { GitHubScreen } from "./setup/GitHubScreen";
 import { RunScreen } from "./runs/RunScreen";
 import { RunsScreen } from "./runs/RunsScreen";
 import { useRead } from "./shared/api";
@@ -30,11 +31,16 @@ export const App = () => {
   const onCost = hash === "#/cost" || onPrices;
   const onNew = hash === "#/whats-new";
   const onModel = hash === "#/setup/model";
-  const onSetup = hash === "#/setup" || onModel;
+  const onGitHub = hash === "#/setup/github";
+  const onSetup = hash === "#/setup" || onModel || onGitHub;
+  // GitHub sends the browser back to the bare address with a query: its screen reads it.
+  useEffect(() => {
+    if (/[?&](code|setup_action|installation_id)=/.test(window.location.search)) window.location.hash = "#/setup/github";
+  }, []);
   const { data: setup } = useRead<SetupStatus>("/api/setup", null, hash);
   // Opens by itself only on the bare address, so no link into the page is taken over.
   useEffect(() => {
-    if (!window.location.hash && setup && !(setup.model && setup.github && setup.tickets)) window.location.hash = "#/setup";
+    if (!window.location.hash && !window.location.search && setup && !(setup.model && setup.github && setup.tickets)) window.location.hash = "#/setup";
   }, [setup]);
   const other = theme === "dark" ? "light" : "dark";
 
@@ -67,7 +73,7 @@ export const App = () => {
           <Icon name={theme === "dark" ? "sun" : "moon"} size={20} />
         </button>
       </header>
-      {runId ? <RunScreen key={runId} id={runId} /> : onModel ? <ModelScreen /> : onSetup ? <SetupScreen status={setup} /> : onPrices ? <PricesScreen /> : onCost ? <CostScreen /> : onNew ? <WhatsNewScreen /> : <RunsScreen />}
+      {runId ? <RunScreen key={runId} id={runId} /> : onModel ? <ModelScreen /> : onGitHub ? <GitHubScreen /> : onSetup ? <SetupScreen status={setup} /> : onPrices ? <PricesScreen /> : onCost ? <CostScreen /> : onNew ? <WhatsNewScreen /> : <RunsScreen />}
     </>
   );
 };

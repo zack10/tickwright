@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { IntegrationType } from '@prisma/client';
 import { z } from 'zod';
-import { approve, cancel, retry, createIntegration, createPlan, createRepository, getExecution, updateRepository, approveEnvironment, getDiff, getToolCalls, getWorkItem,listExecutions, listIntegrations, listRepositories, listTickets, listWorkItems, startExecution, syncIntegration, updateIntegration } from '../controllers/executionController';
+import { approve, cancel, retry, createIntegration, createPlan, createRepository, getExecution, updateRepository, approveEnvironment, getDiff, getToolCalls, getWorkItem,listExecutions, listIntegrations, listRepositories, listTickets, getSetupStatus, listWorkItems, startExecution, syncIntegration, updateIntegration } from '../controllers/executionController';
 import { validate } from '../middleware/validate';
 import { TOOL_OUTPUT_CEILINGS } from '../services/sandbox/tools';
 import { verificationConfigSchema } from '../services/toolchain';
@@ -29,6 +29,7 @@ router.get('/work-items', listWorkItems);
 router.get('/work-items/:id', validate(z.object({ params: z.object({ id: uuid }) })), getWorkItem);
 router.post('/executions', validate(z.object({ body: z.object({ projectId: uuid, workItemId: uuid, repositoryId: uuid }) })), startExecution);
 router.get('/executions', validate(z.object({ query: z.object({ projectId: z.string().optional(), repositoryId: uuid.optional(), workItemId: uuid.optional() }) })), listExecutions);
+router.get('/setup', getSetupStatus);
 router.get('/executions/tickets', validate(z.object({ query: z.object({ repositoryId: uuid.optional(), group: z.enum(TICKET_GROUPS).optional(), page: z.coerce.number().int().min(1).optional(), size: z.coerce.number().int().min(1).max(100).optional() }) })), listTickets);
 router.get('/executions/:id', validate(z.object({ params: z.object({ id: uuid }) })), getExecution);
 router.get('/executions/:id/tool-calls', validate(z.object({ params: z.object({ id: uuid }) })), getToolCalls);

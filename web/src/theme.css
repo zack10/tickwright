@@ -86,6 +86,13 @@ main > p.muted { margin: 6px 0 20px; }
 .statuses .picker { flex: 1 1 175px; max-width: 300px; }
 .statuses .picker select { width: 100%; }
 
+.setup { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 16px; }
+.setup li { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 16px; padding: 20px; }
+.setup .what { flex: 1 1 220px; min-width: 0; }
+.setup .num { width: 32px; height: 32px; flex: none; border: 1px solid var(--border); border-radius: 999px; display: flex; align-items: center; justify-content: center; font-weight: 700; }
+.setup .num.done { background: var(--ok-soft); color: var(--ok); border-color: transparent; }
+.setup .action { display: inline-flex; align-items: center; min-height: 44px; padding: 0 20px; border: 1px solid var(--border); border-radius: 999px; background: var(--raised); font-weight: 600; text-decoration: none; }
+
 .card { background: var(--surface); border: 1px solid var(--border); border-radius: 16px; box-shadow: var(--shadow); box-sizing: border-box; }
 .list { overflow: hidden; }
 .ticket { border-bottom: 1px solid var(--border); }

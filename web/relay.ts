@@ -15,6 +15,8 @@ const READS = [
   // The app's version and build, open without a token; it also lists whether the database and queue answer.
   new RegExp("^/health$"),
   new RegExp("^/api/repositories$"),
+  // Which setup steps are done, as yes or no only.
+  new RegExp("^/api/setup$"),
   new RegExp(`^/api/executions\\?workItemId=${ID}$`),
   new RegExp(`^/api/executions/tickets(\\?${TICKETS}(&${TICKETS}){0,3})?$`),
   new RegExp(`^/api/executions/${ID}(/tool-calls|/diff)?$`),

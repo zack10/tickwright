@@ -5,6 +5,8 @@ import { Icon } from "./shared/Icon";
 import { PricesScreen } from "./cost/PricesScreen";
 import { RunScreen } from "./runs/RunScreen";
 import { RunsScreen } from "./runs/RunsScreen";
+import { useRead } from "./shared/api";
+import { SetupScreen, SetupStatus } from "./setup/SetupScreen";
 import { WhatsNewScreen } from "./whatsnew/WhatsNewScreen";
 
 const systemDark = () => window.matchMedia("(prefers-color-scheme: dark)").matches;
@@ -26,6 +28,12 @@ export const App = () => {
   const onPrices = hash === "#/cost/prices";
   const onCost = hash === "#/cost" || onPrices;
   const onNew = hash === "#/whats-new";
+  const onSetup = hash === "#/setup";
+  const { data: setup } = useRead<SetupStatus>("/api/setup", null, hash);
+  // Opens by itself only on the bare address, so no link into the page is taken over.
+  useEffect(() => {
+    if (!window.location.hash && setup && !(setup.model && setup.github && setup.tickets)) window.location.hash = "#/setup";
+  }, [setup]);
   const other = theme === "dark" ? "light" : "dark";
 
   return (
@@ -40,7 +48,7 @@ export const App = () => {
             <Build />
           </div>
           <nav aria-label="Sections">
-            <a href="#/" aria-current={onCost || onNew ? undefined : "page"}>Runs</a>
+            <a href="#/" aria-current={onCost || onNew || onSetup ? undefined : "page"}>Runs</a>
             <a href="#/cost" aria-current={onCost ? "page" : undefined}>Cost</a>
             <a href="#/whats-new" aria-current={onNew ? "page" : undefined}>What's new</a>
           </nav>
@@ -57,7 +65,7 @@ export const App = () => {
           <Icon name={theme === "dark" ? "sun" : "moon"} size={20} />
         </button>
       </header>
-      {runId ? <RunScreen key={runId} id={runId} /> : onPrices ? <PricesScreen /> : onCost ? <CostScreen /> : onNew ? <WhatsNewScreen /> : <RunsScreen />}
+      {runId ? <RunScreen key={runId} id={runId} /> : onSetup ? <SetupScreen status={setup} /> : onPrices ? <PricesScreen /> : onCost ? <CostScreen /> : onNew ? <WhatsNewScreen /> : <RunsScreen />}
     </>
   );
 };

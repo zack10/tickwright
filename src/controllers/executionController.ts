@@ -21,6 +21,7 @@ import { syncIntegrationConnection } from "../services/ingestionService";
 import { TicketGroup, ticketPage } from "../services/paging";
 import { latestDiffOf, toolCallsOf, withOutcomes } from "../services/runView";
 import { sealSetupSecrets, sealTestSecrets } from "../services/setupSecrets";
+import { setupStatus } from "../services/setupStatus";
 import {
   openIntegrationConfig,
   redactIntegration,
@@ -128,6 +129,10 @@ export const approveEnvironment = asyncHandler(
     res.json(await prisma.repository.findUniqueOrThrow({ where: { id: repository.id } }));
   },
 );
+export const getSetupStatus = asyncHandler(async (_req: Request, res: Response) => {
+  res.json(await setupStatus());
+});
+
 export const listRepositories = asyncHandler(
   async (req: Request, res: Response) => {
     res.json(

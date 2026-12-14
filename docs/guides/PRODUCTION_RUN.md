@@ -29,6 +29,8 @@ compiles are many times slower.
 
 ## First start
 
+On a new machine `sh scripts/setup.sh` (from WSL on Windows) does steps 1 to 3: it writes `.env.prod` with random passwords and keys, never over an existing file, and starts the stack. The model and GitHub keys are still added by hand (steps below). By hand, without the script:
+
 1. `cp .env.prod.example .env.prod` and fill it in. It has the settings that differ
    from `.env.example`; any other setting from there can be added.
 2. `mkdir -p "$AGENT_DATA_DIR/generated-code"` (the path from `.env.prod`).

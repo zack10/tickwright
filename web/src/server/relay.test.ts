@@ -33,6 +33,11 @@ describe("deciding an approval through the relay", () => {
   const post = (path: string, body: string, headers: Record<string, string> = {}) =>
     fetch(`http://${host}${path}`, { method: "POST", body, headers: { origin: `http://${host}`, "content-type": "application/json", ...headers } });
 
+  it("reads which setup steps are done", async () => {
+    expect((await fetch(`http://${host}/api/setup`)).status).toBe(200);
+    expect(seen.at(-1)).toMatchObject({ method: "GET", url: "/api/setup" });
+  });
+
   it("sends on only the decision, with the token the page never sees", async () => {
     const response = await post(`/api/executions/${id}/approvals/publish`, JSON.stringify({ approved: false, snapshotHash: hash, comment: "no", revise: true }));
     expect(response.status).toBe(200);

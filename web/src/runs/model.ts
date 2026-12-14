@@ -48,7 +48,7 @@ export interface ToolCall {
 }
 
 export type Tone = "ok" | "warn" | "danger" | "accent" | "muted";
-export type Group = "running" | "waiting" | "blocked" | "done";
+export type Group = "running" | "waiting" | "blocked" | "done" | "canceled";
 
 const STATUSES: Record<string, [string, Group, Tone]> = {
   INGESTED: ["Picked up", "running", "muted"],
@@ -62,7 +62,7 @@ const STATUSES: Record<string, [string, Group, Tone]> = {
   COMPLETED: ["Done", "done", "ok"],
   BLOCKED: ["Blocked", "blocked", "danger"],
   FAILED: ["Failed", "blocked", "danger"],
-  CANCELED: ["Canceled", "done", "muted"],
+  CANCELED: ["Canceled", "canceled", "muted"],
 };
 
 export const statusInfo = (status: string) => {

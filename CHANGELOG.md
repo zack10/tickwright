@@ -13,8 +13,13 @@ Prompt files keep their own versions (`src/prompts/execution/*.vN.md`).
 
 ## [Unreleased]
 
+### Added
+
+- **A Canceled filter on the Runs list.** Rejected and canceled runs have their own filter and no longer count as Done. The filters on Runs and Cost have icons.
+
 ### Changed
 
+- **A tidier web page.** Drop-downs have their own arrow, large numbers have commas, the status filters show their counts as badges, and the menu no longer lists a page that does not exist yet.
 - **A plan's changes to existing tests read like a diff on the web page.** The line as it is now sits above the line it would become, and long lines wrap.
 
 ### Fixed

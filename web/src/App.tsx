@@ -41,7 +41,6 @@ export const App = () => {
           </div>
           <nav aria-label="Sections">
             <a href="#/" aria-current={onCost || onNew ? undefined : "page"}>Runs</a>
-            <span className="later">Repositories · not yet</span>
             <a href="#/cost" aria-current={onCost ? "page" : undefined}>Cost</a>
             <a href="#/whats-new" aria-current={onNew ? "page" : undefined}>What's new</a>
           </nav>

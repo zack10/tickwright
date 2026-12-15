@@ -1,0 +1,127 @@
+// The setup page's tickets step. Saving only reads the tracker: the poller picks the connection up, never this.
+import { IntegrationType } from "@prisma/client";
+import prisma from "../db";
+import { AppError } from "../errors/AppError";
+import { getTrackerAdapter, trackerIntegrationTypes } from "../integrations/trackerRegistry";
+import { IssueTrackerAdapter, SetupValues } from "../integrations/types";
+import { describeError } from "../utils/safeError";
+import { openIntegrationConfig, sealIntegrationConfig } from "./integrationConfigService";
+import { SETUP_PROJECT } from "./modelSetup";
+
+interface Answers {
+  source: IntegrationType;
+  repositoryId: string;
+  values: SetupValues;
+}
+
+const setupProject = () =>
+  prisma.project.findFirst({ where: { name: SETUP_PROJECT }, include: { agents: { select: { id: true } }, repositories: true }, orderBy: { createdAt: "asc" } });
+
+const adapterFor = (source: IntegrationType) => {
+  const adapter = getTrackerAdapter(source);
+  if (!adapter) throw AppError.badRequest(`${source} is not a ticket source`);
+  return adapter;
+};
+
+/** The chosen repository as an adapter reads it, only ever one of the setup project's. */
+const chosen = async (repositoryId: string) => {
+  const project = await setupProject();
+  const repository = project?.repositories.find((item) => item.id === repositoryId);
+  if (!project || !repository) throw AppError.badRequest("Connect that repository first");
+  const connection = repository.connectionId ? await prisma.integrationConnection.findUnique({ where: { id: repository.connectionId } }) : null;
+  const installationId = connection ? (openIntegrationConfig(connection.encryptedConfig).installationId as string | undefined) : repository.githubInstallationId;
+  return { project, repository: { id: repository.id, owner: repository.owner, name: repository.name, provider: repository.provider as IntegrationType, installationId } };
+};
+
+export const ticketSetup = async () => {
+  const project = await setupProject();
+  const connections = project
+    ? await prisma.integrationConnection.findMany({ where: { projectId: project.id, enabled: true, type: { in: trackerIntegrationTypes() } } })
+    : [];
+  const repositories = (project?.repositories ?? []).map((item) => ({ id: item.id, name: `${item.owner}/${item.name}` }));
+  return {
+    hasModel: Boolean(project?.agents.length),
+    repositories,
+    sources: trackerIntegrationTypes().map((type) => ({ type, name: adapterFor(type).setup.name })),
+    // Only what is not secret.
+    connected: await Promise.all(
+      connections.map(async (connection) => {
+        const config = openIntegrationConfig(connection.encryptedConfig);
+        const adapter = adapterFor(connection.type);
+        const approvers = Array.isArray(config.approvers) ? config.approvers.join(", ") : "";
+        return {
+          id: connection.id,
+          source: adapter.setup.name,
+          details: [
+            ...(await adapter.setup.describe(config)),
+            { label: "Changes in", value: repositories.find((item) => item.id === config.repositoryId)?.name ?? "" },
+            { label: "Can approve on the ticket", value: approvers || "No one (approve on this page)" },
+          ],
+          error: connection.lastError,
+        };
+      }),
+    ),
+  };
+};
+
+export const ticketFields = async ({ source, repositoryId, values }: Answers) => {
+  await chosen(repositoryId);
+  return adapterFor(source).setup.fields(values);
+};
+
+/** Another enabled connection picking up the same tickets, in any project. */
+const takenBy = async (adapter: IssueTrackerAdapter, source: string, own: { projectId: string; name: string }) => {
+  const others = await prisma.integrationConnection.findMany({ where: { enabled: true, type: adapter.type } });
+  return others.some(
+    (other) => !(other.projectId === own.projectId && other.name === own.name) && adapter.setup.source(openIntegrationConfig(other.encryptedConfig)) === source,
+  );
+};
+
+/** The connection these answers make, proven readable, and how many tickets it matches now. Nothing is stored. */
+const prepare = async ({ source, repositoryId, values, approvers }: Answers & { approvers: string }) => {
+  const adapter = adapterFor(source);
+  const { project, repository } = await chosen(repositoryId);
+  // Each project runs its own agent: without one, every ticket picked up here would fail.
+  if (!project.agents.length) throw AppError.badRequest("Add a model first: tickets picked up now would have no model to work with");
+  const config = {
+    ...adapter.setup.config(values, repository),
+    approvers: approvers.split(",").map((name) => name.trim()).filter(Boolean),
+  };
+  if (!adapter.configSchema.safeParse(config).success) throw AppError.badRequest("Fill in every field first");
+  const picks = adapter.setup.source(config);
+  const own = { projectId: project.id, name: picks };
+  if (await takenBy(adapter, picks, own)) throw AppError.conflict("Those tickets are already picked up by another connection");
+  let waiting: number;
+  try {
+    waiting = (await adapter.fetchEligibleItems(config)).items.length;
+  } catch (error) {
+    console.warn(`${adapter.setup.name} setup: ${describeError(error)}`);
+    throw error instanceof AppError ? error : AppError.badRequest(`${adapter.setup.name} could not be read with these settings`);
+  }
+  return { adapter, config, own, waiting };
+};
+
+export const checkTickets = async (answers: Answers & { approvers: string }) => ({ waiting: (await prepare(answers)).waiting });
+
+/** `confirmed` is the count the person was shown: what picks tickets up is saved only for that many. */
+export const saveTickets = async ({ confirmed, ...answers }: Answers & { approvers: string; confirmed: string }) => {
+  const { adapter, config, own, waiting } = await prepare(answers);
+  if (String(waiting) !== confirmed) throw AppError.conflict(`${waiting} tickets carry the label now, not ${confirmed}: check again`);
+  const encryptedConfig = sealIntegrationConfig(config);
+  await prisma.integrationConnection.upsert({
+    where: { projectId_type_name: { ...own, type: adapter.type } },
+    create: { ...own, type: adapter.type, encryptedConfig },
+    update: { encryptedConfig, enabled: true, lastError: null },
+  });
+  return { ...(await ticketSetup()), waiting };
+};
+
+/** Stops a source: disabled, not deleted, so saving the same tickets again brings it back. */
+export const removeTickets = async ({ id }: { id: string }) => {
+  const project = await setupProject();
+  const { count } = project
+    ? await prisma.integrationConnection.updateMany({ where: { id, projectId: project.id, type: { in: trackerIntegrationTypes() } }, data: { enabled: false } })
+    : { count: 0 };
+  if (!count) throw AppError.notFound("No such ticket source");
+  return ticketSetup();
+};

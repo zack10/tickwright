@@ -59,6 +59,17 @@ describe("deciding an approval through the relay", () => {
     expect(seen.length).toBe(before);
   });
 
+  it("passes a tracker's answers as texts and lists of texts, nothing deeper", async () => {
+    const change = (values: unknown) => JSON.stringify({ source: "TRELLO", repositoryId: "r", values });
+    expect((await post("/api/setup/tickets/fields", change({ apiKey: "k", eligibleLists: ["Ready"] }))).status).toBe(200);
+    expect((await post("/api/setup/tickets/remove", JSON.stringify({ id: "c" }))).status).toBe(200);
+    const before = seen.length;
+    expect((await post("/api/setup/tickets/remove", change({}))).status).toBe(400);
+    expect((await post("/api/setup/tickets", change({ config: { boardId: "b" } }))).status).toBe(400);
+    expect((await post("/api/integrations", JSON.stringify({ name: "x" }))).status).toBe(405);
+    expect(seen.length).toBe(before);
+  });
+
   it("sends on only the decision, with the token the page never sees", async () => {
     const response = await post(`/api/executions/${id}/approvals/publish`, JSON.stringify({ approved: false, snapshotHash: hash, comment: "no", revise: true }));
     expect(response.status).toBe(200);

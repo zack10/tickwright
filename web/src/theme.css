@@ -346,3 +346,15 @@ p.change { padding: 11px 0; }
 .statuses button[aria-pressed="true"] .count { background: var(--surface); color: var(--text); }
 [id^="cost-"] { scroll-margin-top: 60px; }
 .lastsection { min-height: calc(100vh - 110px); }
+.form .saved { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding-bottom: 14px; border-bottom: 1px solid var(--border); }
+.form .saved:last-child { padding-bottom: 0; border-bottom: 0; }
+.form .saved dl { margin: 0; display: flex; flex-direction: column; gap: 4px; font-size: 13px; }
+.form .saved dl div { display: flex; flex-wrap: wrap; gap: 6px; }
+.form .saved dt { color: var(--muted); }
+.form .saved dt::after { content: ":"; }
+.form .saved dd { margin: 0; overflow-wrap: anywhere; }
+.form .choices { display: flex; flex-wrap: wrap; gap: 8px; }
+.form .field > strong { font-size: 13px; }
+.form .field { display: flex; flex-direction: column; gap: 6px; font-size: 13px; }
+.form fieldset { margin: 0; padding: 0; border: 0; display: flex; flex-direction: column; }
+.form legend { padding: 0; margin-bottom: 4px; font-weight: 600; font-size: 13px; }

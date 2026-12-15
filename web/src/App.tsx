@@ -5,6 +5,7 @@ import { Icon } from "./shared/Icon";
 import { PricesScreen } from "./cost/PricesScreen";
 import { ModelScreen } from "./setup/ModelScreen";
 import { GitHubScreen } from "./setup/GitHubScreen";
+import { TicketsScreen } from "./setup/TicketsScreen";
 import { RunScreen } from "./runs/RunScreen";
 import { RunsScreen } from "./runs/RunsScreen";
 import { useRead } from "./shared/api";
@@ -32,7 +33,8 @@ export const App = () => {
   const onNew = hash === "#/whats-new";
   const onModel = hash === "#/setup/model";
   const onGitHub = hash === "#/setup/github";
-  const onSetup = hash === "#/setup" || onModel || onGitHub;
+  const onTickets = hash === "#/setup/tickets";
+  const onSetup = hash === "#/setup" || onModel || onGitHub || onTickets;
   // GitHub sends the browser back to the bare address with a query: its screen reads it.
   useEffect(() => {
     if (/[?&](code|setup_action|installation_id)=/.test(window.location.search)) window.location.hash = "#/setup/github";
@@ -73,7 +75,7 @@ export const App = () => {
           <Icon name={theme === "dark" ? "sun" : "moon"} size={20} />
         </button>
       </header>
-      {runId ? <RunScreen key={runId} id={runId} /> : onModel ? <ModelScreen /> : onGitHub ? <GitHubScreen /> : onSetup ? <SetupScreen status={setup} /> : onPrices ? <PricesScreen /> : onCost ? <CostScreen /> : onNew ? <WhatsNewScreen /> : <RunsScreen />}
+      {runId ? <RunScreen key={runId} id={runId} /> : onModel ? <ModelScreen /> : onGitHub ? <GitHubScreen /> : onTickets ? <TicketsScreen /> : onSetup ? <SetupScreen status={setup} /> : onPrices ? <PricesScreen /> : onCost ? <CostScreen /> : onNew ? <WhatsNewScreen /> : <RunsScreen />}
     </>
   );
 };

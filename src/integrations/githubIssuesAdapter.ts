@@ -2,6 +2,7 @@ import { Prisma } from "@prisma/client";
 import axios from "axios";
 import crypto from "node:crypto";
 import { z } from "zod";
+import { AppError } from "../errors/AppError";
 import { getAllPages, getInstallationToken } from "./githubApp";
 import { IssueTrackerAdapter, NormalizedWorkItem, TrackerComment } from "./types";
 
@@ -93,6 +94,23 @@ export const githubIssuesAdapter: IssueTrackerAdapter = {
   type: "GITHUB_ISSUES",
   externalSystem: "GITHUB_ISSUES",
   configSchema: githubIssuesConfigSchema,
+  setup: {
+    name: "GitHub Issues",
+    fields: async () => ({
+      more: false,
+      fields: [{ key: "eligibleLabel", label: "Pick up issues with the label", kind: "text", help: "The issues of the repository chosen above. Add this label to an issue on GitHub." }],
+    }),
+    config: (values, repository) => {
+      if (repository.provider !== "GITHUB" || !repository.installationId) throw AppError.badRequest("GitHub Issues needs a repository connected on GitHub");
+      const label = typeof values.eligibleLabel === "string" ? values.eligibleLabel.trim() : "";
+      return { installationId: repository.installationId, owner: repository.owner, repo: repository.name, eligibleLabel: label, repositoryId: repository.id };
+    },
+    source: (config) => `${String(config.owner)}/${String(config.repo)} ${String(config.eligibleLabel)}`.toLowerCase(),
+    describe: async (config) => [
+      { label: "Issues of", value: `${String(config.owner)}/${String(config.repo)}` },
+      { label: "Label", value: String(config.eligibleLabel) },
+    ],
+  },
 
   async fetchEligibleItems(rawConfig) {
     const config = rawConfig as unknown as GithubIssuesConfig;

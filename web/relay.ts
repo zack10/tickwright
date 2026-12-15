@@ -1,5 +1,5 @@
 // The only way the page reaches the API. The token stays in this Node process. The page reads, and
-// it makes two kinds of change: deciding an approval, and the setup screens' model and GitHub. Nothing
+// it makes two kinds of change: deciding an approval, and the setup screens' model, GitHub and tickets. Nothing
 // else is passed on, even if its code tries.
 import type { IncomingMessage, ServerResponse } from "node:http";
 
@@ -17,7 +17,7 @@ const READS = [
   new RegExp("^/health$"),
   new RegExp("^/api/repositories$"),
   // Which setup steps are done, as yes or no only.
-  new RegExp("^/api/setup(/model|/github)?$"),
+  new RegExp("^/api/setup(/model|/github|/tickets)?$"),
   new RegExp(`^/api/executions\\?workItemId=${ID}$`),
   new RegExp(`^/api/executions/tickets(\\?${TICKETS}(&${TICKETS}){0,3})?$`),
   new RegExp(`^/api/executions/${ID}(/tool-calls|/diff)?$`),
@@ -28,6 +28,10 @@ const SETUP: Array<[RegExp, string[]]> = [
   [/^\/api\/setup\/(model|models)$/, ["provider", "model", "apiKey"]],
   [/^\/api\/setup\/github\/app$/, ["code", "appId", "privateKey"]],
   [/^\/api\/setup\/github\/repository$/, ["installationId", "owner", "name"]],
+  [/^\/api\/setup\/tickets\/fields$/, ["source", "repositoryId", "values"]],
+  [/^\/api\/setup\/tickets\/check$/, ["source", "repositoryId", "values", "approvers"]],
+  [/^\/api\/setup\/tickets$/, ["source", "repositoryId", "values", "approvers", "confirmed"]],
+  [/^\/api\/setup\/tickets\/remove$/, ["id"]],
 ];
 const setupFields = (url: string) => SETUP.find(([path]) => path.test(url))?.[1];
 // A site that points its own domain at this machine sends its own name here.
@@ -64,12 +68,16 @@ export const decisionOf = (raw: string) => {
   return { approved, snapshotHash, comment, revise };
 };
 
-/** The fields of a setup request, each a string, or null when the body is anything else. */
+// A tracker's answers: one level of names, each a text or a list of texts.
+const isText = (value: unknown) => typeof value === "string" || (Array.isArray(value) && value.every((item) => typeof item === "string"));
+const isAnswers = (value: unknown) => !!value && typeof value === "object" && !Array.isArray(value) && Object.values(value).every(isText);
+
+/** The fields of a setup request, each a string (`values`: a tracker's answers), or null when the body is anything else. */
 export const setupOf = (raw: string, fields: string[]) => {
   try {
     const body: unknown = JSON.parse(raw);
     if (!body || typeof body !== "object" || Array.isArray(body)) return null;
-    return Object.entries(body).every(([name, value]) => fields.includes(name) && typeof value === "string") ? body : null;
+    return Object.entries(body).every(([name, value]) => fields.includes(name) && (name === "values" ? isAnswers(value) : typeof value === "string")) ? body : null;
   } catch {
     return null;
   }

@@ -13,6 +13,10 @@ Prompt files keep their own versions (`src/prompts/execution/*.vN.md`).
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-15
+
+Everything a new install needs is now set up from the web page: the model, GitHub, where tickets come from, and who may ask for changes. One database migration (where a GitHub App made by the page keeps its key) applies on start. The API now turns off an older ticket source when a new one would pick up the same tickets, which callers of `POST /api/integrations` may notice.
+
 ### Added
 
 - **An easier first start.** `sh scripts/setup.sh` creates the passwords and keys and starts everything, and a Setup page shows what is left to set up.
@@ -236,7 +240,8 @@ First tagged version. It covers roadmap Phases 0–3 and the Phase 4 work done s
 - A failed model listing (`GET /api/llm/models`, `POST /api/llm/discover`) answers 502 `BAD_GATEWAY` with the provider's message instead of a generic 500.
 - An MCP resource type without a connector fails with an error instead of returning a simulated success.
 
-[Unreleased]: https://github.com/zack10/tickwright/compare/v0.3.2...HEAD
+[Unreleased]: https://github.com/zack10/tickwright/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/zack10/tickwright/compare/v0.3.2...v0.4.0
 [0.3.2]: https://github.com/zack10/tickwright/compare/v0.3.1...v0.3.2
 [0.3.1]: https://github.com/zack10/tickwright/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/zack10/tickwright/compare/v0.2.0...v0.3.0

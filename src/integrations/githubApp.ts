@@ -335,6 +335,12 @@ export const getReviewFeedback = async (installationId: string, owner: string, r
 const githubConfigSchema = z.object({ installationId: z.string().min(1) });
 
 /** The connection's installation, else the column repositories had before connections. */
+/** Logins of the people with access to a repository. */
+export const getCollaborators = async (installationId: string, owner: string, repo: string) => {
+  const headers = { Authorization: `Bearer ${await getInstallationToken(installationId)}`, Accept: "application/vnd.github+json" };
+  return (await getAllPages<{ login: string }>(`https://api.github.com/repos/${owner}/${repo}/collaborators`, headers)).map((person) => person.login);
+};
+
 const installationOf = ({ repository, config }: SourceControlTarget) => {
   const installationId = githubConfigSchema.safeParse(config).data?.installationId ?? repository.githubInstallationId;
   if (!installationId)
@@ -369,4 +375,5 @@ export const githubSourceControl: SourceControlAdapter = {
     getReviewFeedback(installationOf(target), target.repository.owner, target.repository.name, number),
   replyToReviewComment: async (target, number, commentId, body) =>
     replyToReviewComment(installationOf(target), target.repository.owner, target.repository.name, number, commentId, body),
+  collaborators: async (target) => getCollaborators(installationOf(target), target.repository.owner, target.repository.name),
 };

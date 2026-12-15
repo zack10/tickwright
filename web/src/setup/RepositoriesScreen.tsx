@@ -1,5 +1,6 @@
-import { useState } from "react";
+import { FormEvent, useEffect, useState } from "react";
 import { send, useRead } from "../shared/api";
+import { People, Person } from "./People";
 import { Repository, stateOf } from "./repositories";
 
 /** What would be approved, in full: these commands run in every later run of the repository. */
@@ -17,9 +18,74 @@ const Proposal = ({ environment }: { environment: NonNullable<Repository["enviro
   </dl>
 );
 
+const names = (text: string) => text.split(",").map((name) => name.trim()).filter(Boolean);
+
+/** Who is listed now; with no reviewer, nothing on the pull request reaches the agent (feedbackIntake.ts). */
+const Feedback = ({ repository }: { repository: Repository }) => (
+  <dl>
+    <div><dt>Can ask for changes on its pull requests</dt><dd>{repository.reviewers.map((name) => `@${name}`).join(", ") || "No one: comments, bot findings and failed checks on its pull requests are not read"}</dd></div>
+    {repository.reviewers.length > 0 && <div><dt>Review bots whose findings are answered</dt><dd>{repository.reviewBots.join(", ") || "none"}</dd></div>}
+  </dl>
+);
+
+const FeedbackForm = ({ repository, onSaved, onCancel }: { repository: Repository; onSaved: () => void; onCancel: () => void }) => {
+  const [people, setPeople] = useState<Person[] | null>();
+  const [reviewers, setReviewers] = useState(repository.reviewers);
+  const [typed, setTyped] = useState(repository.reviewers.join(", "));
+  const [bots, setBots] = useState(repository.reviewBots.join(", "));
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    send<{ people?: Person[] }>("/api/setup/repositories/people", { repositoryId: repository.id }).then(
+      (found) => setPeople(found.people ?? null),
+      () => setPeople(null),
+    );
+  }, [repository.id]);
+
+  const save = async (event: FormEvent) => {
+    event.preventDefault();
+    setBusy(true);
+    setError("");
+    try {
+      await send("/api/setup/repositories/reviewers", { repositoryId: repository.id, reviewers: people ? reviewers : names(typed), reviewBots: names(bots) });
+      onSaved();
+    } catch (failure) {
+      setError((failure as Error).message);
+      setBusy(false);
+    }
+  };
+
+  return (
+    <form className="saved" onSubmit={save}>
+      <div className="field">
+        <strong>Who can ask for changes on its pull requests</strong>
+        {people === undefined ? (
+          <p className="muted">Reading who has access…</p>
+        ) : people ? (
+          <People people={people} chosen={reviewers} onChange={setReviewers} label="Search reviewers" />
+        ) : (
+          <input type="text" aria-label="Who can ask for changes on its pull requests" placeholder="User names, separated by commas" value={typed} onChange={(event) => setTyped(event.target.value)} />
+        )}
+        <p className="muted">Their reviews and comments on the agent's pull request start a new round of changes. Anyone else's are ignored. With no one here, nothing on the pull request is read.</p>
+      </div>
+      <div className="field">
+        <strong>Review bots whose findings are answered</strong>
+        <input type="text" aria-label="Review bots" placeholder="Bot names, separated by commas" value={bots} onChange={(event) => setBots(event.target.value)} />
+        <p className="muted">Their names as GitHub shows them, such as devin-ai-integration[bot]. Read only while at least one person is listed above.</p>
+      </div>
+      {error && <p role="alert" className="notice danger">{error}</p>}
+      <div className="choices">
+        <button type="submit" className="action primary" disabled={busy || people === undefined}>Save</button>
+        <button type="button" className="action" onClick={onCancel}>Cancel</button>
+      </div>
+    </form>
+  );
+};
+
 export const RepositoriesScreen = () => {
   const [version, setVersion] = useState(0);
   const [open, setOpen] = useState("");
+  const [editing, setEditing] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const read = useRead<Repository[]>("/api/setup/repositories", null, version);
@@ -64,8 +130,17 @@ export const RepositoriesScreen = () => {
                   {source.error && <p className="notice danger">{source.error}</p>}
                 </div>
               ))}
-              <a href={`#/setup/tickets/${repository.id}`}>{repository.sources.length ? "Ticket settings" : "Choose a ticket source"}</a>
+              <a href={`#/repositories/${repository.id}/tickets`}>{repository.sources.length ? "Ticket settings" : "Choose a ticket source"}</a>
             </div>
+            {editing === repository.id ? (
+              <FeedbackForm repository={repository} onCancel={() => setEditing("")} onSaved={() => { setEditing(""); setVersion((current) => current + 1); }} />
+            ) : (
+              <div className="saved">
+                <strong>Pull request feedback</strong>
+                <Feedback repository={repository} />
+                <button type="button" className="action" onClick={() => setEditing(repository.id)}>Change who is listed</button>
+              </div>
+            )}
             {repository.environment &&
               (open === repository.id ? (
                 <div className="saved">

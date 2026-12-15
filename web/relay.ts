@@ -32,6 +32,8 @@ const SETUP: Array<[RegExp, string[]]> = [
   [/^\/api\/setup\/tickets\/check$/, ["source", "repositoryId", "values", "approvers"]],
   [/^\/api\/setup\/tickets$/, ["source", "repositoryId", "values", "approvers", "confirmed"]],
   [/^\/api\/setup\/tickets\/remove$/, ["id"]],
+  [/^\/api\/setup\/repositories\/people$/, ["repositoryId"]],
+  [/^\/api\/setup\/repositories\/reviewers$/, ["repositoryId", "reviewers", "reviewBots"]],
   // Approving the environment a run proposed: only the hash of what the page showed.
   [/^\/api\/repositories\/[0-9a-f-]{36}\/environment\/approve$/, ["proposalHash"]],
 ];
@@ -74,12 +76,16 @@ export const decisionOf = (raw: string) => {
 const isText = (value: unknown) => typeof value === "string" || (Array.isArray(value) && value.every((item) => typeof item === "string"));
 const isAnswers = (value: unknown) => !!value && typeof value === "object" && !Array.isArray(value) && Object.values(value).every(isText);
 
-/** The fields of a setup request, each a string (`values`: a tracker's answers), or null when the body is anything else. */
+// Fields that are lists of names.
+const LISTS = ["reviewers", "reviewBots"];
+
+/** The fields of a setup request, each a string (`values`: a tracker's answers; LISTS: texts), or null when the body is anything else. */
 export const setupOf = (raw: string, fields: string[]) => {
   try {
     const body: unknown = JSON.parse(raw);
     if (!body || typeof body !== "object" || Array.isArray(body)) return null;
-    return Object.entries(body).every(([name, value]) => fields.includes(name) && (name === "values" ? isAnswers(value) : typeof value === "string")) ? body : null;
+    const fits = (name: string, value: unknown) => (name === "values" ? isAnswers(value) : LISTS.includes(name) ? Array.isArray(value) && isText(value) : typeof value === "string");
+    return Object.entries(body).every(([name, value]) => fields.includes(name) && fits(name, value)) ? body : null;
   } catch {
     return null;
   }

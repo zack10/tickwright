@@ -34,10 +34,13 @@ export const App = () => {
   const onNew = hash === "#/whats-new";
   const onModel = hash === "#/setup/model";
   const onGitHub = hash === "#/setup/github";
-  const tickets = /^#\/setup\/tickets(?:\/([0-9a-f-]{36}))?$/.exec(hash);
-  const onTickets = tickets !== null;
-  const onSetup = hash === "#/setup" || onModel || onGitHub || onTickets;
-  const onRepositories = hash === "#/repositories";
+  const onSetupTickets = hash === "#/setup/tickets";
+  // One repository's ticket settings live under Repositories; the old #/setup/tickets/<id> address still opens them.
+  const repositoryTickets = /^#\/(?:repositories\/([0-9a-f-]{36})\/tickets|setup\/tickets\/([0-9a-f-]{36}))$/.exec(hash);
+  const only = repositoryTickets?.[1] ?? repositoryTickets?.[2];
+  const onTickets = onSetupTickets || only !== undefined;
+  const onSetup = hash === "#/setup" || onModel || onGitHub || onSetupTickets;
+  const onRepositories = hash === "#/repositories" || only !== undefined;
   // GitHub sends the browser back to the bare address with a query: its screen reads it.
   useEffect(() => {
     if (/[?&](code|setup_action|installation_id)=/.test(window.location.search)) window.location.hash = "#/setup/github";
@@ -85,7 +88,7 @@ export const App = () => {
           </button>
         </div>
       </header>
-      {runId ? <RunScreen key={runId} id={runId} /> : onModel ? <ModelScreen /> : onGitHub ? <GitHubScreen /> : onTickets ? <TicketsScreen key={hash} only={tickets[1]} /> : onRepositories ? <RepositoriesScreen /> : onSetup ? <SetupScreen status={setup} /> : onPrices ? <PricesScreen /> : onCost ? <CostScreen /> : onNew ? <WhatsNewScreen /> : <RunsScreen />}
+      {runId ? <RunScreen key={runId} id={runId} /> : onModel ? <ModelScreen /> : onGitHub ? <GitHubScreen /> : onTickets ? <TicketsScreen key={hash} only={only} /> : onRepositories ? <RepositoriesScreen /> : onSetup ? <SetupScreen status={setup} /> : onPrices ? <PricesScreen /> : onCost ? <CostScreen /> : onNew ? <WhatsNewScreen /> : <RunsScreen />}
     </>
   );
 };

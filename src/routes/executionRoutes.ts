@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { IntegrationType } from '@prisma/client';
 import { z } from 'zod';
-import { approve, cancel, retry, createIntegration, createPlan, createRepository, getExecution, updateRepository, approveEnvironment, getDiff, getToolCalls, getWorkItem,listExecutions, listIntegrations, listRepositories, listTickets, getSetupStatus, getSetupModel, listSetupModels, saveSetupModel, getSetupGithub, saveSetupGithubApp, connectSetupRepository, getSetupTickets, listSetupTicketFields, saveSetupTickets, checkSetupTickets, removeSetupTickets, getSetupRepositories, listWorkItems, startExecution, syncIntegration, updateIntegration } from '../controllers/executionController';
+import { approve, cancel, retry, createIntegration, createPlan, createRepository, getExecution, updateRepository, approveEnvironment, getDiff, getToolCalls, getWorkItem,listExecutions, listIntegrations, listRepositories, listTickets, getSetupStatus, getSetupModel, listSetupModels, saveSetupModel, getSetupGithub, saveSetupGithubApp, connectSetupRepository, getSetupTickets, listSetupTicketFields, saveSetupTickets, checkSetupTickets, removeSetupTickets, getSetupRepositories, listSetupRepositoryPeople, saveSetupReviewers, listWorkItems, startExecution, syncIntegration, updateIntegration } from '../controllers/executionController';
 import { validate } from '../middleware/validate';
 import { TOOL_OUTPUT_CEILINGS } from '../services/sandbox/tools';
 import { verificationConfigSchema } from '../services/toolchain';
@@ -40,6 +40,8 @@ router.post('/setup/github/app', validate(z.object({ body: z.union([z.object({ c
 router.post('/setup/github/repository', validate(z.object({ body: z.object({ installationId: z.string().regex(/^[0-9]{1,20}$/), owner: repoName, name: repoName }).strict() })), connectSetupRepository);
 const ticketAnswers = { source: z.nativeEnum(IntegrationType), repositoryId: uuid, values: z.record(z.union([z.string().max(500), z.array(z.string().max(200)).max(20)])) };
 router.get('/setup/repositories', getSetupRepositories);
+router.post('/setup/repositories/people', validate(z.object({ body: z.object({ repositoryId: uuid }).strict() })), listSetupRepositoryPeople);
+router.post('/setup/repositories/reviewers', validate(z.object({ body: z.object({ repositoryId: uuid, reviewers: reviewersSchema, reviewBots: reviewersSchema }).strict() })), saveSetupReviewers);
 router.get('/setup/tickets', getSetupTickets);
 router.post('/setup/tickets/fields', validate(z.object({ body: z.object(ticketAnswers).strict() })), listSetupTicketFields);
 router.post('/setup/tickets/check', validate(z.object({ body: z.object({ ...ticketAnswers, approvers: z.string().max(500) }).strict() })), checkSetupTickets);

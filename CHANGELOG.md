@@ -20,6 +20,7 @@ Prompt files keep their own versions (`src/prompts/execution/*.vN.md`).
 - **Connect GitHub from the web page.** Create the GitHub App with a button, or paste the ID and key of one you have, then tick the repositories to work on. A database migration adds where the app's key is stored.
 - **Connect Trello or GitHub Issues from the web page.** Choose where tickets come from, the label that marks them and who may approve by commenting. Trello boards, labels and lists are picked from your account. Before saving, the page shows how many tickets carry the label and asks you to confirm; a saved source can be removed.
 - **A Repositories page.** Every connected repository with where its tickets come from and what it needs from you, including approving the setup and checks a run proposed. A Setup button in the page header opens the setup steps from anywhere.
+- **Choose who can ask for changes on a pull request from the web page.** On the Repositories page, pick each repository's reviewers from the people with access to it, and list the review bots whose findings the agent answers. Until now both could only be set through the API.
 - **GitHub Issues offers its labels and who can approve.** When connecting GitHub Issues, the label is picked from the repository's labels and approvers from its collaborators, as on Trello. If GitHub will not list them, they are typed as before.
 - **A Canceled filter on the Runs list.** Rejected and canceled runs have their own filter and no longer count as Done. The filters on Runs and Cost have icons.
 

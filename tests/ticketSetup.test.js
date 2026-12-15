@@ -86,6 +86,23 @@ test("GitHub Issues takes its installation and repository from the server, not t
   assert.deepStrictEqual([stored.installationId, stored.owner, stored.repo, stored.repositoryId], ["7", "Acme", "shop", repoId]);
 });
 
+test("GitHub Issues offers the repository's labels and collaborators, and typed answers when GitHub will not list them", async () => {
+  axios.get = async (url) => {
+    if (url.endsWith("/repos/Acme/shop/labels")) return { data: [{ name: "agent" }, { name: "a,b" }] };
+    assert.match(url, /\/repos\/Acme\/shop\/collaborators$/);
+    return { data: [{ login: "sam" }, { login: "kim" }] };
+  };
+  const { fields, people } = await ticketFields({ source: "GITHUB_ISSUES", repositoryId: repoId, values: {} });
+  assert.deepStrictEqual([fields[0].kind, fields[0].options], ["select", [{ value: "agent", label: "agent" }]], "a label with a comma cannot be filtered on");
+  assert.deepStrictEqual(people, [{ value: "sam", label: "sam" }, { value: "kim", label: "kim" }]);
+  axios.get = async () => {
+    throw Object.assign(new Error("Resource not accessible by integration"), { response: { status: 403 } });
+  };
+  const refused = await ticketFields({ source: "GITHUB_ISSUES", repositoryId: repoId, values: {} });
+  assert.equal(refused.people, undefined);
+  assert.deepStrictEqual([refused.fields[0].key, refused.fields[0].kind], ["eligibleLabel", "text"]);
+});
+
 test("removing a source disables it, and only a ticket source can be removed", async () => {
   await assert.rejects(removeTickets({ id: "no-such-id" }), /No such ticket source/);
   await removeTickets({ id: "c" });

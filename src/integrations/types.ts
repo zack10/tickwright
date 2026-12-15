@@ -160,6 +160,9 @@ export interface SourceControlAdapter {
 /** What the setup page has been told so far, by field key. */
 export type SetupValues = Record<string, string | string[] | undefined>;
 
+/** The repository chosen on the setup page, where changes are made. */
+export type SetupRepository = { id: string; owner: string; name: string; provider: IntegrationType; installationId?: string | null };
+
 /** One question of the setup page; the page knows the kinds, not the tracker. */
 export interface SetupField {
   key: string;
@@ -181,9 +184,9 @@ export interface IssueTrackerAdapter {
     name: string;
     /** What to ask next; `more` when answering it brings further questions. Reads choices only, never tickets.
      *  `people`: who could approve; the page then offers only them. Without it, names are typed. */
-    fields(values: SetupValues): Promise<{ fields: SetupField[]; more: boolean; people?: Array<{ value: string; label: string }> }>;
+    fields(values: SetupValues, repository: SetupRepository): Promise<{ fields: SetupField[]; more: boolean; people?: Array<{ value: string; label: string }> }>;
     /** A connection's config from the answers and the repository where changes are made. */
-    config(values: SetupValues, repository: { id: string; owner: string; name: string; provider: IntegrationType; installationId?: string | null }): Record<string, unknown>;
+    config(values: SetupValues, repository: SetupRepository): Record<string, unknown>;
     /** Where a connection picks tickets from: two with the same one would both act on a ticket. */
     source(config: Record<string, unknown>): string;
     /** A saved connection in words a person can check, without secrets. */

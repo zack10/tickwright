@@ -525,7 +525,10 @@ test("a ticket goes from the tracker to a completed draft PR through every stage
   assert.equal(followUp.baseSha, roundOneHead, "the round starts from the PR's head");
   assert.equal(followUp.branchName, `agent/${root.id}`);
   assert.match(ticketComments.join("\n"), /Working on your feedback \(round 1\)/);
-  assert.match(prComments[0].body, /Working on your feedback \(round 1\)[\s\S]*alice on the pull request: Also export subtract/);
+  assert.match(prComments.find((comment) => /Working on your feedback/.test(comment.body))?.body ?? "", /Working on your feedback \(round 1\)[\s\S]*alice on the pull request: Also export subtract/);
+  // Someone not listed is told, once, without their text.
+  assert.match(prComments[0].body, /^@mallory, only this repository's listed reviewers can ask for changes/);
+  assert.doesNotMatch(prComments[0].body, /\.env/);
   // The agent read the review quoted, with its line comment, and nothing from someone not listed.
   const agentPrompt = model.prompts.find((text) => text.includes("follow-up round 1 "));
   assert.ok(agentPrompt, "the run's prompts carry the follow-up note");
@@ -694,6 +697,8 @@ test("a ticket goes from the tracker to a completed draft PR through every stage
   await recordPullRequestOutcomes();
   await recordPullRequestOutcomes();
   assert.equal(prComments.filter((comment) => /merge conflict with `main`/.test(comment.body)).length, 1);
+  assert.equal(prComments.filter((comment) => /^@mallory, only/.test(comment.body)).length, 1, "polls see mallory's review again; told once");
+  assert.ok(!prComments.some((comment) => /^@(checker|linter)\[bot\]/.test(comment.body)), "a bot is never told");
   assert.equal(await prisma.execution.count({ where: followUpRound }), 6);
   conflict = undefined;
 

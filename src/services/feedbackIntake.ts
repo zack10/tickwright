@@ -4,7 +4,8 @@ import prisma, { json } from "../db";
 import { ReviewFeedback, IssueTrackerAdapter, ReviewLineComment } from "../integrations/types";
 import { SourceControl } from "../integrations/sourceControl";
 import { describeError } from "../utils/safeError";
-import { isAgentComment, isApprover } from "./ticketConversation";
+import { graphEvent } from "./agentGraph/agentCalls";
+import { isAgentComment, isApprover, signed } from "./ticketConversation";
 
 /*
  * Rules for untrusted text (roadmap Phase 7, limitation 23). Feedback on the
@@ -97,17 +98,46 @@ const botFindings = (executionId: string, review: ReviewFeedback): FeedbackRow[]
   }));
 };
 
-/** The listed reviewers' reviews and conversation comments, and listed bots' reviews, on an execution's open pull request. */
+const UNLISTED_EVENT = "UNLISTED_REVIEWER_TOLD";
+
+export const formatUnlistedComment = (author: string) =>
+  signed(`@${author}, only this repository's listed reviewers can ask for changes on this pull request, so your comments here are not passed to the agent. A listed reviewer can ask for the change instead.`);
+
+/**
+ * A person who reviewed or commented without being listed is told so once per pull request: silence read as
+ * a broken agent (the user, 2026-12-15). Their text is still never stored. Bots are never told: two could reply forever.
+ */
+const tellUnlisted = async (executionId: string, sourceControl: Pick<SourceControl, "commentOnPullRequest">, pullRequest: number, feedback: ReviewFeedback[], reviewers: string[]) => {
+  const authors = new Map<string, string>();
+  for (const review of feedback)
+    if (!review.authorIsBot && review.author && !isListedReviewer(review, reviewers) && !isAgentComment(review.body) && (review.body.trim() || review.comments.length))
+      authors.set(review.author.toLowerCase(), review.author);
+  for (const [key, author] of authors)
+    try {
+      if (await prisma.executionEvent.count({ where: { executionId, type: UNLISTED_EVENT, payload: { path: ["author"], equals: key } } })) continue;
+      await sourceControl.commentOnPullRequest(pullRequest, formatUnlistedComment(author));
+      await graphEvent(executionId, UNLISTED_EVENT, { author: key });
+    } catch (error) {
+      // The next poll tries again; a failed note must not stop listed reviewers' feedback.
+      console.error(`Unlisted reviewer note for execution ${executionId} failed: ${describeError(error)}`);
+    }
+};
+
+/**
+ * The listed reviewers' reviews and conversation comments, and listed bots' reviews, on an execution's open pull request.
+ * Read with no reviewer listed too, only to tell the people who commented that nothing reads them.
+ */
 export const collectReviewFeedback = async (
   execution: { id: string; repository: { reviewers: string[]; reviewBots?: string[] } },
-  sourceControl: Pick<SourceControl, "reviewFeedback">,
+  sourceControl: Pick<SourceControl, "reviewFeedback" | "commentOnPullRequest">,
   pullRequest: number,
 ) => {
-  const { reviewers } = execution.repository;
+  const reviewers = execution.repository.reviewers ?? [];
   const bots = execution.repository.reviewBots ?? [];
-  // Bots start nothing, so without a listed person no round would ever read them.
-  if (!reviewers?.length) return 0;
   const feedback = await sourceControl.reviewFeedback(pullRequest);
+  await tellUnlisted(execution.id, sourceControl, pullRequest, feedback, reviewers);
+  // Bots start nothing, so without a listed person no round would ever read them.
+  if (!reviewers.length) return 0;
   const reviews = feedback.filter((review) => isListedReviewer(review, reviewers));
   // A bot's conversation comments are status notes (CI summaries, badges), not reviews.
   const botReviews = feedback.filter((review) => !review.id.startsWith("comment:") && isListedBot(review, bots));

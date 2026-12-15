@@ -44,7 +44,7 @@ src/
     runView.ts              what the web page reads about one run: its tool calls and latest diff
     paging.ts               the pages the web page asks for: tickets of the Runs list, runs of the Cost table
     usageSummary.ts         what the Cost tab reads: tokens and dollars by day, model, purpose, repository and run (GET /api/llm/usage/summary); `summarize` is pure, prices come from `prices` on a provider profile
-    feedbackIntake.ts       stores approvers' ticket replies, listed reviewers' reviews and PR comments, listed review bots' findings (`reviewBots`, one per new line comment in an unresolved thread), and failed checks on open PRs (ExecutionFeedback); the rules for whose text is read
+    feedbackIntake.ts       stores approvers' ticket replies, listed reviewers' reviews and PR comments, listed review bots' findings (`reviewBots`, one per new line comment in an unresolved thread), and failed checks on open PRs (ExecutionFeedback); the rules for whose text is read; tells a person not listed, once per PR, that their comments are not read
     followUps.ts            starts a follow-up round on an open PR from stored feedback; how the feedback is quoted for the agent; the answers to review bots' findings (`replyToFindings`)
     pullRequestOutcomes.ts  records whether the agent's PRs were merged as written, edited or closed (PULL_REQUEST_OUTCOME, MERGED_DIFF); a closed PR that is open again, or was reopened and merged, is read again (`reopenClosedPullRequests`, row 107)
     setupSecrets.ts         encrypted setup and test secrets of a repository

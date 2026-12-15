@@ -26,6 +26,7 @@ Prompt files keep their own versions (`src/prompts/execution/*.vN.md`).
 ### Changed
 
 - **A tidier web page.** Drop-downs have their own arrow, large numbers have commas, the status filters show their counts as badges, and the menu no longer lists a page that does not exist yet.
+- **People whose pull request comments are ignored are told so.** Someone who reviews or comments on the agent's pull request without being one of the repository's listed reviewers now gets one reply on that pull request saying their comments are not passed to the agent, instead of silence. Bots are never answered, and the comment's text is still never read.
 - **A plan's changes to existing tests read like a diff on the web page.** The line as it is now sits above the line it would become, and long lines wrap.
 
 ### Fixed

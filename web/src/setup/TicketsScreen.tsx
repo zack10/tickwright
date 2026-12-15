@@ -30,11 +30,11 @@ const People = ({ people, chosen, onChange }: { people: NonNullable<Form["people
   const matches = wanted ? people.filter((person) => !chosen.includes(person.value) && `${person.label} ${person.value}`.toLowerCase().includes(wanted)) : [];
   return (
     <>
-      <input type="text" aria-label="Search members" placeholder="Type a name" autoComplete="off" value={typed} onChange={(event) => setTyped(event.target.value)} />
+      <input type="text" aria-label="Search people" placeholder="Type a name" autoComplete="off" value={typed} onChange={(event) => setTyped(event.target.value)} />
       <div className="choices">
         {matches.map((person) => (
           <button type="button" key={person.value} className="action" onClick={() => { onChange([...chosen, person.value]); setTyped(""); }}>
-            {person.label} (@{person.value})
+            {person.label === person.value ? `@${person.value}` : `${person.label} (@${person.value})`}
           </button>
         ))}
         {chosen.map((name) => (
@@ -43,7 +43,7 @@ const People = ({ people, chosen, onChange }: { people: NonNullable<Form["people
           </button>
         ))}
       </div>
-      {wanted && !matches.length && <p className="muted">No other member of the board matches.</p>}
+      {wanted && !matches.length && <p className="muted">No one else who can be chosen matches.</p>}
     </>
   );
 };

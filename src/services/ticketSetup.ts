@@ -65,8 +65,7 @@ export const ticketSetup = async () => {
 };
 
 export const ticketFields = async ({ source, repositoryId, values }: Answers) => {
-  await chosen(repositoryId);
-  return adapterFor(source).setup.fields(values);
+  return adapterFor(source).setup.fields(values, (await chosen(repositoryId)).repository);
 };
 
 /** Another enabled connection picking up the same tickets, in any project. */

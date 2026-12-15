@@ -157,11 +157,38 @@ export interface SourceControlAdapter {
  * tracker API; persistence and execution creation live in ingestionService.
  * `config` is the decrypted IntegrationConnection config.
  */
+/** What the setup page has been told so far, by field key. */
+export type SetupValues = Record<string, string | string[] | undefined>;
+
+/** One question of the setup page; the page knows the kinds, not the tracker. */
+export interface SetupField {
+  key: string;
+  label: string;
+  kind: "text" | "secret" | "select" | "many";
+  options?: Array<{ value: string; label: string }>;
+  help?: string;
+  link?: { label: string; url: string };
+  /** Changing it changes what the fields after it offer. */
+  reload?: boolean;
+}
+
 export interface IssueTrackerAdapter {
   type: IntegrationType;
   externalSystem: ExternalSystem;
   /** Validates a connection's config when it is created. */
   configSchema: ZodType;
+  setup: {
+    name: string;
+    /** What to ask next; `more` when answering it brings further questions. Reads choices only, never tickets.
+     *  `people`: who could approve; the page then offers only them. Without it, names are typed. */
+    fields(values: SetupValues): Promise<{ fields: SetupField[]; more: boolean; people?: Array<{ value: string; label: string }> }>;
+    /** A connection's config from the answers and the repository where changes are made. */
+    config(values: SetupValues, repository: { id: string; owner: string; name: string; provider: IntegrationType; installationId?: string | null }): Record<string, unknown>;
+    /** Where a connection picks tickets from: two with the same one would both act on a ticket. */
+    source(config: Record<string, unknown>): string;
+    /** A saved connection in words a person can check, without secrets. */
+    describe(config: Record<string, unknown>): Promise<Array<{ label: string; value: string }>>;
+  };
   fetchEligibleItems(config: Record<string, unknown>): Promise<TrackerFetchResult>;
   comment(
     config: Record<string, unknown>,

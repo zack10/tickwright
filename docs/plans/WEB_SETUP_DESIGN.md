@@ -1,6 +1,6 @@
 # Web setup: design
 
-Status: approved 2026-12-14; steps 1 to 3 of 5 built (the daily token limit stays in the configuration: `LLM_DAILY_TOKEN_LIMIT`). Screens: the "Tickwright web setup" design canvas.
+Status: approved 2026-12-14; steps 1 to 4 of 5 built (the daily token limit stays in the configuration: `LLM_DAILY_TOKEN_LIMIT`). Screens: the "Tickwright web setup" design canvas.
 
 ## Goal
 
@@ -55,4 +55,4 @@ Users and roles, sharing the page beyond this machine, Trello OAuth, other code 
 
 - GitHub's app manifest flow accepts a redirect to a page on `localhost`: confirmed 2026-12-14 on an empty install (app created, stored, one repository connected).
 - The permission list on the screen against what the code calls: confirmed 2026-12-14 (`APP_PERMISSIONS` in `integrations/githubAppSetup.ts`; `actions: read` is for job logs, commit statuses are not read).
-- How a Trello API key is obtained now, for the screen's help text.
+- How a Trello API key is obtained: confirmed 2026-12-15 from Atlassian's REST guides (a Power-Up's Trello Auth tab at `trello.com/apps/admin`, then `trello.com/1/authorize` for a token).

@@ -3,7 +3,8 @@ import axios from "axios";
 import crypto from "node:crypto";
 import { z } from "zod";
 import { AppError } from "../errors/AppError";
-import { IssueTrackerAdapter, NormalizedWorkItem, TrackerComment } from "./types";
+import { describeError } from "../utils/safeError";
+import { IssueTrackerAdapter, NormalizedWorkItem, SetupField, SetupValues, TrackerComment } from "./types";
 
 // Other keys (approvers) are the tracker-neutral settings; the route checks those.
 const trelloConfigSchema = z.object({
@@ -106,10 +107,78 @@ export const toWorkItems = (
       rawSnapshot: card as unknown as Prisma.InputJsonObject,
     }));
 
+const text = (value: SetupValues[string]) => (typeof value === "string" ? value.trim() : "");
+
+const read = async <T>(path: string, key: string, token: string, fields: string) => {
+  try {
+    return (await axios.get<T>(`https://api.trello.com/1${path}`, { params: { key, token, fields }, timeout: 15000 })).data;
+  } catch (error) {
+    console.warn(`Trello setup: ${describeError(error)}`);
+    throw AppError.badRequest("Trello did not accept that key and token");
+  }
+};
+
+/** The key and token first, then the account's boards, then the chosen board's labels and lists. */
+const setupFields = async (values: SetupValues) => {
+  const key = text(values.apiKey);
+  const token = text(values.token);
+  const fields: SetupField[] = [
+    { key: "apiKey", label: "Trello API key", kind: "secret", help: "Create a Power-Up, open its Trello Auth tab and generate a new API key.", link: { label: "Open Trello's app page", url: "https://trello.com/apps/admin" } },
+    {
+      key: "token",
+      label: "Trello token",
+      kind: "secret",
+      // Comments need write; a token that expires would stop the polling without anyone noticing.
+      ...(key ? { link: { label: "Get a token from Trello", url: `https://trello.com/1/authorize?expiration=never&scope=read,write&response_type=token&key=${encodeURIComponent(key)}` } } : { help: "Enter the key and continue to get the link for your token." }),
+    },
+  ];
+  if (!key || !token) return { fields, more: true };
+  const boards = await read<Array<{ id: string; name: string }>>("/members/me/boards", key, token, "name");
+  fields.push({ key: "boardId", label: "Board", kind: "select", reload: true, options: boards.map((board) => ({ value: board.id, label: board.name })) });
+  const boardId = text(values.boardId);
+  if (!boards.some((board) => board.id === boardId)) return { fields, more: true };
+  const board = `/boards/${encodeURIComponent(boardId)}`;
+  const [labels, lists, members] = await Promise.all([
+    read<Array<{ name: string }>>(`${board}/labels`, key, token, "name"),
+    read<Array<{ name: string }>>(`${board}/lists`, key, token, "name"),
+    read<Array<{ username: string; fullName: string }>>(`${board}/members`, key, token, "fullName,username"),
+  ]);
+  const named = (items: Array<{ name: string }>) => items.filter((item) => item.name).map((item) => ({ value: item.name, label: item.name }));
+  fields.push(
+    { key: "eligibleLabel", label: "Pick up cards with the label", kind: "select", options: named(labels), help: "Only named labels are listed." },
+    { key: "eligibleLists", label: "In these lists", kind: "many", options: named(lists) },
+  );
+  return { fields, more: false, people: members.map((member) => ({ value: member.username, label: member.fullName })) };
+};
+
 export const trelloAdapter: IssueTrackerAdapter = {
   type: "TRELLO",
   externalSystem: "TRELLO",
   configSchema: trelloConfigSchema,
+  setup: {
+    name: "Trello",
+    fields: setupFields,
+    config: (values, repository) => ({
+      apiKey: text(values.apiKey),
+      token: text(values.token),
+      boardId: text(values.boardId),
+      eligibleLabel: text(values.eligibleLabel),
+      eligibleLists: values.eligibleLists ?? [],
+      repositoryId: repository.id,
+    }),
+    // shortcut: compares full board ids, which the page always stores; normalise if a connection made by API holds a short link.
+    source: (config) => `${String(config.boardId)} ${String(config.eligibleLabel).toLowerCase()}`,
+    describe: async (config) => {
+      const { apiKey, token, boardId, eligibleLabel, eligibleLists } = asConfig(config);
+      // The id still says which board when Trello cannot be asked for its name.
+      const board = await read<{ name: string }>(`/boards/${encodeURIComponent(boardId)}`, apiKey, token, "name").then((found) => found.name, () => boardId);
+      return [
+        { label: "Board", value: board },
+        { label: "Label", value: eligibleLabel },
+        { label: "Lists", value: (eligibleLists ?? []).join(", ") },
+      ];
+    },
+  },
 
   async fetchEligibleItems(rawConfig) {
     const config = asConfig(rawConfig);

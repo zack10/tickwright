@@ -24,6 +24,7 @@ import { sealSetupSecrets, sealTestSecrets } from "../services/setupSecrets";
 import { setupStatus } from "../services/setupStatus";
 import { modelSetting, modelsFor, saveModel } from "../services/modelSetup";
 import { connectRepository, githubSetup, saveGithubApp } from "../services/githubSetup";
+import { checkTickets, removeTickets, saveTickets, ticketFields, ticketSetup } from "../services/ticketSetup";
 import {
   openIntegrationConfig,
   redactIntegration,
@@ -157,6 +158,26 @@ export const saveSetupGithubApp = asyncHandler(async (req: Request, res: Respons
 
 export const connectSetupRepository = asyncHandler(async (req: Request, res: Response) => {
   res.json(await connectRepository(req.body));
+});
+
+export const getSetupTickets = asyncHandler(async (_req: Request, res: Response) => {
+  res.json(await ticketSetup());
+});
+
+export const listSetupTicketFields = asyncHandler(async (req: Request, res: Response) => {
+  res.json(await ticketFields(req.body));
+});
+
+export const saveSetupTickets = asyncHandler(async (req: Request, res: Response) => {
+  res.json(await saveTickets(req.body));
+});
+
+export const checkSetupTickets = asyncHandler(async (req: Request, res: Response) => {
+  res.json(await checkTickets(req.body));
+});
+
+export const removeSetupTickets = asyncHandler(async (req: Request, res: Response) => {
+  res.json(await removeTickets(req.body));
 });
 
 export const listRepositories = asyncHandler(

@@ -8,6 +8,7 @@
 
 **Secrets**
 - A GitHub App stored by the setup page (ID and private key) is encrypted at rest and never returned.
+- Tracker keys entered on the setup page are stored as any integration credential: encrypted, never returned.
 - Agent API keys (`config.apiKey`, and those in `config.reviewer` and `config.models`) and integration credentials are encrypted at rest (`ENCRYPTION_KEY`) and redacted from API responses. An agent update (`PUT /api/agents/:id`) keeps every stored key it does not mention; `"apiKey": null` removes one.
 - Logged errors omit query strings and headers (`describeError()`), so provider keys and tokens are not written to logs.
 - Raw LLM output is not stored unless `STORE_RAW_LLM_OUTPUT=true`.

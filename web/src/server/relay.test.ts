@@ -70,6 +70,15 @@ describe("deciding an approval through the relay", () => {
     expect(seen.length).toBe(before);
   });
 
+  it("passes an environment approval with its hash and nothing else", async () => {
+    const url = "/api/repositories/11111111-1111-4111-8111-111111111111/environment/approve";
+    expect((await post(url, JSON.stringify({ proposalHash: "h" }))).status).toBe(200);
+    const before = seen.length;
+    expect((await post(url, JSON.stringify({ proposalHash: "h", image: "x" }))).status).toBe(400);
+    expect((await post("/api/repositories/11111111-1111-4111-8111-111111111111", JSON.stringify({ proposalHash: "h" }))).status).toBe(405);
+    expect(seen.length).toBe(before);
+  });
+
   it("sends on only the decision, with the token the page never sees", async () => {
     const response = await post(`/api/executions/${id}/approvals/publish`, JSON.stringify({ approved: false, snapshotHash: hash, comment: "no", revise: true }));
     expect(response.status).toBe(200);

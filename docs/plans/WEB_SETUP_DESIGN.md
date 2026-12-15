@@ -1,6 +1,6 @@
 # Web setup: design
 
-Status: approved 2026-12-14; steps 1 to 4 of 5 built (the daily token limit stays in the configuration: `LLM_DAILY_TOKEN_LIMIT`). Screens: the "Tickwright web setup" design canvas.
+Status: approved 2026-12-14; all 5 steps built (the daily token limit stays in the configuration: `LLM_DAILY_TOKEN_LIMIT`). Screens: the "Tickwright web setup" design canvas.
 
 ## Goal
 

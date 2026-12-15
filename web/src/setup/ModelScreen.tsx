@@ -51,7 +51,7 @@ export const ModelScreen = () => {
 
   return (
     <main className="narrow">
-      <p className="crumbs"><a href="#/setup">← Get started</a></p>
+      <p className="crumbs"><a href="#/setup">← Setup</a></p>
       <h1>Add a model</h1>
       <p className="muted">The key is stored encrypted on your server and never shown again.</p>
       {stored && stored.otherProjects > 0 && <p className="notice warn">This sets the model of the project "default". Your other projects keep their own.</p>}

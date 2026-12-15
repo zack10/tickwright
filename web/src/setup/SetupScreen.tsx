@@ -22,7 +22,7 @@ export const SetupScreen = ({ status }: { status?: SetupStatus }) => {
   const left = status ? STEPS.filter(([key]) => !status[key]).length : 0;
   return (
     <main className="narrow">
-      <h1>Get started</h1>
+      <h1>Setup</h1>
       <p className="muted">{!status ? "Reading…" : left ? `${left} ${left === 1 ? "thing" : "things"} left before Tickwright can take its first ticket.` : "Everything is set up. Tickwright can take tickets."}</p>
       <ol className="setup">
         <li className="card">

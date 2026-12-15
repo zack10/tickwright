@@ -17,8 +17,9 @@ const fromGithub = async <T>(work: () => Promise<T>, message: string) => {
   }
 };
 
+// In any project: a repository can be stored only once.
 const connectedNames = async () =>
-  new Set((await prisma.repository.findMany({ where: { provider: "GITHUB", project: { name: SETUP_PROJECT } }, select: { owner: true, name: true } })).map((item) => `${item.owner}/${item.name}`.toLowerCase()));
+  new Set((await prisma.repository.findMany({ where: { provider: "GITHUB" }, select: { owner: true, name: true } })).map((item) => `${item.owner}/${item.name}`.toLowerCase()));
 
 export const githubSetup = async () => {
   const app = await appCredentials();

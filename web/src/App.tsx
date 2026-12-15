@@ -6,6 +6,7 @@ import { PricesScreen } from "./cost/PricesScreen";
 import { ModelScreen } from "./setup/ModelScreen";
 import { GitHubScreen } from "./setup/GitHubScreen";
 import { TicketsScreen } from "./setup/TicketsScreen";
+import { RepositoriesScreen } from "./setup/RepositoriesScreen";
 import { RunScreen } from "./runs/RunScreen";
 import { RunsScreen } from "./runs/RunsScreen";
 import { useRead } from "./shared/api";
@@ -33,8 +34,10 @@ export const App = () => {
   const onNew = hash === "#/whats-new";
   const onModel = hash === "#/setup/model";
   const onGitHub = hash === "#/setup/github";
-  const onTickets = hash === "#/setup/tickets";
+  const tickets = /^#\/setup\/tickets(?:\/([0-9a-f-]{36}))?$/.exec(hash);
+  const onTickets = tickets !== null;
   const onSetup = hash === "#/setup" || onModel || onGitHub || onTickets;
+  const onRepositories = hash === "#/repositories";
   // GitHub sends the browser back to the bare address with a query: its screen reads it.
   useEffect(() => {
     if (/[?&](code|setup_action|installation_id)=/.test(window.location.search)) window.location.hash = "#/setup/github";
@@ -58,24 +61,31 @@ export const App = () => {
             <Build />
           </div>
           <nav aria-label="Sections">
-            <a href="#/" aria-current={onCost || onNew || onSetup ? undefined : "page"}>Runs</a>
+            <a href="#/" aria-current={onCost || onNew || onSetup || onRepositories ? undefined : "page"}>Runs</a>
+            <a href="#/repositories" aria-current={onRepositories ? "page" : undefined}>Repositories</a>
             <a href="#/cost" aria-current={onCost ? "page" : undefined}>Cost</a>
             <a href="#/whats-new" aria-current={onNew ? "page" : undefined}>What's new</a>
           </nav>
         </div>
-        <button
-          type="button"
-          className="themebutton"
-          aria-label={`Switch to ${other} theme`}
-          onClick={() => {
-            localStorage.setItem("theme", other);
-            setTheme(other);
-          }}
-        >
-          <Icon name={theme === "dark" ? "sun" : "moon"} size={20} />
-        </button>
+        <div className="tools">
+          <a className="themebutton wide" href="#/setup" title="Connect a model, GitHub and tickets" aria-current={onSetup ? "page" : undefined}>
+            <Icon name="sliders" size={20} />
+            <span>Setup</span>
+          </a>
+          <button
+            type="button"
+            className="themebutton"
+            aria-label={`Switch to ${other} theme`}
+            onClick={() => {
+              localStorage.setItem("theme", other);
+              setTheme(other);
+            }}
+          >
+            <Icon name={theme === "dark" ? "sun" : "moon"} size={20} />
+          </button>
+        </div>
       </header>
-      {runId ? <RunScreen key={runId} id={runId} /> : onModel ? <ModelScreen /> : onGitHub ? <GitHubScreen /> : onTickets ? <TicketsScreen /> : onSetup ? <SetupScreen status={setup} /> : onPrices ? <PricesScreen /> : onCost ? <CostScreen /> : onNew ? <WhatsNewScreen /> : <RunsScreen />}
+      {runId ? <RunScreen key={runId} id={runId} /> : onModel ? <ModelScreen /> : onGitHub ? <GitHubScreen /> : onTickets ? <TicketsScreen key={hash} only={tickets[1]} /> : onRepositories ? <RepositoriesScreen /> : onSetup ? <SetupScreen status={setup} /> : onPrices ? <PricesScreen /> : onCost ? <CostScreen /> : onNew ? <WhatsNewScreen /> : <RunsScreen />}
     </>
   );
 };

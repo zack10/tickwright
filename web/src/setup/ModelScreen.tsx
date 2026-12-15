@@ -1,5 +1,6 @@
 import { FormEvent, useEffect, useState } from "react";
 import { send, useRead } from "../shared/api";
+import { Needed } from "./Needed";
 
 /** GET /api/setup/model: the providers that can run the agent, and what is stored, without the key. */
 interface Setting {
@@ -59,7 +60,7 @@ export const ModelScreen = () => {
       <form className="card form" onSubmit={save}>
         <label>
           Provider
-          <select value={chosen} onChange={(event) => setProvider(event.target.value)}>
+          <select aria-required="true" value={chosen} onChange={(event) => setProvider(event.target.value)}>
             {usable.map((item) => (
               <option key={item.key} value={item.key}>
                 {item.label}
@@ -69,15 +70,16 @@ export const ModelScreen = () => {
         </label>
         <label>
           API key
-          <input type="password" autoComplete="off" value={apiKey} placeholder={keyStored ? "A key is stored. Leave empty to keep it." : ""} onChange={(event) => setApiKey(event.target.value)} />
+          <input type="password" autoComplete="off" aria-required={!keyStored} value={apiKey} placeholder={keyStored ? "A key is stored. Leave empty to keep it." : ""} onChange={(event) => setApiKey(event.target.value)} />
         </label>
         <button type="button" className="action" disabled={busy || !chosen} onClick={check}>
           Check key
         </button>
+        <Needed missing={chosen ? [] : ["a provider"]} />
         {models && (
           <label>
             Model
-            <select value={model} onChange={(event) => setModel(event.target.value)}>
+            <select aria-required="true" value={model} onChange={(event) => setModel(event.target.value)}>
               {models.map((name) => (
                 <option key={name} value={name}>
                   {name}
@@ -89,6 +91,7 @@ export const ModelScreen = () => {
         <button type="submit" className="action primary" disabled={busy || !models || !model}>
           Save model
         </button>
+        <Needed missing={!models ? ["the API key, checked with Check key"] : model ? [] : ["a model"]} />
       </form>
     </main>
   );

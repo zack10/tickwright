@@ -1,6 +1,7 @@
 import { FormEvent, useEffect, useState } from "react";
 import { send, useRead } from "../shared/api";
 import { fromGithub, newAppUrl } from "./github";
+import { Needed } from "./Needed";
 
 /** GET /api/setup/github: the app, or the manifest to create one, and what it is installed on. */
 interface GitHub {
@@ -83,8 +84,8 @@ export const GitHubScreen = () => {
             <h2>Create your GitHub App</h2>
             <p className="muted">GitHub opens, shows what the app may do (contents, pull requests and issues: write; checks and job logs: read) and asks you to confirm.</p>
             <label>
-              Organization (leave empty for your own account)
-              <input type="text" value={organization} onChange={(event) => setOrganization(event.target.value)} />
+              Organization (optional)
+              <input type="text" placeholder="Empty: your own account" value={organization} onChange={(event) => setOrganization(event.target.value)} />
             </label>
             <input type="hidden" name="manifest" />
             <button type="submit" className="action primary" disabled={busy}>
@@ -95,15 +96,16 @@ export const GitHubScreen = () => {
             <h2>Or use an app you already have</h2>
             <label>
               App ID
-              <input type="text" inputMode="numeric" value={appId} onChange={(event) => setAppId(event.target.value)} />
+              <input type="text" inputMode="numeric" aria-required="true" value={appId} onChange={(event) => setAppId(event.target.value)} />
             </label>
             <label>
               Private key
-              <textarea rows={5} autoComplete="off" spellCheck={false} value={privateKey} onChange={(event) => setPrivateKey(event.target.value)} placeholder="-----BEGIN RSA PRIVATE KEY-----" />
+              <textarea rows={5} autoComplete="off" spellCheck={false} aria-required="true" value={privateKey} onChange={(event) => setPrivateKey(event.target.value)} placeholder="-----BEGIN RSA PRIVATE KEY-----" />
             </label>
             <button type="submit" className="action" disabled={busy || !appId || !privateKey}>
               Save app
             </button>
+            <Needed missing={[...(appId ? [] : ["App ID"]), ...(privateKey ? [] : ["Private key"])]} />
           </form>
         </>
       )}
@@ -129,6 +131,7 @@ export const GitHubScreen = () => {
           <button type="button" className="action primary" disabled={busy || !picked.length} onClick={connect}>
             Connect {picked.length || ""} {picked.length === 1 ? "repository" : "repositories"}
           </button>
+          {data.repositories.some((item) => !item.connected) && <Needed missing={picked.length ? [] : ["tick at least one repository"]} />}
           <a className="action" href={data.app.installUrl} target="_blank" rel="noreferrer">
             Change access on GitHub
           </a>

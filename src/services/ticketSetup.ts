@@ -80,10 +80,13 @@ const isAnswer = (value: unknown): value is string | string[] => typeof value ==
 /**
  * The answers, with each secret the page left empty taken from the saved source: a secret is never sent to the page.
  * Only secrets: the page clears a changed board's label and lists on purpose.
+ * All or none: a typed secret replaces the saved ones together (a new Trello key does not work with the old key's token).
  */
 const withSaved = (adapter: IssueTrackerAdapter, values: SetupValues, saved?: Record<string, unknown>) => {
   const answers: SetupValues = { ...values };
-  for (const key of adapter.setup.secrets ?? []) if (!answers[key]?.length && isAnswer(saved?.[key])) answers[key] = saved[key] as string;
+  const secrets = adapter.setup.secrets ?? [];
+  if (secrets.some((key) => answers[key]?.length)) return answers;
+  for (const key of secrets) if (isAnswer(saved?.[key])) answers[key] = saved[key] as string;
   return answers;
 };
 
@@ -91,7 +94,10 @@ const withSaved = (adapter: IssueTrackerAdapter, values: SetupValues, saved?: Re
 const hidingSaved = (form: Awaited<ReturnType<IssueTrackerAdapter["setup"]["fields"]>>, answers: SetupValues, sent: SetupValues, adapter: IssueTrackerAdapter) => {
   const saved = (adapter.setup.secrets ?? []).filter((key) => !sent[key]?.length).map((key) => answers[key]).filter((value): value is string => typeof value === "string" && value.length > 0);
   const leaks = (url: string) => saved.some((secret) => url.includes(secret) || url.includes(encodeURIComponent(secret)));
-  return { ...form, fields: form.fields.map((field) => (field.link && leaks(field.link.url) ? { ...field, link: undefined } : field)) };
+  return {
+    ...form,
+    fields: form.fields.map((field) => ({ ...field, link: field.link && !leaks(field.link.url) ? field.link : undefined, connect: field.connect && !leaks(field.connect.url) ? field.connect : undefined })),
+  };
 };
 
 export const ticketFields = async ({ source, repositoryId, values, replaces }: Answers) => {

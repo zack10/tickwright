@@ -173,6 +173,8 @@ export interface SetupField {
   options?: Array<{ value: string; label: string }>;
   help?: string;
   link?: { label: string; url: string };
+  /** Opened in a popup that posts this field's answer back to the page from the url's own origin; `{origin}` in the url is the page's address. */
+  connect?: { label: string; url: string };
   /** Changing it changes what the fields after it offer. */
   reload?: boolean;
 }

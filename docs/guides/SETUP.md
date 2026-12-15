@@ -2,7 +2,11 @@
 
 ## Setting up the Trello → GitHub workflow
 
-The web page (`#/setup/github`) does steps 1 and 2: it creates the app or takes the ID and key of yours, and connects repositories. An app set in the environment wins over one stored by the page. `#/setup/tickets` does step 3 (Trello or GitHub Issues) in the chosen repository's project; for a new repository add the model (step 4) on `#/setup/model` first. By hand:
+The web page (`#/setup/github`) does steps 1 and 2: it creates the app or takes the ID and key of yours, and connects repositories. An app set in the environment wins over one stored by the page. `#/setup/tickets` does step 3 (Trello or GitHub Issues) in the chosen repository's project; for a new repository add the model (step 4) on `#/setup/model` first.
+
+**Trello on the page.** Create a Power-Up at `https://trello.com/apps/admin` and generate an API key on its **Trello Auth** tab. On the same tab, add the page's address under **Allowed origins**, exactly as the form shows it (for example `http://localhost:5180`: `http`, no `/` at the end; `localhost` and `127.0.0.1` are different addresses), and save. In the form, paste the key, press **Continue**, then **Connect Trello**, and allow access in Trello's popup: the token fills itself in. Without the allowed origin, use "Get a token to paste" instead.
+
+By hand:
 
 1. **GitHub App**: create one with *Contents* and *Pull requests* read/write, install it on the target repository, and set `GITHUB_APP_ID` and `GITHUB_APP_PRIVATE_KEY` (PEM on one line with `\n`).
 2. **Repository record**: `POST /api/repositories` with owner, name and installation ID. Its environment can be set in `verificationConfig`, or left to discovery and approved once (see [Repository environment](ENVIRONMENT.md)).
@@ -31,4 +35,5 @@ Docker Desktop must be running before an approved plan can execute. The reposito
 | Execution `FAILED` with an LLM `429` | Rate limit or quota. Short limits are retried automatically; "no credits" or a daily free-tier quota fail fast. Add credits, wait for the reset, or switch model (free-tier quotas are per model). |
 | Execution `BLOCKED` | Three attempts failed verification or review. `GET /api/executions/:id` shows each attempt's error and the events. |
 | Approval returns `409` | The `snapshotHash` is stale or the approval was already decided. Re-read the execution and use the pending approval's hash. |
+| Trello's popup says "Invalid return_url" | The page's address is not under **Allowed origins** of the Power-Up the key belongs to, or differs from it (`localhost` vs `127.0.0.1`, a trailing `/`, `https`). Add it exactly as the form shows it, save, and press Connect again. |
 | A message never seems to run | Check the `*.dead` queues in the RabbitMQ UI and the execution's `lastError`. |

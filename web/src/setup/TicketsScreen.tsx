@@ -1,5 +1,6 @@
 import { FormEvent, useRef, useState } from "react";
 import { send, useRead } from "../shared/api";
+import { posted } from "./connect";
 import { Needed } from "./Needed";
 import { People, Person } from "./People";
 
@@ -19,6 +20,8 @@ interface Field {
   options?: Array<{ value: string; label: string }>;
   help?: string;
   link?: { label: string; url: string };
+  /** A popup that posts this field's answer back from its own origin; `{origin}` is this page's address. */
+  connect?: { label: string; url: string };
   reload?: boolean;
 }
 
@@ -42,6 +45,9 @@ export const TicketsScreen = ({ only }: { only?: string }) => {
   const [editing, setEditing] = useState("");
   // The checked change keeps the saved board and label: its tickets are already being picked up.
   const [same, setSame] = useState(false);
+  // A secret typed since the form was asked: the tracker may offer more with it (Connect needs the key), so ask again first.
+  const [retyped, setRetyped] = useState(false);
+  const more = Boolean(form?.more || retyped);
   const top = useRef<HTMLFormElement>(null);
   const read = useRead<Tickets>("/api/setup/tickets", null, version);
   const data = read.data;
@@ -65,7 +71,10 @@ export const TicketsScreen = ({ only }: { only?: string }) => {
   };
   // `replaces`: the saved source being changed; the server fills in the secrets the page never gets back.
   const ask = (answers: Values, to = { source, repositoryId, replaces: editing }) =>
-    attempt(async () => setForm(await send<Form>("/api/setup/tickets/fields", { source: to.source, repositoryId: to.repositoryId, values: answers, ...(to.replaces ? { replaces: to.replaces } : {}) })));
+    attempt(async () => {
+      setForm(await send<Form>("/api/setup/tickets/fields", { source: to.source, repositoryId: to.repositoryId, values: answers, ...(to.replaces ? { replaces: to.replaces } : {}) }));
+      setRetyped(false);
+    });
 
   /** A fresh form for this tracker and repository; no source and the form closes. */
   const begin = (next: string, nextRepository: string) => {
@@ -77,6 +86,7 @@ export const TicketsScreen = ({ only }: { only?: string }) => {
     setFound(undefined);
     setEditing("");
     setSaved(false);
+    setRetyped(false);
     if (next && nextRepository) ask({}, { source: next, repositoryId: nextRepository, replaces: "" });
   };
 
@@ -89,6 +99,7 @@ export const TicketsScreen = ({ only }: { only?: string }) => {
       setValues(current.values);
       setApprovers(current.approvers);
       setForm(current.form);
+      setRetyped(false);
       setFound(undefined);
       setSaved(false);
       setEditing(id);
@@ -98,6 +109,7 @@ export const TicketsScreen = ({ only }: { only?: string }) => {
   const answer = (field: Field, value: string | string[]) => {
     const next = { ...values, [field.key]: value };
     setFound(undefined);
+    if (field.kind === "secret") setRetyped(true);
     // What came after a changed choice belonged to the old one.
     if (field.reload) for (const later of form?.fields.slice(form.fields.indexOf(field) + 1) ?? []) delete next[later.key];
     setValues(next);
@@ -106,9 +118,28 @@ export const TicketsScreen = ({ only }: { only?: string }) => {
       ask(next);
     }
   };
+  /** Opens the tracker's own consent page; the answer it posts back fills the field and the form goes on. */
+  const connect = (field: Field, link: { label: string; url: string }) => {
+    const from = new URL(link.url).origin;
+    const popup = window.open(link.url.split("{origin}").join(encodeURIComponent(window.location.origin)), "connect", "popup,width=600,height=720");
+    if (!popup) return setError("The browser blocked the popup. Allow popups for this page, or get a token yourself and paste it.");
+    const receive = (event: MessageEvent) => {
+      // Only the page that was opened can answer, never another tab or frame.
+      if (event.origin !== from || event.source !== popup) return;
+      window.removeEventListener("message", receive);
+      popup.close();
+      const { value, error: failed } = posted(event.data, field.key);
+      if (!value) return setError(`${field.label}: ${failed}.`);
+      const next = { ...values, [field.key]: value };
+      setValues(next);
+      setFound(undefined);
+      ask(next);
+    };
+    window.addEventListener("message", receive);
+  };
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    if (form?.more) return void ask(values);
+    if (more) return void ask(values);
     const answers = { source, repositoryId, values, approvers, ...(editing ? { replaces: editing } : {}) };
     attempt(async () => {
       if (found === undefined) {
@@ -191,7 +222,12 @@ export const TicketsScreen = ({ only }: { only?: string }) => {
                   )}
                 </label>
               )}
-              {field.help && <p className="muted">{field.help}</p>}
+              {field.connect && (
+                <button type="button" className="action primary" disabled={busy} onClick={() => connect(field, field.connect!)}>
+                  {field.connect.label}
+                </button>
+              )}
+              {field.help && <p className="muted">{field.help.split("{origin}").join(window.location.origin)}</p>}
               {field.link && <a href={field.link.url} target="_blank" rel="noreferrer">{field.link.label}</a>}
             </div>
           ))}
@@ -215,14 +251,14 @@ export const TicketsScreen = ({ only }: { only?: string }) => {
           {(form || editing) && (
             <div className="choices">
               {form && (
-                <button type="submit" className="action primary" disabled={busy || (!form.more && (!filled || !selected?.hasModel))}>
-                  {form.more ? "Continue" : found === undefined ? "Check" : "Confirm and save"}
+                <button type="submit" className="action primary" disabled={busy || (!more && (!filled || !selected?.hasModel))}>
+                  {more ? "Continue" : found === undefined ? "Check" : "Confirm and save"}
                 </button>
               )}
               {editing && <button type="button" className="action" onClick={() => begin("", repositoryId)}>Cancel</button>}
             </div>
           )}
-          {form && !form.more && <Needed missing={[...empty.map((field) => field.label), ...(selected?.hasModel ? [] : ["a model for this repository"])]} />}
+          {form && !more && <Needed missing={[...empty.map((field) => field.label), ...(selected?.hasModel ? [] : ["a model for this repository"])]} />}
         </form>
       )}
       {!!connected.length && (

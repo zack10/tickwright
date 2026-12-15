@@ -6,7 +6,6 @@ import { getTrackerAdapter, trackerIntegrationTypes } from "../integrations/trac
 import { IssueTrackerAdapter, SetupValues } from "../integrations/types";
 import { describeError } from "../utils/safeError";
 import { openIntegrationConfig, sealIntegrationConfig } from "./integrationConfigService";
-import { SETUP_PROJECT } from "./modelSetup";
 
 interface Answers {
   source: IntegrationType;
@@ -14,54 +13,55 @@ interface Answers {
   values: SetupValues;
 }
 
-const setupProject = () =>
-  prisma.project.findFirst({ where: { name: SETUP_PROJECT }, include: { agents: { select: { id: true } }, repositories: true }, orderBy: { createdAt: "asc" } });
-
 const adapterFor = (source: IntegrationType) => {
   const adapter = getTrackerAdapter(source);
   if (!adapter) throw AppError.badRequest(`${source} is not a ticket source`);
   return adapter;
 };
 
-/** The chosen repository as an adapter reads it, only ever one of the setup project's. */
+/** The chosen repository as an adapter reads it, with its own project: that project's agent works on its tickets. */
 const chosen = async (repositoryId: string) => {
-  const project = await setupProject();
-  const repository = project?.repositories.find((item) => item.id === repositoryId);
-  if (!project || !repository) throw AppError.badRequest("Connect that repository first");
+  const repository = await prisma.repository.findFirst({ where: { id: repositoryId, active: true }, include: { project: { include: { agents: { select: { id: true } } } } } });
+  if (!repository) throw AppError.badRequest("Connect that repository first");
   const connection = repository.connectionId ? await prisma.integrationConnection.findUnique({ where: { id: repository.connectionId } }) : null;
   const installationId = connection ? (openIntegrationConfig(connection.encryptedConfig).installationId as string | undefined) : repository.githubInstallationId;
-  return { project, repository: { id: repository.id, owner: repository.owner, name: repository.name, provider: repository.provider as IntegrationType, installationId } };
+  return {
+    project: repository.project,
+    repository: { id: repository.id, owner: repository.owner, name: repository.name, provider: repository.provider as IntegrationType, installationId },
+  };
 };
 
 export const ticketSetup = async () => {
-  const project = await setupProject();
-  const connections = project
-    ? await prisma.integrationConnection.findMany({ where: { projectId: project.id, enabled: true, type: { in: trackerIntegrationTypes() } } })
-    : [];
-  const repositories = (project?.repositories ?? []).map((item) => ({ id: item.id, name: `${item.owner}/${item.name}` }));
-  return {
-    hasModel: Boolean(project?.agents.length),
-    repositories,
-    sources: trackerIntegrationTypes().map((type) => ({ type, name: adapterFor(type).setup.name })),
-    // Only what is not secret.
-    connected: await Promise.all(
-      connections.map(async (connection) => {
+  const [found, connections] = await Promise.all([
+    prisma.repository.findMany({ where: { active: true }, include: { project: { include: { agents: { select: { id: true } } } } }, orderBy: [{ owner: "asc" }, { name: "asc" }], take: 200 }),
+    prisma.integrationConnection.findMany({ where: { enabled: true, type: { in: trackerIntegrationTypes() } } }),
+  ]);
+  const repositories = found.map((item) => ({ id: item.id, name: `${item.owner}/${item.name}`, hasModel: item.project.agents.length > 0 }));
+  const connected = await Promise.all(
+    connections.map(async (connection) => {
+      const adapter = adapterFor(connection.type);
+      // One connection that cannot be read must not hide the others.
+      try {
         const config = openIntegrationConfig(connection.encryptedConfig);
-        const adapter = adapterFor(connection.type);
         const approvers = Array.isArray(config.approvers) ? config.approvers.join(", ") : "";
         return {
           id: connection.id,
           source: adapter.setup.name,
+          repositoryId: String(config.repositoryId),
+          // Only what is not secret.
           details: [
             ...(await adapter.setup.describe(config)),
-            { label: "Changes in", value: repositories.find((item) => item.id === config.repositoryId)?.name ?? "" },
             { label: "Can approve on the ticket", value: approvers || "No one (approve on this page)" },
           ],
           error: connection.lastError,
         };
-      }),
-    ),
-  };
+      } catch (error) {
+        console.warn(`Connection ${connection.id} could not be read: ${describeError(error)}`);
+        return { id: connection.id, source: adapter.setup.name, repositoryId: "", details: [], error: "Its settings could not be read" };
+      }
+    }),
+  );
+  return { repositories, sources: trackerIntegrationTypes().map((type) => ({ type, name: adapterFor(type).setup.name })), connected };
 };
 
 export const ticketFields = async ({ source, repositoryId, values }: Answers) => {
@@ -116,12 +116,9 @@ export const saveTickets = async ({ confirmed, ...answers }: Answers & { approve
   return { ...(await ticketSetup()), waiting };
 };
 
-/** Stops a source: disabled, not deleted, so saving the same tickets again brings it back. */
+/** Stops a source: disabled, not deleted. */
 export const removeTickets = async ({ id }: { id: string }) => {
-  const project = await setupProject();
-  const { count } = project
-    ? await prisma.integrationConnection.updateMany({ where: { id, projectId: project.id, type: { in: trackerIntegrationTypes() } }, data: { enabled: false } })
-    : { count: 0 };
+  const { count } = await prisma.integrationConnection.updateMany({ where: { id, type: { in: trackerIntegrationTypes() } }, data: { enabled: false } });
   if (!count) throw AppError.notFound("No such ticket source");
   return ticketSetup();
 };

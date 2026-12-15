@@ -32,7 +32,7 @@ src/
     index.ts            which version of each prompt is live (EXECUTION_PROMPTS)
     execution/*.vN.md   versioned prompt files: "<!-- system -->" and "<!-- user -->" sections, {{variables}}
   services/
-    setupStatus.ts, modelSetup.ts, githubSetup.ts, ticketSetup.ts   the web page's setup screens; they store into the project named `default`
+    setupStatus.ts, modelSetup.ts, githubSetup.ts, ticketSetup.ts, repositoryView.ts   the web page's setup screens and Repositories page; model and GitHub store into the project named `default`, a ticket source into its repository's project
     executionService.ts     execution state machine: create, submit plan, approvals, plan revision
     executionWorker.ts      consumes execution.plan / .run / .publish; leases, recovery of stalled runs
     outboxService.ts        flushes OutboxEvent rows to RabbitMQ
@@ -86,7 +86,7 @@ tests/
     reviewerEval.js         replays stored diffs through the reviewer alone
     coding-scenarios/<suite>/   one benchmark project per stack: suite.json, repo/, NN-*/ (scenario.json, bug/, hidden/)
     reference-projects/     projects.json and tickets/
-web/                        local page on the runs (React, Vite; own package.json; `src/` by feature: runs/, cost/, whatsnew/, setup/, shared/, server/ for the relay's tests): `npm run dev`, `npm run verify`. `relay.ts` holds the API token and passes on only the page's reads and a few writes, each same origin, JSON and only its own fields: a decision on an approval, and the setup screens' model, GitHub App, repository and ticket source; in production `server.ts` and `Dockerfile` run it as the `web` service of `docker-compose.prod.yml` (127.0.0.1 only)
+web/                        local page on the runs (React, Vite; own package.json; `src/` by feature: runs/, cost/, whatsnew/, setup/, shared/, server/ for the relay's tests): `npm run dev`, `npm run verify`. `relay.ts` holds the API token and passes on only the page's reads and a few writes, each same origin, JSON and only its own fields: a decision on an approval, the setup screens' model, GitHub App, repository and ticket source, and an environment approval; in production `server.ts` and `Dockerfile` run it as the `web` service of `docker-compose.prod.yml` (127.0.0.1 only)
 docs/
   plans/AGENTIC_ROADMAP.md  the plan of record: phases, Known limitations table, reference projects, results log
   testing/                  eval reports (coding-eval-*.md, reference-*.md), written by the evals; TESTING_PRACTICES.md: which test to run for which change

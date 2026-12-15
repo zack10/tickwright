@@ -71,7 +71,7 @@ export const GitHubScreen = () => {
 
   return (
     <main className="narrow">
-      <p className="crumbs"><a href="#/setup">← Get started</a></p>
+      <p className="crumbs"><a href="#/setup">← Setup</a></p>
       <h1>Connect GitHub</h1>
       <p className="muted">Tickwright works through a GitHub App that belongs to you.</p>
       {(error || read.error) && <p role="alert" className="notice danger">{error || read.error}</p>}

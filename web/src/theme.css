@@ -44,9 +44,15 @@ header { background: var(--surface); border-bottom: 1px solid var(--border); pad
 header nav { gap: 2px; }
 header nav a { padding: 10px 12px; border-radius: 8px; text-decoration: none; }
 header nav a[aria-current] { background: var(--accent-soft); color: var(--accent-text); font-weight: 600; }
+@media (max-width: 420px) { header nav { gap: 0; } header nav a { padding: 10px 7px; font-size: 13px; } }
 .brand .build { margin-left: 8px; font-weight: 600; cursor: help; }
-@media (max-width: 600px) { .brandrow { flex: 1; min-width: 0; } }
+/* Phone and tablet: the name and the buttons share the first row, the sections take the whole second one. */
+@media (max-width: 900px) { .brandrow { display: contents; } .brand { flex: 1; min-width: 0; } header nav { order: 3; flex-basis: 100%; } }
 .themebutton { width: 44px; height: 44px; display: inline-flex; align-items: center; justify-content: center; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); }
+.tools { display: flex; align-items: center; gap: 8px; }
+.themebutton.wide { width: auto; padding: 0 14px; gap: 8px; color: inherit; text-decoration: none; font-weight: 600; }
+.themebutton[aria-current] { background: var(--accent-soft); color: var(--accent-text); border-color: transparent; }
+@media (max-width: 600px) { .themebutton.wide { width: 44px; padding: 0; } .themebutton.wide span { display: none; } }
 .logo, .chevron, .mark { display: inline-flex; justify-content: center; }
 .logo { color: var(--accent); }
 
@@ -346,13 +352,17 @@ p.change { padding: 11px 0; }
 .statuses button[aria-pressed="true"] .count { background: var(--surface); color: var(--text); }
 [id^="cost-"] { scroll-margin-top: 60px; }
 .lastsection { min-height: calc(100vh - 110px); }
-.form .saved { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding-bottom: 14px; border-bottom: 1px solid var(--border); }
+.form .saved { align-self: stretch; display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding-bottom: 14px; border-bottom: 1px solid var(--border); }
 .form .saved:last-child { padding-bottom: 0; border-bottom: 0; }
 .form .saved dl { margin: 0; display: flex; flex-direction: column; gap: 4px; font-size: 13px; }
 .form .saved dl div { display: flex; flex-wrap: wrap; gap: 6px; }
 .form .saved dt { color: var(--muted); }
 .form .saved dt::after { content: ":"; }
 .form .saved dd { margin: 0; overflow-wrap: anywhere; }
+.card.repository { margin-bottom: 16px; }
+.repository .choices { align-items: center; }
+.repository h2 { overflow-wrap: anywhere; }
+.repository pre { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font: 12.5px "JetBrains Mono", monospace; }
 .form .choices { display: flex; flex-wrap: wrap; gap: 8px; }
 .form .field > strong { font-size: 13px; }
 .form .field { display: flex; flex-direction: column; gap: 6px; font-size: 13px; }

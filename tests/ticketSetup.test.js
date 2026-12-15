@@ -12,8 +12,10 @@ const repoId = "11111111-1111-4111-8111-111111111111";
 const repository = { id: repoId, owner: "Acme", name: "shop", provider: "GITHUB", connectionId: null, githubInstallationId: "7" };
 let agents = [];
 let connections = [];
-prisma.project.findFirst = async () => ({ id: "p", agents, repositories: [repository] });
-prisma.integrationConnection.findMany = async ({ where }) => connections.filter((item) => (where.projectId ? item.projectId === where.projectId : item.type === where.type));
+const stored = () => ({ ...repository, projectId: "p", project: { id: "p", agents } });
+prisma.repository.findFirst = async ({ where }) => (where.id === repoId ? stored() : null);
+prisma.repository.findMany = async () => [stored()];
+prisma.integrationConnection.findMany = async ({ where }) => connections.filter((item) => item.enabled && (typeof where.type === "string" ? item.type === where.type : where.type.in.includes(item.type)));
 prisma.integrationConnection.upsert = async ({ create }) => connections.push({ id: "c", enabled: true, lastError: null, ...create });
 axios.get = async (url) => {
   if (url.endsWith("/members/me/boards")) return { data: [{ id: "b1", name: "Product" }] };
@@ -26,7 +28,7 @@ axios.get = async (url) => {
 const trello = { apiKey: "key-secret", token: "token-secret", boardId: "b1", eligibleLabel: "agent", eligibleLists: ["Ready"] };
 const answers = { source: "TRELLO", repositoryId: repoId, values: trello, approvers: "sam, kim", confirmed: "1" };
 prisma.integrationConnection.updateMany = async ({ where, data }) => {
-  const hit = connections.filter((item) => item.id === where.id && item.projectId === where.projectId);
+  const hit = connections.filter((item) => item.id === where.id && where.type.in.includes(item.type));
   hit.forEach((item) => Object.assign(item, data));
   return { count: hit.length };
 };
@@ -43,7 +45,7 @@ test("Trello asks for the key and token, then the board, then its labels and lis
   assert.deepStrictEqual(people, [{ value: "sam", label: "Sam Lee" }]);
 });
 
-test("tickets are refused while the setup project has no model", async () => {
+test("tickets are refused while the repository's project has no model", async () => {
   await assert.rejects(saveTickets(answers), /Add a model first/);
   assert.equal(connections.length, 0);
 });
@@ -60,8 +62,9 @@ test("a saved connection shows what was chosen and never returns its secrets", a
   const saved = await saveTickets(answers);
   assert.deepStrictEqual(
     saved.connected[0].details.map((detail) => detail.value),
-    ["Product", "agent", "Ready", "Acme/shop", "sam, kim"],
+    ["Product", "agent", "Ready", "sam, kim"],
   );
+  assert.equal(saved.connected[0].repositoryId, repoId);
   assert.ok(!/secret/.test(JSON.stringify([saved, connections, await ticketSetup()])));
 });
 
@@ -83,8 +86,8 @@ test("GitHub Issues takes its installation and repository from the server, not t
   assert.deepStrictEqual([stored.installationId, stored.owner, stored.repo, stored.repositoryId], ["7", "Acme", "shop", repoId]);
 });
 
-test("removing a source disables it, only within the setup project", async () => {
-  await assert.rejects(removeTickets({ id: "someone-elses" }), /No such ticket source/);
+test("removing a source disables it, and only a ticket source can be removed", async () => {
+  await assert.rejects(removeTickets({ id: "no-such-id" }), /No such ticket source/);
   await removeTickets({ id: "c" });
   assert.equal(connections[0].enabled, false);
 });

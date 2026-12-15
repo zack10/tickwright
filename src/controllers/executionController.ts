@@ -24,6 +24,7 @@ import { sealSetupSecrets, sealTestSecrets } from "../services/setupSecrets";
 import { setupStatus } from "../services/setupStatus";
 import { modelSetting, modelsFor, saveModel } from "../services/modelSetup";
 import { connectRepository, githubSetup, saveGithubApp } from "../services/githubSetup";
+import { repositoryViews } from "../services/repositoryView";
 import { checkTickets, removeTickets, saveTickets, ticketFields, ticketSetup } from "../services/ticketSetup";
 import {
   openIntegrationConfig,
@@ -178,6 +179,10 @@ export const checkSetupTickets = asyncHandler(async (req: Request, res: Response
 
 export const removeSetupTickets = asyncHandler(async (req: Request, res: Response) => {
   res.json(await removeTickets(req.body));
+});
+
+export const getSetupRepositories = asyncHandler(async (_req: Request, res: Response) => {
+  res.json(await repositoryViews());
 });
 
 export const listRepositories = asyncHandler(

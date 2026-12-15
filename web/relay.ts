@@ -1,5 +1,5 @@
 // The only way the page reaches the API. The token stays in this Node process. The page reads, and
-// it makes two kinds of change: deciding an approval, and the setup screens' model, GitHub and tickets. Nothing
+// it makes two kinds of change: deciding an approval, and the setup screens' model, GitHub, tickets and environment approval. Nothing
 // else is passed on, even if its code tries.
 import type { IncomingMessage, ServerResponse } from "node:http";
 
@@ -17,7 +17,7 @@ const READS = [
   new RegExp("^/health$"),
   new RegExp("^/api/repositories$"),
   // Which setup steps are done, as yes or no only.
-  new RegExp("^/api/setup(/model|/github|/tickets)?$"),
+  new RegExp("^/api/setup(/model|/github|/tickets|/repositories)?$"),
   new RegExp(`^/api/executions\\?workItemId=${ID}$`),
   new RegExp(`^/api/executions/tickets(\\?${TICKETS}(&${TICKETS}){0,3})?$`),
   new RegExp(`^/api/executions/${ID}(/tool-calls|/diff)?$`),
@@ -32,6 +32,8 @@ const SETUP: Array<[RegExp, string[]]> = [
   [/^\/api\/setup\/tickets\/check$/, ["source", "repositoryId", "values", "approvers"]],
   [/^\/api\/setup\/tickets$/, ["source", "repositoryId", "values", "approvers", "confirmed"]],
   [/^\/api\/setup\/tickets\/remove$/, ["id"]],
+  // Approving the environment a run proposed: only the hash of what the page showed.
+  [/^\/api\/repositories\/[0-9a-f-]{36}\/environment\/approve$/, ["proposalHash"]],
 ];
 const setupFields = (url: string) => SETUP.find(([path]) => path.test(url))?.[1];
 // A site that points its own domain at this machine sends its own name here.

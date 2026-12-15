@@ -1,5 +1,6 @@
 import { FormEvent, useRef, useState } from "react";
 import { send, useRead } from "../shared/api";
+import { Needed } from "./Needed";
 import { People, Person } from "./People";
 
 /** GET /api/setup/tickets: what can be chosen and what is already picking tickets up. */
@@ -128,7 +129,8 @@ export const TicketsScreen = ({ only }: { only?: string }) => {
       setVersion((current) => current + 1);
     });
   // A saved secret is kept when left empty.
-  const filled = form?.fields.every((field) => values[field.key]?.length || (editing && field.kind === "secret"));
+  const empty = form?.fields.filter((field) => !values[field.key]?.length && !(editing && field.kind === "secret")) ?? [];
+  const filled = !empty.length;
 
   return (
     <main className="narrow">
@@ -180,12 +182,12 @@ export const TicketsScreen = ({ only }: { only?: string }) => {
                 <label>
                   {field.label}
                   {field.kind === "select" ? (
-                    <select value={(values[field.key] as string) ?? ""} onChange={(event) => answer(field, event.target.value)}>
+                    <select aria-required="true" value={(values[field.key] as string) ?? ""} onChange={(event) => answer(field, event.target.value)}>
                       <option value="">Choose…</option>
                       {field.options?.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
                     </select>
                   ) : (
-                    <input type={field.kind === "secret" ? "password" : "text"} autoComplete="off" placeholder={editing && field.kind === "secret" ? "Saved. Type a new one to replace it" : undefined} value={(values[field.key] as string) ?? ""} onChange={(event) => answer(field, event.target.value)} />
+                    <input type={field.kind === "secret" ? "password" : "text"} autoComplete="off" aria-required={!(editing && field.kind === "secret")} placeholder={editing && field.kind === "secret" ? "Saved. Type a new one to replace it" : undefined} value={(values[field.key] as string) ?? ""} onChange={(event) => answer(field, event.target.value)} />
                   )}
                 </label>
               )}
@@ -195,7 +197,7 @@ export const TicketsScreen = ({ only }: { only?: string }) => {
           ))}
           {form && !form.more && (
             <div className="field">
-              <strong>Who can approve by replying on the ticket</strong>
+              <strong>Who can approve by replying on the ticket (optional)</strong>
               {form.people ? (
                 <People people={form.people} chosen={approvers ? approvers.split(",") : []} onChange={(chosen) => { setApprovers(chosen.join(",")); setFound(undefined); }} />
               ) : (
@@ -220,6 +222,7 @@ export const TicketsScreen = ({ only }: { only?: string }) => {
               {editing && <button type="button" className="action" onClick={() => begin("", repositoryId)}>Cancel</button>}
             </div>
           )}
+          {form && !form.more && <Needed missing={[...empty.map((field) => field.label), ...(selected?.hasModel ? [] : ["a model for this repository"])]} />}
         </form>
       )}
       {!!connected.length && (

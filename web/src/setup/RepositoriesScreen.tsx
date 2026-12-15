@@ -58,7 +58,7 @@ const FeedbackForm = ({ repository, onSaved, onCancel }: { repository: Repositor
   return (
     <form className="saved" onSubmit={save}>
       <div className="field">
-        <strong>Who can ask for changes on its pull requests</strong>
+        <strong>Who can ask for changes on its pull requests (optional)</strong>
         {people === undefined ? (
           <p className="muted">Reading who has access…</p>
         ) : people ? (
@@ -66,10 +66,10 @@ const FeedbackForm = ({ repository, onSaved, onCancel }: { repository: Repositor
         ) : (
           <input type="text" aria-label="Who can ask for changes on its pull requests" placeholder="User names, separated by commas" value={typed} onChange={(event) => setTyped(event.target.value)} />
         )}
-        <p className="muted">Their reviews and comments on the agent's pull request start a new round of changes. Anyone else's are ignored. With no one here, nothing on the pull request is read.</p>
+        <p className="muted">Their reviews and comments on the agent's pull request start a new round of changes. Anyone else is told once, on the pull request, that their comments are not read. With no one here, nothing on the pull request is read.</p>
       </div>
       <div className="field">
-        <strong>Review bots whose findings are answered</strong>
+        <strong>Review bots whose findings are answered (optional)</strong>
         <input type="text" aria-label="Review bots" placeholder="Bot names, separated by commas" value={bots} onChange={(event) => setBots(event.target.value)} />
         <p className="muted">Their names as GitHub shows them, such as devin-ai-integration[bot]. Read only while at least one person is listed above.</p>
       </div>

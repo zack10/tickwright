@@ -77,6 +77,28 @@ const takenBy = async (adapter: IssueTrackerAdapter, source: string, own: { proj
   );
 };
 
+/**
+ * Leaves the given connection the only enabled one picking up its tickets for its repository: older ones are
+ * disabled, not deleted. The API replaces rather than refuses, so a caller re-creating with a new token keeps working
+ * (the e2e setup did this and left four pairs that read every card twice).
+ */
+export const retireDuplicates = async (connection: { id: string; type: IntegrationType; enabled: boolean; encryptedConfig: unknown }) => {
+  const adapter = getTrackerAdapter(connection.type);
+  if (!adapter || !connection.enabled) return 0;
+  const own = openIntegrationConfig(connection.encryptedConfig);
+  const others = await prisma.integrationConnection.findMany({ where: { enabled: true, type: connection.type, id: { not: connection.id } } });
+  const same = others.filter((other) => {
+    try {
+      const config = openIntegrationConfig(other.encryptedConfig);
+      return config.repositoryId === own.repositoryId && adapter.setup.source(config) === adapter.setup.source(own);
+    } catch {
+      return false; // An unreadable connection picks up nothing.
+    }
+  });
+  if (same.length) await prisma.integrationConnection.updateMany({ where: { id: { in: same.map((other) => other.id) } }, data: { enabled: false } });
+  return same.length;
+};
+
 /** The connection these answers make, proven readable, and how many tickets it matches now. Nothing is stored. */
 const prepare = async ({ source, repositoryId, values, approvers }: Answers & { approvers: string }) => {
   const adapter = adapterFor(source);

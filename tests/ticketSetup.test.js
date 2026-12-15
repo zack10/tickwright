@@ -5,8 +5,8 @@ const axios = require("axios");
 const crypto = require("node:crypto");
 const { config } = require("../dist/config");
 const prisma = require("../dist/db").default;
-const { openIntegrationConfig } = require("../dist/services/integrationConfigService");
-const { checkTickets, removeTickets, saveTickets, ticketFields, ticketSetup } = require("../dist/services/ticketSetup");
+const { openIntegrationConfig, sealIntegrationConfig } = require("../dist/services/integrationConfigService");
+const { checkTickets, removeTickets, retireDuplicates, saveTickets, ticketFields, ticketSetup } = require("../dist/services/ticketSetup");
 
 const repoId = "11111111-1111-4111-8111-111111111111";
 const repository = { id: repoId, owner: "Acme", name: "shop", provider: "GITHUB", connectionId: null, githubInstallationId: "7" };
@@ -90,4 +90,22 @@ test("removing a source disables it, and only a ticket source can be removed", a
   await assert.rejects(removeTickets({ id: "no-such-id" }), /No such ticket source/);
   await removeTickets({ id: "c" });
   assert.equal(connections[0].enabled, false);
+});
+
+test("a repository keeps one enabled connection per board and label: the newest; other labels and repositories are kept", async () => {
+  const otherRepo = "22222222-2222-4222-8222-222222222222";
+  const make = (id, values) => ({ id, type: "TRELLO", enabled: true, encryptedConfig: sealIntegrationConfig({ ...trello, repositoryId: repoId, ...values }) });
+  connections = [make("old", { token: "old-token" }), make("label", { eligibleLabel: "other" }), make("repo", { repositoryId: otherRepo }), make("new", {})];
+  prisma.integrationConnection.updateMany = async ({ where, data }) => {
+    connections.filter((item) => where.id.in.includes(item.id)).forEach((item) => Object.assign(item, data));
+  };
+  const findMany = prisma.integrationConnection.findMany;
+  prisma.integrationConnection.findMany = async ({ where }) => (await findMany({ where })).filter((item) => item.id !== where.id.not);
+  assert.equal(await retireDuplicates(connections[3]), 1);
+  assert.deepStrictEqual(connections.map((item) => `${item.id}:${item.enabled}`), ["old:false", "label:true", "repo:true", "new:true"]);
+  // Turning the old one back on makes it the one that stays.
+  connections[0].enabled = true;
+  assert.equal(await retireDuplicates(connections[0]), 1);
+  assert.equal(connections[3].enabled, false);
+  assert.equal(await retireDuplicates({ ...connections[3] }), 0, "a disabled connection retires nothing");
 });

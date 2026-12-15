@@ -155,6 +155,7 @@ test("updating a connection merges the given settings into the stored config, ch
   prisma.integrationConnection = {
     findUnique: async () => row,
     update: async ({ data }) => (row = { ...row, ...data }),
+    findMany: async () => [],
   };
   const call = (body) =>
     new Promise((resolve) => {

@@ -30,6 +30,7 @@ Prompt files keep their own versions (`src/prompts/execution/*.vN.md`).
 ### Fixed
 
 - **The Cost tab remembers its filters.** Leaving the tab and coming back shows the period, repository, model and outcome you had chosen.
+- **A repository can no longer pick up the same tickets twice.** Creating or turning on a ticket source through the API now turns off any older one for the same repository, board and label, so each card is read once.
 
 ## [0.3.2] - 2026-12-14
 

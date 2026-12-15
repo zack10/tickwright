@@ -25,7 +25,7 @@ import { setupStatus } from "../services/setupStatus";
 import { modelSetting, modelsFor, saveModel } from "../services/modelSetup";
 import { connectRepository, githubSetup, saveGithubApp } from "../services/githubSetup";
 import { repositoryViews } from "../services/repositoryView";
-import { checkTickets, removeTickets, saveTickets, ticketFields, ticketSetup } from "../services/ticketSetup";
+import { checkTickets, removeTickets, retireDuplicates, saveTickets, ticketFields, ticketSetup } from "../services/ticketSetup";
 import {
   openIntegrationConfig,
   redactIntegration,
@@ -218,6 +218,7 @@ export const updateIntegration = asyncHandler(
       where: { id: connection.id },
       data: { ...(encryptedConfig ? { encryptedConfig } : {}), ...(enabled !== undefined ? { enabled } : {}) },
     });
+    await retireDuplicates(updated);
     res.json(redactIntegration(updated));
   },
 );
@@ -234,6 +235,7 @@ export const createIntegration = asyncHandler(
         encryptedConfig: sealIntegrationConfig(secretConfig),
       },
     });
+    await retireDuplicates(connection);
     res.status(201).json(redactIntegration(connection));
   },
 );

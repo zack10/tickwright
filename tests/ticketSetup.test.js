@@ -85,6 +85,14 @@ test("the same tickets are not picked up twice", async () => {
   assert.equal(connections.length, 1);
 });
 
+test("a typed Trello key offers Connect, which asks Trello to post the token back to the page's own address", async () => {
+  const { fields } = await ticketFields({ source: "TRELLO", repositoryId: repoId, values: { apiKey: "k1" } });
+  const token = fields.find((field) => field.key === "token");
+  assert.match(token.connect.url, /callback_method=postMessage&return_url=\{origin\}$/);
+  assert.match(token.connect.url, /key=k1&/);
+  assert.match(token.link.url, /response_type=token&key=k1$/, "pasting a token stays possible");
+});
+
 test("a saved source opens for a change without its secrets, and a change keeps them and replaces it in place", async () => {
   connections[0].projectId = "p";
   // Made through the API: its name is not its board and label (the e2e setup finds it by this name).
@@ -97,6 +105,11 @@ test("a saved source opens for a change without its secrets, and a change keeps 
   const fields = await ticketFields({ source: "TRELLO", repositoryId: repoId, values: { boardId: "b1" }, replaces: "c" });
   assert.equal(fields.more, false, "the saved key and token still read the board");
   assert.ok(!/key-secret|token-secret/.test(JSON.stringify(fields)));
+  // A new key does not work with the old key's token: it asks for a new token, through Connect.
+  const rekeyed = await ticketFields({ source: "TRELLO", repositoryId: repoId, values: { apiKey: "new-key" }, replaces: "c" });
+  assert.equal(rekeyed.more, true);
+  assert.match(rekeyed.fields.find((field) => field.key === "token").connect.url, /key=new-key&/);
+  assert.ok(!/token-secret/.test(JSON.stringify(rekeyed)));
 
   const change = { source: "TRELLO", repositoryId: repoId, values: { boardId: "b1", eligibleLabel: "agent", eligibleLists: ["Ready"] }, approvers: "kim", replaces: "c" };
   assert.deepStrictEqual(await checkTickets(change), { waiting: 1, same: true }, "the source being changed does not count as taking its own tickets");

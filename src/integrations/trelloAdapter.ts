@@ -118,6 +118,8 @@ const read = async <T>(path: string, key: string, token: string, fields: string)
   }
 };
 
+const authorize = (key: string) => `https://trello.com/1/authorize?expiration=never&name=Tickwright&scope=read,write&response_type=token&key=${encodeURIComponent(key)}`;
+
 /** The key and token first, then the account's boards, then the chosen board's labels and lists. */
 const setupFields = async (values: SetupValues) => {
   const key = text(values.apiKey);
@@ -129,7 +131,15 @@ const setupFields = async (values: SetupValues) => {
       label: "Trello token",
       kind: "secret",
       // Comments need write; a token that expires would stop the polling without anyone noticing.
-      ...(key ? { link: { label: "Get a token from Trello", url: `https://trello.com/1/authorize?expiration=never&scope=read,write&response_type=token&key=${encodeURIComponent(key)}` } } : { help: "Enter the key and continue to get the link for your token." }),
+      // Connect: Trello posts the token back to the page, which its Trello Auth tab must allow as an origin.
+      ...(key
+        ? {
+            connect: { label: "Connect Trello", url: `${authorize(key)}&callback_method=postMessage&return_url={origin}` },
+            // "Invalid return_url" in the popup means this step was missed or the address differs (2026-12-15).
+            help: "Once per key, before Connect: on Trello's app page, open the Power-Up this key belongs to, then its Trello Auth tab, add {origin} under Allowed origins exactly as written here (http, no / at the end), and save. Then Connect asks Trello to allow access and fills in the token. Or get a token yourself and paste it here.",
+            link: { label: "Get a token to paste", url: authorize(key) },
+          }
+        : { help: "Enter the key and continue to connect your Trello account." }),
     },
   ];
   if (!key || !token) return { fields, more: true };

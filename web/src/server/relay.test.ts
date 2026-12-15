@@ -70,6 +70,15 @@ describe("deciding an approval through the relay", () => {
     expect(seen.length).toBe(before);
   });
 
+  it("passes a change to a saved ticket source: which one it replaces, as a text only", async () => {
+    expect((await post("/api/setup/tickets/edit", JSON.stringify({ id: "c" }))).status).toBe(200);
+    expect((await post("/api/setup/tickets/check", JSON.stringify({ source: "TRELLO", repositoryId: "r", values: {}, approvers: "", replaces: "c" }))).status).toBe(200);
+    const before = seen.length;
+    expect((await post("/api/setup/tickets/check", JSON.stringify({ source: "TRELLO", repositoryId: "r", values: {}, approvers: "", replaces: ["c"] }))).status).toBe(400);
+    expect((await post("/api/setup/tickets/edit", JSON.stringify({ id: "c", values: {} }))).status).toBe(400);
+    expect(seen.length).toBe(before);
+  });
+
   it("passes a repository's reviewers and bots only as lists of names", async () => {
     const reviewers = (body: unknown) => post("/api/setup/repositories/reviewers", JSON.stringify(body));
     expect((await reviewers({ repositoryId: "r", reviewers: ["sam"], reviewBots: ["devin[bot]"] })).status).toBe(200);

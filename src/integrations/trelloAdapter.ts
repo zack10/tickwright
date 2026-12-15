@@ -158,6 +158,7 @@ export const trelloAdapter: IssueTrackerAdapter = {
   setup: {
     name: "Trello",
     fields: setupFields,
+    secrets: ["apiKey", "token"],
     config: (values, repository) => ({
       apiKey: text(values.apiKey),
       token: text(values.token),

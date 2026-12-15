@@ -189,6 +189,8 @@ export interface IssueTrackerAdapter {
     fields(values: SetupValues, repository: SetupRepository): Promise<{ fields: SetupField[]; more: boolean; people?: Array<{ value: string; label: string }> }>;
     /** A connection's config from the answers and the repository where changes are made. */
     config(values: SetupValues, repository: SetupRepository): Record<string, unknown>;
+    /** Answers never sent back to the page (keys, tokens); changing a saved source keeps them unless new ones are typed. */
+    secrets?: string[];
     /** Where a connection picks tickets from: two with the same one would both act on a ticket. */
     source(config: Record<string, unknown>): string;
     /** A saved connection in words a person can check, without secrets. */

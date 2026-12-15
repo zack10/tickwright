@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { IntegrationType } from '@prisma/client';
 import { z } from 'zod';
-import { approve, cancel, retry, createIntegration, createPlan, createRepository, getExecution, updateRepository, approveEnvironment, getDiff, getToolCalls, getWorkItem,listExecutions, listIntegrations, listRepositories, listTickets, getSetupStatus, getSetupModel, listSetupModels, saveSetupModel, getSetupGithub, saveSetupGithubApp, connectSetupRepository, getSetupTickets, listSetupTicketFields, saveSetupTickets, checkSetupTickets, removeSetupTickets, getSetupRepositories, listSetupRepositoryPeople, saveSetupReviewers, listWorkItems, startExecution, syncIntegration, updateIntegration } from '../controllers/executionController';
+import { approve, cancel, retry, createIntegration, createPlan, createRepository, getExecution, updateRepository, approveEnvironment, getDiff, getToolCalls, getWorkItem,listExecutions, listIntegrations, listRepositories, listTickets, getSetupStatus, getSetupModel, listSetupModels, saveSetupModel, getSetupGithub, saveSetupGithubApp, connectSetupRepository, getSetupTickets, listSetupTicketFields, saveSetupTickets, checkSetupTickets, removeSetupTickets, editSetupTickets, getSetupRepositories, listSetupRepositoryPeople, saveSetupReviewers, listWorkItems, startExecution, syncIntegration, updateIntegration } from '../controllers/executionController';
 import { validate } from '../middleware/validate';
 import { TOOL_OUTPUT_CEILINGS } from '../services/sandbox/tools';
 import { verificationConfigSchema } from '../services/toolchain';
@@ -38,7 +38,7 @@ const repoName = z.string().regex(/^[a-zA-Z0-9_.-]+$/).max(100);
 router.get('/setup/github', getSetupGithub);
 router.post('/setup/github/app', validate(z.object({ body: z.union([z.object({ code: z.string().regex(/^[a-zA-Z0-9_-]{1,200}$/) }).strict(), z.object({ appId: z.string().regex(/^[0-9]{1,20}$/), privateKey: z.string().max(6000).regex(/PRIVATE KEY/) }).strict()]) })), saveSetupGithubApp);
 router.post('/setup/github/repository', validate(z.object({ body: z.object({ installationId: z.string().regex(/^[0-9]{1,20}$/), owner: repoName, name: repoName }).strict() })), connectSetupRepository);
-const ticketAnswers = { source: z.nativeEnum(IntegrationType), repositoryId: uuid, values: z.record(z.union([z.string().max(500), z.array(z.string().max(200)).max(20)])) };
+const ticketAnswers = { source: z.nativeEnum(IntegrationType), repositoryId: uuid, values: z.record(z.union([z.string().max(500), z.array(z.string().max(200)).max(20)])), replaces: uuid.optional() };
 router.get('/setup/repositories', getSetupRepositories);
 router.post('/setup/repositories/people', validate(z.object({ body: z.object({ repositoryId: uuid }).strict() })), listSetupRepositoryPeople);
 router.post('/setup/repositories/reviewers', validate(z.object({ body: z.object({ repositoryId: uuid, reviewers: reviewersSchema, reviewBots: reviewersSchema }).strict() })), saveSetupReviewers);
@@ -47,6 +47,7 @@ router.post('/setup/tickets/fields', validate(z.object({ body: z.object(ticketAn
 router.post('/setup/tickets/check', validate(z.object({ body: z.object({ ...ticketAnswers, approvers: z.string().max(500) }).strict() })), checkSetupTickets);
 router.post('/setup/tickets', validate(z.object({ body: z.object({ ...ticketAnswers, approvers: z.string().max(500), confirmed: z.string().regex(/^[0-9]{1,6}$/) }).strict() })), saveSetupTickets);
 router.post('/setup/tickets/remove', validate(z.object({ body: z.object({ id: uuid }).strict() })), removeSetupTickets);
+router.post('/setup/tickets/edit', validate(z.object({ body: z.object({ id: uuid }).strict() })), editSetupTickets);
 router.get('/executions/tickets', validate(z.object({ query: z.object({ repositoryId: uuid.optional(), group: z.enum(TICKET_GROUPS).optional(), page: z.coerce.number().int().min(1).optional(), size: z.coerce.number().int().min(1).max(100).optional() }) })), listTickets);
 router.get('/executions/:id', validate(z.object({ params: z.object({ id: uuid }) })), getExecution);
 router.get('/executions/:id/tool-calls', validate(z.object({ params: z.object({ id: uuid }) })), getToolCalls);

@@ -6,7 +6,7 @@ const crypto = require("node:crypto");
 const { config } = require("../dist/config");
 const prisma = require("../dist/db").default;
 const { openIntegrationConfig, sealIntegrationConfig } = require("../dist/services/integrationConfigService");
-const { checkTickets, removeTickets, retireDuplicates, saveTickets, ticketFields, ticketSetup } = require("../dist/services/ticketSetup");
+const { checkTickets, editTickets, removeTickets, retireDuplicates, saveTickets, ticketFields, ticketSetup } = require("../dist/services/ticketSetup");
 
 const repoId = "11111111-1111-4111-8111-111111111111";
 const repository = { id: repoId, owner: "Acme", name: "shop", provider: "GITHUB", connectionId: null, githubInstallationId: "7" };
@@ -16,8 +16,18 @@ const stored = () => ({ ...repository, projectId: "p", project: { id: "p", agent
 prisma.repository.findFirst = async ({ where }) => (where.id === repoId ? stored() : null);
 prisma.repository.findMany = async () => [stored()];
 prisma.integrationConnection.findMany = async ({ where }) => connections.filter((item) => item.enabled && (typeof where.type === "string" ? item.type === where.type : where.type.in.includes(item.type)));
-prisma.integrationConnection.upsert = async ({ create }) => connections.push({ id: "c", enabled: true, lastError: null, ...create });
-axios.get = async (url) => {
+prisma.integrationConnection.upsert = async ({ where, create, update }) => {
+  const key = where.projectId_type_name;
+  const found = connections.find((item) => item.projectId === key.projectId && item.type === key.type && item.name === key.name);
+  if (found) return Object.assign(found, update);
+  const row = { id: connections.length ? `c${connections.length}` : "c", enabled: true, lastError: null, ...create };
+  connections.push(row);
+  return row;
+};
+prisma.integrationConnection.update = async ({ where, data }) => Object.assign(connections.find((item) => item.id === where.id), data);
+prisma.integrationConnection.findFirst = async ({ where }) =>
+  connections.find((item) => item.id === where.id && item.enabled === where.enabled && (typeof where.type === "string" ? item.type === where.type : where.type.in.includes(item.type))) ?? null;
+const trelloGet = async (url) => {
   if (url.endsWith("/members/me/boards")) return { data: [{ id: "b1", name: "Product" }] };
   if (url.endsWith("/boards/b1")) return { data: { name: "Product" } };
   if (url.endsWith("/members")) return { data: [{ username: "sam", fullName: "Sam Lee" }] };
@@ -25,10 +35,11 @@ axios.get = async (url) => {
   if (url.endsWith("/lists")) return { data: [{ id: "l1", name: "Ready" }] };
   return { data: [{ id: "card", name: "T", desc: "", url: "u", idList: "l1", labels: [{ name: "agent" }] }] };
 };
+axios.get = trelloGet;
 const trello = { apiKey: "key-secret", token: "token-secret", boardId: "b1", eligibleLabel: "agent", eligibleLists: ["Ready"] };
 const answers = { source: "TRELLO", repositoryId: repoId, values: trello, approvers: "sam, kim", confirmed: "1" };
 prisma.integrationConnection.updateMany = async ({ where, data }) => {
-  const hit = connections.filter((item) => item.id === where.id && where.type.in.includes(item.type));
+  const hit = connections.filter((item) => item.id === where.id && (!where.type || where.type.in.includes(item.type)));
   hit.forEach((item) => Object.assign(item, data));
   return { count: hit.length };
 };
@@ -53,7 +64,7 @@ test("tickets are refused while the repository's project has no model", async ()
 test("tickets are counted without saving, and saved only for the count that was confirmed", async () => {
   agents = [{ id: "a" }];
   const { confirmed: _, ...unconfirmed } = answers;
-  assert.deepStrictEqual(await checkTickets(unconfirmed), { waiting: 1 });
+  assert.deepStrictEqual(await checkTickets(unconfirmed), { waiting: 1, same: false });
   await assert.rejects(saveTickets({ ...answers, confirmed: "0" }), /check again/);
   assert.equal(connections.length, 0);
 });
@@ -72,6 +83,33 @@ test("the same tickets are not picked up twice", async () => {
   connections[0].projectId = "another";
   await assert.rejects(saveTickets(answers), /already picked up/);
   assert.equal(connections.length, 1);
+});
+
+test("a saved source opens for a change without its secrets, and a change keeps them and replaces it in place", async () => {
+  connections[0].projectId = "p";
+  // Made through the API: its name is not its board and label (the e2e setup finds it by this name).
+  connections[0].name = "e2e-trello-abc";
+  const edit = await editTickets({ id: "c" });
+  assert.deepStrictEqual([edit.source, edit.repositoryId, edit.approvers], ["TRELLO", repoId, "sam,kim"]);
+  assert.deepStrictEqual(edit.values, { boardId: "b1", eligibleLabel: "agent", eligibleLists: ["Ready"] });
+  // Trello's token link carries the key: it must not reach the page either.
+  assert.ok(!/key-secret|token-secret/.test(JSON.stringify(edit)), "no key or token, not even inside a link");
+  const fields = await ticketFields({ source: "TRELLO", repositoryId: repoId, values: { boardId: "b1" }, replaces: "c" });
+  assert.equal(fields.more, false, "the saved key and token still read the board");
+  assert.ok(!/key-secret|token-secret/.test(JSON.stringify(fields)));
+
+  const change = { source: "TRELLO", repositoryId: repoId, values: { boardId: "b1", eligibleLabel: "agent", eligibleLists: ["Ready"] }, approvers: "kim", replaces: "c" };
+  assert.deepStrictEqual(await checkTickets(change), { waiting: 1, same: true }, "the source being changed does not count as taking its own tickets");
+  await saveTickets({ ...change, confirmed: "1" });
+  assert.deepStrictEqual(connections.map((item) => [item.id, item.name, item.enabled]), [["c", "e2e-trello-abc", true]], "same board and label: the same row, its name kept");
+  const kept = openIntegrationConfig(connections[0].encryptedConfig);
+  assert.deepStrictEqual([kept.apiKey, kept.token, kept.approvers], ["key-secret", "token-secret", ["kim"]]);
+
+  // Another label is another source: it is saved, and the one it replaces stops.
+  await saveTickets({ ...change, values: { ...change.values, eligibleLabel: "urgent" }, confirmed: "0" });
+  assert.deepStrictEqual(connections.map((item) => [item.name, item.enabled]), [["e2e-trello-abc", false], ["b1 urgent", true]]);
+  await assert.rejects(editTickets({ id: "c" }), /No such ticket source/, "a stopped source cannot be changed");
+  await assert.rejects(checkTickets({ ...change, replaces: "c1", repositoryId: "22222222-2222-4222-8222-222222222222" }), /repository first|No such ticket source/);
 });
 
 test("GitHub Issues takes its installation and repository from the server, not the page", async () => {

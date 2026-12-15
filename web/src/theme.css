@@ -365,6 +365,7 @@ p.change { padding: 11px 0; }
 .repository pre { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font: 12.5px "JetBrains Mono", monospace; }
 .form .choices { display: flex; flex-wrap: wrap; gap: 8px; }
 .form .field > strong { font-size: 13px; }
-.form .field { display: flex; flex-direction: column; gap: 6px; font-size: 13px; }
+/* Full width: a field with no help text below it otherwise shrinks to its placeholder (the hidden Trello token, 2026-12-15). */
+.form .field { align-self: stretch; display: flex; flex-direction: column; gap: 6px; font-size: 13px; }
 .form fieldset { margin: 0; padding: 0; border: 0; display: flex; flex-direction: column; }
 .form legend { padding: 0; margin-bottom: 4px; font-weight: 600; font-size: 13px; }

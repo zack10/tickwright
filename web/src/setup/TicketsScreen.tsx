@@ -1,4 +1,4 @@
-import { FormEvent, useEffect, useState } from "react";
+import { FormEvent, useRef, useState } from "react";
 import { send, useRead } from "../shared/api";
 import { People, Person } from "./People";
 
@@ -38,6 +38,10 @@ export const TicketsScreen = ({ only }: { only?: string }) => {
   // How many tickets the answers on screen match; saving needs it, so any change asks again.
   const [found, setFound] = useState<number>();
   const [removing, setRemoving] = useState("");
+  const [editing, setEditing] = useState("");
+  // The checked change keeps the saved board and label: its tickets are already being picked up.
+  const [same, setSame] = useState(false);
+  const top = useRef<HTMLFormElement>(null);
   const read = useRead<Tickets>("/api/setup/tickets", null, version);
   const data = read.data;
   const repositoryId = repository || data?.repositories[0]?.id || "";
@@ -58,15 +62,37 @@ export const TicketsScreen = ({ only }: { only?: string }) => {
     }
     setBusy(false);
   };
-  const ask = (answers: Values) => attempt(async () => setForm(await send<Form>("/api/setup/tickets/fields", { source, repositoryId, values: answers })));
+  // `replaces`: the saved source being changed; the server fills in the secrets the page never gets back.
+  const ask = (answers: Values, to = { source, repositoryId, replaces: editing }) =>
+    attempt(async () => setForm(await send<Form>("/api/setup/tickets/fields", { source: to.source, repositoryId: to.repositoryId, values: answers, ...(to.replaces ? { replaces: to.replaces } : {}) })));
 
-  useEffect(() => {
+  /** A fresh form for this tracker and repository; no source and the form closes. */
+  const begin = (next: string, nextRepository: string) => {
+    setSource(next);
+    setRepository(nextRepository);
     setValues({});
     setForm(undefined);
     setApprovers("");
     setFound(undefined);
-    if (source && repositoryId) ask({});
-  }, [source, repositoryId]);
+    setEditing("");
+    setSaved(false);
+    if (next && nextRepository) ask({}, { source: next, repositoryId: nextRepository, replaces: "" });
+  };
+
+  /** Opens a saved source in the form, filled in with what it has now, except its secrets. */
+  const change = (id: string) =>
+    attempt(async () => {
+      const current = await send<{ source: string; repositoryId: string; values: Values; approvers: string; form: Form }>("/api/setup/tickets/edit", { id });
+      setSource(current.source);
+      setRepository(current.repositoryId);
+      setValues(current.values);
+      setApprovers(current.approvers);
+      setForm(current.form);
+      setFound(undefined);
+      setSaved(false);
+      setEditing(id);
+      top.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+    });
 
   const answer = (field: Field, value: string | string[]) => {
     const next = { ...values, [field.key]: value };
@@ -82,12 +108,16 @@ export const TicketsScreen = ({ only }: { only?: string }) => {
   const submit = (event: FormEvent) => {
     event.preventDefault();
     if (form?.more) return void ask(values);
-    const answers = { source, repositoryId, values, approvers };
+    const answers = { source, repositoryId, values, approvers, ...(editing ? { replaces: editing } : {}) };
     attempt(async () => {
-      if (found === undefined) return setFound((await send<{ waiting: number }>("/api/setup/tickets/check", answers)).waiting);
+      if (found === undefined) {
+        const checked = await send<{ waiting: number; same: boolean }>("/api/setup/tickets/check", answers);
+        setSame(checked.same);
+        return setFound(checked.waiting);
+      }
       await send("/api/setup/tickets", { ...answers, confirmed: String(found) }).finally(() => setFound(undefined));
+      begin("", repositoryId);
       setSaved(true);
-      setSource("");
       setVersion((current) => current + 1);
     });
   };
@@ -97,7 +127,8 @@ export const TicketsScreen = ({ only }: { only?: string }) => {
       setRemoving("");
       setVersion((current) => current + 1);
     });
-  const filled = form?.fields.every((field) => values[field.key]?.length);
+  // A saved secret is kept when left empty.
+  const filled = form?.fields.every((field) => values[field.key]?.length || (editing && field.kind === "secret"));
 
   return (
     <main className="narrow">
@@ -112,11 +143,11 @@ export const TicketsScreen = ({ only }: { only?: string }) => {
       {saved && <p role="status" className="notice">Saved.</p>}
 
       {data && data.repositories.length > 0 && (
-        <form className="card form" onSubmit={submit}>
-          <h2>Add a ticket source</h2>
+        <form ref={top} className="card form" onSubmit={submit}>
+          <h2>{editing ? "Change a ticket source" : "Add a ticket source"}</h2>
           <div className="choices" role="group" aria-label="Ticket source">
             {data.sources.map((item) => (
-              <button type="button" key={item.type} className={source === item.type ? "action primary" : "action"} aria-pressed={source === item.type} onClick={() => { setSource(item.type); setSaved(false); }}>
+              <button type="button" key={item.type} className={source === item.type ? "action primary" : "action"} aria-pressed={source === item.type} disabled={!!editing} onClick={() => begin(item.type, repositoryId)}>
                 {item.name}
               </button>
             ))}
@@ -125,7 +156,7 @@ export const TicketsScreen = ({ only }: { only?: string }) => {
           {source && (
             <label>
               Changes are made in
-              <select value={repositoryId} onChange={(event) => setRepository(event.target.value)}>
+              <select value={repositoryId} disabled={!!editing} onChange={(event) => begin(source, event.target.value)}>
                 {data.repositories.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
               </select>
             </label>
@@ -154,7 +185,7 @@ export const TicketsScreen = ({ only }: { only?: string }) => {
                       {field.options?.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
                     </select>
                   ) : (
-                    <input type={field.kind === "secret" ? "password" : "text"} autoComplete="off" value={(values[field.key] as string) ?? ""} onChange={(event) => answer(field, event.target.value)} />
+                    <input type={field.kind === "secret" ? "password" : "text"} autoComplete="off" placeholder={editing && field.kind === "secret" ? "Saved. Type a new one to replace it" : undefined} value={(values[field.key] as string) ?? ""} onChange={(event) => answer(field, event.target.value)} />
                   )}
                 </label>
               )}
@@ -175,13 +206,19 @@ export const TicketsScreen = ({ only }: { only?: string }) => {
           )}
           {found !== undefined && (
             <p role="status" className="notice">
-              <strong>{found} {found === 1 ? "ticket carries" : "tickets carry"} this label now.</strong> Confirming picks them up and plans them with your model, which costs money and can comment on each ticket.
+              <strong>{found} {found === 1 ? "ticket carries" : "tickets carry"} this label now.</strong>{" "}
+              {editing && same ? "They are already picked up; confirming keeps picking them up with the new settings." : "Confirming picks them up and plans them with your model, which costs money and can comment on each ticket."}
             </p>
           )}
-          {form && (
-            <button type="submit" className="action primary" disabled={busy || (!form.more && (!filled || !selected?.hasModel))}>
-              {form.more ? "Continue" : found === undefined ? "Check" : "Confirm and save"}
-            </button>
+          {(form || editing) && (
+            <div className="choices">
+              {form && (
+                <button type="submit" className="action primary" disabled={busy || (!form.more && (!filled || !selected?.hasModel))}>
+                  {form.more ? "Continue" : found === undefined ? "Check" : "Confirm and save"}
+                </button>
+              )}
+              {editing && <button type="button" className="action" onClick={() => begin("", repositoryId)}>Cancel</button>}
+            </div>
           )}
         </form>
       )}
@@ -213,7 +250,10 @@ export const TicketsScreen = ({ only }: { only?: string }) => {
                       </div>
                     </>
                   ) : (
-                    <button type="button" className="action" onClick={() => setRemoving(item.id)}>Remove</button>
+                    <div className="choices">
+                      <button type="button" className="action" disabled={busy || editing === item.id} onClick={() => change(item.id)}>{editing === item.id ? "Changing above" : "Change"}</button>
+                      <button type="button" className="action" onClick={() => setRemoving(item.id)}>Remove</button>
+                    </div>
                   )}
                 </div>
               ))}

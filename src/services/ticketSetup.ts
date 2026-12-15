@@ -11,6 +11,8 @@ interface Answers {
   source: IntegrationType;
   repositoryId: string;
   values: SetupValues;
+  /** The saved source being changed, if any. */
+  replaces?: string;
 }
 
 const adapterFor = (source: IntegrationType) => {
@@ -64,15 +66,61 @@ export const ticketSetup = async () => {
   return { repositories, sources: trackerIntegrationTypes().map((type) => ({ type, name: adapterFor(type).setup.name })), connected };
 };
 
-export const ticketFields = async ({ source, repositoryId, values }: Answers) => {
-  return adapterFor(source).setup.fields(values, (await chosen(repositoryId)).repository);
+/** The saved source a change replaces: same tracker and repository, still picking tickets up. */
+const replaced = async (id: string | undefined, source: IntegrationType, repositoryId: string) => {
+  if (!id) return undefined;
+  const connection = await prisma.integrationConnection.findFirst({ where: { id, type: source, enabled: true } });
+  const config = connection ? openIntegrationConfig(connection.encryptedConfig) : undefined;
+  if (!connection || config?.repositoryId !== repositoryId) throw AppError.notFound("No such ticket source");
+  return { id: connection.id, config: config as Record<string, unknown> };
 };
 
-/** Another enabled connection picking up the same tickets, in any project. */
-const takenBy = async (adapter: IssueTrackerAdapter, source: string, own: { projectId: string; name: string }) => {
+const isAnswer = (value: unknown): value is string | string[] => typeof value === "string" || (Array.isArray(value) && value.every((item) => typeof item === "string"));
+
+/**
+ * The answers, with each secret the page left empty taken from the saved source: a secret is never sent to the page.
+ * Only secrets: the page clears a changed board's label and lists on purpose.
+ */
+const withSaved = (adapter: IssueTrackerAdapter, values: SetupValues, saved?: Record<string, unknown>) => {
+  const answers: SetupValues = { ...values };
+  for (const key of adapter.setup.secrets ?? []) if (!answers[key]?.length && isAnswer(saved?.[key])) answers[key] = saved[key] as string;
+  return answers;
+};
+
+/** A form without the links that carry a saved secret (Trello's token link holds the key): the page never sees one. */
+const hidingSaved = (form: Awaited<ReturnType<IssueTrackerAdapter["setup"]["fields"]>>, answers: SetupValues, sent: SetupValues, adapter: IssueTrackerAdapter) => {
+  const saved = (adapter.setup.secrets ?? []).filter((key) => !sent[key]?.length).map((key) => answers[key]).filter((value): value is string => typeof value === "string" && value.length > 0);
+  const leaks = (url: string) => saved.some((secret) => url.includes(secret) || url.includes(encodeURIComponent(secret)));
+  return { ...form, fields: form.fields.map((field) => (field.link && leaks(field.link.url) ? { ...field, link: undefined } : field)) };
+};
+
+export const ticketFields = async ({ source, repositoryId, values, replaces }: Answers) => {
+  const saved = await replaced(replaces, source, repositoryId);
+  const adapter = adapterFor(source);
+  const answers = withSaved(adapter, values, saved?.config);
+  return hidingSaved(await adapter.setup.fields(answers, (await chosen(repositoryId)).repository), answers, values, adapter);
+};
+
+/** A saved source as the form shows it to be changed: its answers without the secret ones, and its approvers. */
+export const editTickets = async ({ id }: { id: string }) => {
+  const connection = await prisma.integrationConnection.findFirst({ where: { id, enabled: true, type: { in: trackerIntegrationTypes() } } });
+  if (!connection) throw AppError.notFound("No such ticket source");
+  const adapter = adapterFor(connection.type);
+  const config = openIntegrationConfig(connection.encryptedConfig);
+  const repositoryId = String(config.repositoryId);
+  const secrets = adapter.setup.secrets ?? [];
+  const answers = Object.fromEntries(Object.entries(config).filter(([, value]) => isAnswer(value))) as SetupValues;
+  const form = hidingSaved(await adapter.setup.fields(answers, (await chosen(repositoryId)).repository), answers, {}, adapter);
+  const values = Object.fromEntries(form.fields.filter((field) => field.kind !== "secret" && !secrets.includes(field.key) && answers[field.key] !== undefined).map((field) => [field.key, answers[field.key]]));
+  const approvers = Array.isArray(config.approvers) ? config.approvers.join(",") : "";
+  return { id: connection.id, source: connection.type, repositoryId, values, approvers, form };
+};
+
+/** Another enabled connection picking up the same tickets, in any project; the one being changed does not count. */
+const takenBy = async (adapter: IssueTrackerAdapter, source: string, own: { projectId: string; name: string }, replacing?: string) => {
   const others = await prisma.integrationConnection.findMany({ where: { enabled: true, type: adapter.type } });
   return others.some(
-    (other) => !(other.projectId === own.projectId && other.name === own.name) && adapter.setup.source(openIntegrationConfig(other.encryptedConfig)) === source,
+    (other) => other.id !== replacing && !(other.projectId === own.projectId && other.name === own.name) && adapter.setup.source(openIntegrationConfig(other.encryptedConfig)) === source,
   );
 };
 
@@ -99,19 +147,20 @@ export const retireDuplicates = async (connection: { id: string; type: Integrati
 };
 
 /** The connection these answers make, proven readable, and how many tickets it matches now. Nothing is stored. */
-const prepare = async ({ source, repositoryId, values, approvers }: Answers & { approvers: string }) => {
+const prepare = async ({ source, repositoryId, values, approvers, replaces }: Answers & { approvers: string }) => {
   const adapter = adapterFor(source);
   const { project, repository } = await chosen(repositoryId);
   // Each project runs its own agent: without one, every ticket picked up here would fail.
   if (!project.agents.length) throw AppError.badRequest("Add a model first: tickets picked up now would have no model to work with");
+  const saved = await replaced(replaces, source, repositoryId);
   const config = {
-    ...adapter.setup.config(values, repository),
+    ...adapter.setup.config(withSaved(adapter, values, saved?.config), repository),
     approvers: approvers.split(",").map((name) => name.trim()).filter(Boolean),
   };
   if (!adapter.configSchema.safeParse(config).success) throw AppError.badRequest("Fill in every field first");
   const picks = adapter.setup.source(config);
   const own = { projectId: project.id, name: picks };
-  if (await takenBy(adapter, picks, own)) throw AppError.conflict("Those tickets are already picked up by another connection");
+  if (await takenBy(adapter, picks, own, saved?.id)) throw AppError.conflict("Those tickets are already picked up by another connection");
   let waiting: number;
   try {
     waiting = (await adapter.fetchEligibleItems(config)).items.length;
@@ -119,21 +168,32 @@ const prepare = async ({ source, repositoryId, values, approvers }: Answers & { 
     console.warn(`${adapter.setup.name} setup: ${describeError(error)}`);
     throw error instanceof AppError ? error : AppError.badRequest(`${adapter.setup.name} could not be read with these settings`);
   }
-  return { adapter, config, own, waiting };
+  // Same board and label: the saved source itself changes, keeping its id and name (the e2e setup finds its own by name).
+  const inPlace = saved && adapter.setup.source(saved.config) === picks ? saved.id : undefined;
+  return { adapter, config, own, waiting, replacing: saved?.id, inPlace };
 };
 
-export const checkTickets = async (answers: Answers & { approvers: string }) => ({ waiting: (await prepare(answers)).waiting });
+/** `same`: a change that keeps the saved source's board and label, whose tickets are already being picked up. */
+export const checkTickets = async (answers: Answers & { approvers: string }) => {
+  const { waiting, inPlace } = await prepare(answers);
+  return { waiting, same: Boolean(inPlace) };
+};
 
 /** `confirmed` is the count the person was shown: what picks tickets up is saved only for that many. */
 export const saveTickets = async ({ confirmed, ...answers }: Answers & { approvers: string; confirmed: string }) => {
-  const { adapter, config, own, waiting } = await prepare(answers);
+  const { adapter, config, own, waiting, replacing, inPlace } = await prepare(answers);
   if (String(waiting) !== confirmed) throw AppError.conflict(`${waiting} tickets carry the label now, not ${confirmed}: check again`);
   const encryptedConfig = sealIntegrationConfig(config);
-  await prisma.integrationConnection.upsert({
-    where: { projectId_type_name: { ...own, type: adapter.type } },
-    create: { ...own, type: adapter.type, encryptedConfig },
-    update: { encryptedConfig, enabled: true, lastError: null },
-  });
+  if (inPlace) await prisma.integrationConnection.update({ where: { id: inPlace }, data: { encryptedConfig, lastError: null } });
+  else {
+    const kept = await prisma.integrationConnection.upsert({
+      where: { projectId_type_name: { ...own, type: adapter.type } },
+      create: { ...own, type: adapter.type, encryptedConfig },
+      update: { encryptedConfig, enabled: true, lastError: null },
+    });
+    // A changed label or board is another source: the one it replaces stops.
+    if (replacing && replacing !== kept.id) await prisma.integrationConnection.updateMany({ where: { id: replacing }, data: { enabled: false } });
+  }
   return { ...(await ticketSetup()), waiting };
 };
 

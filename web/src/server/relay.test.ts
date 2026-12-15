@@ -70,6 +70,17 @@ describe("deciding an approval through the relay", () => {
     expect(seen.length).toBe(before);
   });
 
+  it("passes a repository's reviewers and bots only as lists of names", async () => {
+    const reviewers = (body: unknown) => post("/api/setup/repositories/reviewers", JSON.stringify(body));
+    expect((await reviewers({ repositoryId: "r", reviewers: ["sam"], reviewBots: ["devin[bot]"] })).status).toBe(200);
+    const before = seen.length;
+    expect((await reviewers({ repositoryId: "r", reviewers: "sam", reviewBots: [] })).status).toBe(400);
+    expect((await reviewers({ repositoryId: "r", reviewers: [{ login: "sam" }], reviewBots: [] })).status).toBe(400);
+    expect((await reviewers({ repositoryId: "r", reviewers: [], reviewBots: [], executionPolicy: {} })).status).toBe(400);
+    expect((await post("/api/setup/tickets/remove", JSON.stringify({ id: ["c"] }))).status).toBe(400);
+    expect(seen.length).toBe(before);
+  });
+
   it("passes an environment approval with its hash and nothing else", async () => {
     const url = "/api/repositories/11111111-1111-4111-8111-111111111111/environment/approve";
     expect((await post(url, JSON.stringify({ proposalHash: "h" }))).status).toBe(200);

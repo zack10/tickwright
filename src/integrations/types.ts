@@ -150,6 +150,8 @@ export interface SourceControlAdapter {
   replyToReviewComment(target: SourceControlTarget, number: number, commentId: string, body: string): Promise<void>;
   /** The checks that ran on a commit. */
   commitChecks(target: SourceControlTarget, sha: string): Promise<CommitChecks>;
+  /** Logins of the people with access to the repository, offered on the page as its reviewers; without it, names are typed. */
+  collaborators?(target: SourceControlTarget): Promise<string[]>;
 }
 
 /**

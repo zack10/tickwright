@@ -1,5 +1,6 @@
 import { FormEvent, useEffect, useState } from "react";
 import { send, useRead } from "../shared/api";
+import { People, Person } from "./People";
 
 /** GET /api/setup/tickets: what can be chosen and what is already picking tickets up. */
 interface Tickets {
@@ -21,32 +22,7 @@ interface Field {
 }
 
 type Values = Record<string, string | string[]>;
-type Form = { fields: Field[]; more: boolean; people?: Array<{ value: string; label: string }> };
-
-/** Type a part of a name, pick from the matches: only listed people can be chosen. */
-const People = ({ people, chosen, onChange }: { people: NonNullable<Form["people"]>; chosen: string[]; onChange: (chosen: string[]) => void }) => {
-  const [typed, setTyped] = useState("");
-  const wanted = typed.trim().replace(/^@/, "").toLowerCase();
-  const matches = wanted ? people.filter((person) => !chosen.includes(person.value) && `${person.label} ${person.value}`.toLowerCase().includes(wanted)) : [];
-  return (
-    <>
-      <input type="text" aria-label="Search people" placeholder="Type a name" autoComplete="off" value={typed} onChange={(event) => setTyped(event.target.value)} />
-      <div className="choices">
-        {matches.map((person) => (
-          <button type="button" key={person.value} className="action" onClick={() => { onChange([...chosen, person.value]); setTyped(""); }}>
-            {person.label === person.value ? `@${person.value}` : `${person.label} (@${person.value})`}
-          </button>
-        ))}
-        {chosen.map((name) => (
-          <button type="button" key={name} className="action primary" aria-label={`Remove ${name}`} onClick={() => onChange(chosen.filter((other) => other !== name))}>
-            @{name} ×
-          </button>
-        ))}
-      </div>
-      {wanted && !matches.length && <p className="muted">No one else who can be chosen matches.</p>}
-    </>
-  );
-};
+type Form = { fields: Field[]; more: boolean; people?: Person[] };
 
 /** `only`: the repository whose settings were asked for. */
 export const TicketsScreen = ({ only }: { only?: string }) => {
@@ -125,7 +101,8 @@ export const TicketsScreen = ({ only }: { only?: string }) => {
 
   return (
     <main className="narrow">
-      <p className="crumbs"><a href="#/setup">← Setup</a></p>
+      {/* One repository's settings belong to the Repositories page, every repository's to the setup steps. */}
+      <p className="crumbs">{only ? <a href="#/repositories">← Repositories</a> : <a href="#/setup">← Setup</a>}</p>
       <h1>Choose where tickets come from</h1>
       <p className="muted">Tickwright reads your tracker and plans the tickets that carry your label.</p>
       {(error || read.error) && <p role="alert" className="notice danger">{error || read.error}</p>}

@@ -1,5 +1,6 @@
 import { FormEvent, useRef, useState } from "react";
 import { send, useRead } from "../shared/api";
+import { snapshot } from "./answers";
 import { posted } from "./connect";
 import { Needed } from "./Needed";
 import { People, Person } from "./People";
@@ -48,6 +49,9 @@ export const TicketsScreen = ({ only }: { only?: string }) => {
   // A secret typed since the form was asked: the tracker may offer more with it (Connect needs the key), so ask again first.
   const [retyped, setRetyped] = useState(false);
   const more = Boolean(form?.more || retyped);
+  // What Change loaded: saving the same answers again would change nothing.
+  const [loaded, setLoaded] = useState("");
+  const unchanged = Boolean(editing && loaded === snapshot(values, approvers));
   const top = useRef<HTMLFormElement>(null);
   const read = useRead<Tickets>("/api/setup/tickets", null, version);
   const data = read.data;
@@ -98,6 +102,7 @@ export const TicketsScreen = ({ only }: { only?: string }) => {
       setRepository(current.repositoryId);
       setValues(current.values);
       setApprovers(current.approvers);
+      setLoaded(snapshot(current.values, current.approvers));
       setForm(current.form);
       setRetyped(false);
       setFound(undefined);
@@ -251,13 +256,14 @@ export const TicketsScreen = ({ only }: { only?: string }) => {
           {(form || editing) && (
             <div className="choices">
               {form && (
-                <button type="submit" className="action primary" disabled={busy || (!more && (!filled || !selected?.hasModel))}>
+                <button type="submit" className="action primary" disabled={busy || (!more && (!filled || !selected?.hasModel || unchanged))}>
                   {more ? "Continue" : found === undefined ? "Check" : "Confirm and save"}
                 </button>
               )}
               {editing && <button type="button" className="action" onClick={() => begin("", repositoryId)}>Cancel</button>}
             </div>
           )}
+          {form && !more && unchanged && <p className="muted">Nothing is changed yet. Change a setting above, or Cancel.</p>}
           {form && !more && <Needed missing={[...empty.map((field) => field.label), ...(selected?.hasModel ? [] : ["a model for this repository"])]} />}
         </form>
       )}

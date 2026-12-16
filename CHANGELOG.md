@@ -13,6 +13,10 @@ Prompt files keep their own versions (`src/prompts/execution/*.vN.md`).
 
 ## [Unreleased]
 
+### Fixed
+
+- **Changing a ticket source asks for a change first.** A saved Trello or GitHub Issues source opened with Change no longer offers Check and Confirm and save while every setting is still the same; the form says nothing is changed yet.
+
 ## [0.4.0] - 2026-12-15
 
 Everything a new install needs is now set up from the web page: the model, GitHub, where tickets come from, and who may ask for changes. One database migration (where a GitHub App made by the page keeps its key) applies on start. The API now turns off an older ticket source when a new one would pick up the same tickets, which callers of `POST /api/integrations` may notice.

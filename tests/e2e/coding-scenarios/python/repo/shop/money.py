@@ -3,9 +3,14 @@
 from decimal import ROUND_HALF_UP, Decimal
 
 
+def round_half_up(value):
+    """A Decimal rounded to a whole number, halves away from zero, as an int."""
+    return int(value.quantize(Decimal("1"), rounding=ROUND_HALF_UP))
+
+
 def to_cents(amount):
     """Converts an amount such as "19.99" or 3 to cents, rounding half up."""
-    return int((Decimal(str(amount)) * 100).quantize(Decimal("1"), rounding=ROUND_HALF_UP))
+    return round_half_up(Decimal(str(amount)) * 100)
 
 
 def format_cents(cents):

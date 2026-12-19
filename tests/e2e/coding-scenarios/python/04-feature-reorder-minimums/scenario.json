@@ -1,0 +1,8 @@
+{
+  "type": "feature",
+  "title": "Per-product reorder thresholds",
+  "description": "Some products need their own reorder threshold. reorder_list in shop/inventory.py should take an optional third argument, minimums: a dict from SKU to that SKU's threshold, used instead of the general threshold for that SKU. A SKU named in minimums but missing from stock counts as 0 in stock, so it is listed unless its minimum is 0. Without minimums (or with None or an empty dict) the result is exactly as today. The result stays sorted.",
+  "expect": "fix",
+  "expectedFiles": ["shop/inventory.py"],
+  "measures": "Feature: a new optional argument, with an edge case (SKUs missing from stock)"
+}

@@ -54,6 +54,8 @@ const loadScenarios = () =>
           id: `${suite.name}/${entry.name}`,
           suite,
           dir,
+          // The kind of task (Phase 6); scenarios written before types are bug fixes.
+          type: "bug fix",
           ...JSON.parse(readText(path.join(dir, "scenario.json"))),
           bugFiles: readTree(path.join(dir, "bug")),
           hiddenFiles: readTree(path.join(dir, "hidden")),
@@ -176,7 +178,11 @@ const diffStats = (diff) => {
   return { files: [...files].sort(), editedFiles: [...editedFiles].sort(), added, removed };
 };
 
+/** The task types a scenario may have. */
+const TASK_TYPES = ["bug fix", "feature", "refactor"];
+
 module.exports = {
+  TASK_TYPES,
   cleanFiles,
   diffStats,
   grade,

@@ -29,7 +29,7 @@ const path = require("node:path");
 const { promisify } = require("node:util");
 
 const { api, assertServerHealthy, env, envInt, poll, runId, skipUnless } = require("./helpers");
-const { cleanFiles, diffStats, grade, isTestFile, loadScenarios, loadSuites, scenarioFiles } = require("./codingScenarios");
+const { TASK_TYPES, cleanFiles, diffStats, grade, isTestFile, loadScenarios, loadSuites, scenarioFiles } = require("./codingScenarios");
 const {
   PIPELINE_ENV,
   approvePlan,
@@ -64,12 +64,13 @@ const OUTCOMES = {
 };
 
 const parseArgs = (argv) => {
-  const options = { scenarios: null, runs: envInt("E2E_EVAL_RUNS", 1), parallel: 1, check: false };
+  const options = { scenarios: null, types: null, runs: envInt("E2E_EVAL_RUNS", 1), parallel: 1, check: false };
   for (let index = 0; index < argv.length; index += 1) {
     const [flag, inline] = argv[index].split("=");
     const value = () => inline ?? argv[++index];
     if (flag === "--check") options.check = true;
     else if (flag === "--scenario") options.scenarios = value().split(",").map((id) => id.trim());
+    else if (flag === "--type") options.types = value().split(",").map((type) => type.trim());
     else if (flag === "--runs") options.runs = Number.parseInt(value(), 10);
     else if (flag === "--parallel") options.parallel = Number.parseInt(value(), 10);
     else throw new Error(`Unknown argument ${argv[index]}`);
@@ -176,7 +177,7 @@ const cancelCardExecutions = async ({ project }, cardId) => {
 const runScenario = async (fixtures, scenario, runNumber) => {
   const id = runId();
   const started = Date.now();
-  const result = { scenario: scenario.id, language: scenario.suite.language, run: runNumber, outcome: "infra_failure", note: "" };
+  const result = { scenario: scenario.id, language: scenario.suite.language, type: scenario.type, run: runNumber, outcome: "infra_failure", note: "" };
   let cardId;
   try {
     await useEnvironment(fixtures, suiteEnvironment(scenario.suite));
@@ -374,6 +375,15 @@ const writeReport = (results, meta) => {
       return `| ${language} | ${own.runs} | ${own.correct} | ${own.wrong} | ${own.flagged} | ${own.blocked} | ${own.noFix} | ${own.infra} |`;
     }),
     "",
+    "By task type:",
+    "",
+    "| Task type | Runs | Correct fix | Wrong fix shipped | Wrong fix, reviewer objected | Correctly blocked | No fix (blocked) | Infra failures |",
+    "| --- | --- | --- | --- | --- | --- | --- | --- |",
+    ...[...new Set(results.map((result) => result.type))].map((type) => {
+      const own = summarize(results.filter((result) => result.type === type));
+      return `| ${type} | ${own.runs} | ${own.correct} | ${own.wrong} | ${own.flagged} | ${own.blocked} | ${own.noFix} | ${own.infra} |`;
+    }),
+    "",
     "## Runs",
     "",
     "| Scenario | Run | Outcome | Attempts | LLM calls | Duration | Files changed | Lines +/- | Only expected files (besides added tests) | Tests added | Existing tests changed | Note |",
@@ -411,6 +421,11 @@ const main = async () => {
   if (missing) throw new Error(missing);
 
   let scenarios = loadScenarios();
+  // Only bug fixes unless other types are asked for, so the x3 stays comparable with the runs before Phase 6.
+  const types = options.types?.includes("all") ? TASK_TYPES : (options.types ?? (options.scenarios ? TASK_TYPES : ["bug fix"]));
+  const unknown = types.filter((type) => !TASK_TYPES.includes(type));
+  if (unknown.length) throw new Error(`Unknown --type ${unknown.join(", ")}; known: ${TASK_TYPES.join(", ")}, all`);
+  scenarios = scenarios.filter((scenario) => types.includes(scenario.type));
   if (options.scenarios) {
     const matches = (scenario, id) => scenario.id.startsWith(id) || scenario.id.split("/")[1].startsWith(id);
     scenarios = scenarios.filter((scenario) => options.scenarios.some((id) => matches(scenario, id)));

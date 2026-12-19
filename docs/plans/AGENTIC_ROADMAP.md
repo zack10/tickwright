@@ -755,6 +755,25 @@ Projects: catch2 18 of 25 counted runs (72%), jq 26 of 30 without jq-2157 (87%).
 
 **Done when:** the benchmark covers every task type and a two-repository ticket produces two linked draft PRs that both pass their checks.
 
+### Design (approved 2026-12-19)
+
+**How a ticket's type is decided.** A label wins: a ticket source may map its labels to types (for example `feature`, `refactor`), set on the setup page. Without one, the plan step proposes the type in `submit_plan`, with one line of why, and the plan the person approves shows it at the top; a wrong type is corrected with plan feedback, as any other part of the plan. The approved type is stored on the execution and follow-up rounds inherit it. Unknown or unsure means "change", which keeps today's behaviour, so a wrong guess never makes a run stricter than now.
+
+**What changes per type is data, not code paths.** Each type is one entry in one table: what "done" means (bug fix: a test that failed now passes; feature: new behaviour has new tests; refactor: behaviour kept, no test changes and every check green before and after; upgrade: the build and the checks stay green; tests or docs work: no source file changes), which of today's gates apply (the reproduction gate only for bug fixes; the others record why it is skipped), and the text given to the prompts as `{{taskType}}` and `{{doneMeans}}`. Prompts get a new version each, not one per type. No type is tied to a language or a model (the hard rule).
+
+**Order of work**, one PR each, each change to the agent proven by the x3 first (regressions only):
+
+1. **Benchmark scenarios per type, before the agent changes.** A feature, a refactor and an upgrade scenario in at least two of the benchmark's languages, each with hidden tests (a refactor's are the existing behaviour). Run once on today's agent to set a baseline, so step 2 can show a gain. Eval code only; the baseline run is paid and asked first.
+2. **Task types**: the label map, `submit_plan`'s type, the table above, the new prompt versions, the type on the plan view and the PR.
+3. **Tests first** (limitation 19): when no test names the touched code, a feature or refactor writes characterising tests that pass on the base commit before it changes anything; verification runs them on the base too. Changing existing tests stays as limitation 31's `testsToChange` already allows.
+4. **Dependencies and legal text** (limitation 52): an upgrade or feature may change the toolchain's manifest paths only through a rule in code; publish approval lists each added or changed dependency by name and version and flags added licence or copyright headers; `riskyFiles` goes.
+5. **Several tasks in one plan**: the approved plan lists ordered tasks (the `PlanTask` model and its dependencies exist); the run does them in order in one workspace, one diff, one PR. A task that fails stops the run, as one attempt does today.
+6. **Several repositories in one ticket, last**, and built only if real tickets need it; it may move to a later phase. A ticket source covers several repositories; the plan names which the ticket needs and the change in each, approved once. One workspace per repository, each with its own environment and checks; every change must pass before any is published; one draft PR per repository, each linking the others and the ticket; publish approval shows every diff; a follow-up round on one PR changes that PR only. Whether the halves fit together (an API field named one way, read another) is left to the two approvals; running both repositories together in one environment is not covered.
+
+**Gate:** the benchmark covers every type with no drop on the bug-fix scenarios; each new type at least 8 of 10 correct and 0 wrong on its scenarios; `cpp/catch2-2723` cleared (carried from Phase 7: limitation 31, rows 115 and 118); real tickets of at least two types reach a merged PR. Every paid run is asked first with its model, cost, bar, stop rule and cap; the x3 is about 25 minutes per agent change.
+
+Not covered: a type for each kind of ticket teams write (types grow from real tickets, not a list made now), decomposing one ticket into several tickets or PRs, checking two repositories' changes against each other.
+
 ---
 
 ## Phase 7: Feedback loop after the PR

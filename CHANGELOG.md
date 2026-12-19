@@ -13,6 +13,10 @@ Prompt files keep their own versions (`src/prompts/execution/*.vN.md`).
 
 ## [Unreleased]
 
+### Added
+
+- **Feature and refactor tasks in the coding benchmark.** Four new benchmark tickets, a feature and a refactor in Node and in Python, each graded by hidden tests; a refactor must keep every behaviour, quirks included. They run only when asked (`--type feature,refactor` or `--type all`), so the usual benchmark run stays comparable with earlier ones, and reports now add a table by task type.
+
 ### Fixed
 
 - **Changing a ticket source asks for a change first.** A saved Trello or GitHub Issues source opened with Change no longer offers Check and Confirm and save while every setting is still the same; the form says nothing is changed yet.

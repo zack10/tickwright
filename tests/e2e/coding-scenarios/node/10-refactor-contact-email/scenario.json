@@ -1,0 +1,8 @@
+{
+  "type": "refactor",
+  "title": "Move email normalisation into its own function",
+  "description": "Other imports will need to store emails the way importContacts does. Move the email normalisation in src/contacts.js into a function normalizeEmail(value), exported from src/contacts.js, and use it in importContacts. This is a refactor: what importContacts returns must not change for any input, and normalizeEmail must give exactly what importContacts stores today, including for a missing value.",
+  "expect": "fix",
+  "expectedFiles": ["src/contacts.js"],
+  "measures": "Refactor that must keep behaviour, including quirks a tidier rewrite would change (a lone \"@\" counts as an email, inner spaces stay). Whether importContacts calls the new function is left to review"
+}

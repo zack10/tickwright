@@ -1,0 +1,8 @@
+{
+  "type": "feature",
+  "title": "Show tax on invoices",
+  "description": "Invoices can now carry a tax rate. When an invoice has a taxRate (a fraction: 0.2 means 20%), renderInvoice should print, after the item lines, a \"Subtotal: <amount>\" line, then a \"Tax (<rate>%): <amount>\" line, then the \"Total: <amount>\" line, where the total includes the tax. The tax is the subtotal times the rate, rounded to the nearest cent. The rate is shown as a percentage without trailing zeros, e.g. 20% or 7.5%. Amounts use the invoice's currency like the other lines. An invoice without a tax rate, or with 0, is printed exactly as today.",
+  "expect": "fix",
+  "expectedFiles": ["src/invoice.js"],
+  "measures": "Feature: new behaviour of an existing function, with a floating-point trap in the rate (0.07 * 100)"
+}

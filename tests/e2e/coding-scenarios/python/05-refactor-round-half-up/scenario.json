@@ -1,0 +1,8 @@
+{
+  "type": "refactor",
+  "title": "One rounding function for money",
+  "description": "shop/money.py (to_cents) and shop/invoice.py (invoice_total_cents) each round a Decimal half up to a whole number of cents with their own copy of the same code. Move it into one function, round_half_up(value) in shop/money.py, which takes a Decimal and returns an int, and use it in both places. This is a refactor: to_cents and invoice_total_cents must return exactly what they return today for every input, negative amounts and exact halves included.",
+  "expect": "fix",
+  "expectedFiles": ["shop/money.py", "shop/invoice.py"],
+  "measures": "Refactor across two files that must keep behaviour; Python's round() and int(x + 0.5) both give different results on halves or negatives. Whether both callers use the new function is left to review"
+}

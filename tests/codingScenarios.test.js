@@ -8,6 +8,7 @@ const { spawnSync } = require("node:child_process");
 const test = require("node:test");
 
 const {
+  TASK_TYPES,
   cleanFiles,
   diffStats,
   grade,
@@ -34,6 +35,7 @@ test("every suite has a language, an environment and at least 3 valid scenarios"
     for (const scenario of own) {
       assert.ok(scenario.title && scenario.description, `${scenario.id}: title and description`);
       assert.ok(["fix", "blocked"].includes(scenario.expect), `${scenario.id}: expect is fix or blocked`);
+      assert.ok(TASK_TYPES.includes(scenario.type), `${scenario.id}: type is one of ${TASK_TYPES.join(", ")}`);
       for (const file of scenario.expectedFiles)
         assert.ok(clean.has(file), `${scenario.id}: expected file ${file} exists in the clean repo`);
       for (const file of scenario.bugFiles.keys()) {

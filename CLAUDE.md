@@ -129,6 +129,7 @@ npm run test:e2e                # tests/e2e/* against a RUNNING server, env from
 npm run eval:coding -- --check  # free setup check of the coding benchmark
 npm run eval:coding -- --runs 3 --parallel 4            # the "x3" benchmark: paid, about 25 min
 npm run eval:coding -- --scenario node/07-large-file-shipping --runs 10
+npm run eval:coding -- --type feature,refactor --runs 3  # other task types (scenario.json "type"); without --type or --scenario only bug fixes run
 npm run eval:reference -- cpp/catch2-2723 --runs 10     # one real project: paid
 npm run eval:reviewer           # reviewer alone on stored diffs (--model X to compare)
 npm run trace -- <execution id> [--follow]   # free: every step, model reply, tool call, command and edit of one execution, from the production database (no id: executions in progress)

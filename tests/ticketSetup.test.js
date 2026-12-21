@@ -73,7 +73,7 @@ test("a saved connection shows what was chosen and never returns its secrets", a
   const saved = await saveTickets(answers);
   assert.deepStrictEqual(
     saved.connected[0].details.map((detail) => detail.value),
-    ["Product", "agent", "Ready", "sam, kim"],
+    ["Product", "agent", "Ready", "sam, kim", "None"],
   );
   assert.equal(saved.connected[0].repositoryId, repoId);
   assert.ok(!/secret/.test(JSON.stringify([saved, connections, await ticketSetup()])));
@@ -176,4 +176,25 @@ test("a repository keeps one enabled connection per board and label: the newest;
   assert.equal(await retireDuplicates(connections[0]), 1);
   assert.equal(connections[3].enabled, false);
   assert.equal(await retireDuplicates({ ...connections[3] }), 0, "a disabled connection retires nothing");
+});
+
+test("a source's task type labels are saved, shown, opened for a change and kept by it; a label given to two types is refused", async () => {
+  connections = [];
+  agents = [{ id: "a" }];
+  axios.get = trelloGet;
+  prisma.integrationConnection.findMany = async ({ where }) => connections.filter((item) => item.enabled && (typeof where.type === "string" ? item.type === where.type : where.type.in.includes(item.type)));
+  const typed = { ...answers, taskTypes: { feature: " enhancement, Feature ", refactor: "cleanup", upgrade: "" } };
+  const saved = await saveTickets(typed);
+  assert.deepStrictEqual(openIntegrationConfig(connections[0].encryptedConfig).taskTypes, { feature: ["enhancement", "Feature"], refactor: ["cleanup"] }, "a type with no label is left out");
+  assert.equal(saved.connected[0].details.at(-1).value, "enhancement, Feature: feature; cleanup: refactor");
+  assert.deepStrictEqual(saved.taskTypes, ["bug fix", "feature", "refactor", "upgrade", "tests or docs"]);
+
+  const edit = await editTickets({ id: connections[0].id });
+  assert.deepStrictEqual(edit.taskTypes, { feature: "enhancement,Feature", refactor: "cleanup" });
+  await saveTickets({ ...answers, taskTypes: edit.taskTypes, replaces: edit.id });
+  assert.deepStrictEqual(openIntegrationConfig(connections[0].encryptedConfig).taskTypes, { feature: ["enhancement", "Feature"], refactor: ["cleanup"] }, "a change that leaves them alone keeps them");
+
+  await assert.rejects(checkTickets({ ...answers, taskTypes: { feature: "Cleanup", refactor: "cleanup" }, replaces: edit.id }), /"cleanup" is given to two task types/);
+  await assert.rejects(saveTickets({ ...answers, taskTypes: { feature: "x".repeat(51) }, replaces: edit.id }), /each at most 50 characters/, "a map that could not be read back is not saved");
+  assert.deepStrictEqual(openIntegrationConfig(connections[0].encryptedConfig).taskTypes, { feature: ["enhancement", "Feature"], refactor: ["cleanup"] });
 });

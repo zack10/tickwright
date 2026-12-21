@@ -5,6 +5,7 @@ import { approve, cancel, retry, createIntegration, createPlan, createRepository
 import { validate } from '../middleware/validate';
 import { TOOL_OUTPUT_CEILINGS } from '../services/sandbox/tools';
 import { verificationConfigSchema } from '../services/toolchain';
+import { taskTypeLabelsSchema, typedLabelsSchema } from '../services/taskTypes';
 
 // Setup secrets (for the setup command, e.g. a private registry token) and test secrets (for the checks): environment variables.
 const secretsSchema = z
@@ -20,7 +21,7 @@ router.post('/repositories', validate(z.object({ body: z.object({ projectId: uui
 router.patch('/repositories/:id', validate(z.object({ params: z.object({ id: uuid }), body: z.object({ verificationConfig: verificationConfigSchema.optional(), executionPolicy: executionPolicySchema.optional(), reviewers: reviewersSchema.optional(), reviewBots: reviewersSchema.optional(), setupSecrets: secretsSchema.nullable().optional(), testSecrets: secretsSchema.nullable().optional(), environmentProposal: z.null().optional() }).strict().refine((body) => Object.keys(body).length > 0, 'nothing to update') })), updateRepository);
 router.post('/repositories/:id/environment/approve', validate(z.object({ params: z.object({ id: uuid }), body: z.object({ proposalHash: z.string().regex(/^[a-f0-9]{64}$/) }).strict() })), approveEnvironment);
 router.get('/repositories', listRepositories);
-const integrationConfig = z.record(z.unknown()).refine((config) => config.approvers === undefined || (Array.isArray(config.approvers) && config.approvers.every((approver) => typeof approver === 'string' && approver.trim() !== '')), { message: 'approvers must be a list of tracker user names or ids', path: ['approvers'] });
+const integrationConfig = z.record(z.unknown()).refine((config) => config.approvers === undefined || (Array.isArray(config.approvers) && config.approvers.every((approver) => typeof approver === 'string' && approver.trim() !== '')), { message: 'approvers must be a list of tracker user names or ids', path: ['approvers'] }).refine((config) => config.taskTypes === undefined || taskTypeLabelsSchema.safeParse(config.taskTypes).success, { message: 'taskTypes maps a task type to its labels; a label can mark one type only', path: ['taskTypes'] });
 router.post('/integrations', validate(z.object({ body: z.object({ projectId: uuid, type: z.nativeEnum(IntegrationType), name: z.string().min(1), config: integrationConfig }) })), createIntegration);
 router.patch('/integrations/:id', validate(z.object({ params: z.object({ id: uuid }), body: z.object({ config: integrationConfig.optional(), enabled: z.boolean().optional() }).strict().refine((body) => body.config !== undefined || body.enabled !== undefined, { message: 'give config or enabled' }) })), updateIntegration);
 router.get('/integrations', listIntegrations);
@@ -44,8 +45,8 @@ router.post('/setup/repositories/people', validate(z.object({ body: z.object({ r
 router.post('/setup/repositories/reviewers', validate(z.object({ body: z.object({ repositoryId: uuid, reviewers: reviewersSchema, reviewBots: reviewersSchema }).strict() })), saveSetupReviewers);
 router.get('/setup/tickets', getSetupTickets);
 router.post('/setup/tickets/fields', validate(z.object({ body: z.object(ticketAnswers).strict() })), listSetupTicketFields);
-router.post('/setup/tickets/check', validate(z.object({ body: z.object({ ...ticketAnswers, approvers: z.string().max(500) }).strict() })), checkSetupTickets);
-router.post('/setup/tickets', validate(z.object({ body: z.object({ ...ticketAnswers, approvers: z.string().max(500), confirmed: z.string().regex(/^[0-9]{1,6}$/) }).strict() })), saveSetupTickets);
+router.post('/setup/tickets/check', validate(z.object({ body: z.object({ ...ticketAnswers, approvers: z.string().max(500), taskTypes: typedLabelsSchema.default({}) }).strict() })), checkSetupTickets);
+router.post('/setup/tickets', validate(z.object({ body: z.object({ ...ticketAnswers, approvers: z.string().max(500), taskTypes: typedLabelsSchema.default({}), confirmed: z.string().regex(/^[0-9]{1,6}$/) }).strict() })), saveSetupTickets);
 router.post('/setup/tickets/remove', validate(z.object({ body: z.object({ id: uuid }).strict() })), removeSetupTickets);
 router.post('/setup/tickets/edit', validate(z.object({ body: z.object({ id: uuid }).strict() })), editSetupTickets);
 router.get('/executions/tickets', validate(z.object({ query: z.object({ repositoryId: uuid.optional(), group: z.enum(TICKET_GROUPS).optional(), page: z.coerce.number().int().min(1).optional(), size: z.coerce.number().int().min(1).max(100).optional() }) })), listTickets);

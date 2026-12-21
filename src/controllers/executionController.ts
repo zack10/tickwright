@@ -16,7 +16,8 @@ import {
   submitPlan,
 } from "../services/executionService";
 import { getSourceControlAdapter } from "../integrations/sourceControl";
-import { getTrackerAdapter } from "../integrations/trackerRegistry";
+import { getTrackerAdapter, trackerFor } from "../integrations/trackerRegistry";
+import { taskTypeOf } from "../services/taskTypes";
 import { syncIntegrationConnection } from "../services/ingestionService";
 import { TicketGroup, ticketPage } from "../services/paging";
 import { latestDiffOf, toolCallsOf, withOutcomes } from "../services/runView";
@@ -295,6 +296,8 @@ export const startExecution = asyncHandler(
       workItemId: workItem.id,
       revisionHash: workItem.revisionHash ?? workItem.updatedAt.toISOString(),
       ticket: { title: workItem.title, description: workItem.description },
+      // The same labels-to-type setting a poll would use.
+      taskType: taskTypeOf(workItem.labels, (await trackerFor(workItem.projectId ?? req.body.projectId, workItem.externalSystem))?.config.taskTypes),
     });
     // One live execution per ticket (row 96): its change is being built, so no second one starts.
     if (building) throw AppError.conflict(`Execution ${execution.id} of this work item is already making a change`);

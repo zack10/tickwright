@@ -9,6 +9,8 @@ import { People, Person } from "./People";
 interface Tickets {
   repositories: Array<{ id: string; name: string; hasModel: boolean }>;
   sources: Array<{ type: string; name: string }>;
+  /** The kinds of task a label can mark. */
+  taskTypes: string[];
   connected: Array<{ id: string; source: string; repositoryId: string; details: Array<{ label: string; value: string }>; error: string | null }>;
   waiting?: number;
 }
@@ -37,6 +39,8 @@ export const TicketsScreen = ({ only }: { only?: string }) => {
   const [values, setValues] = useState<Values>({});
   const [form, setForm] = useState<Form>();
   const [approvers, setApprovers] = useState("");
+  // Each task type's labels, separated by commas.
+  const [taskTypes, setTaskTypes] = useState<Record<string, string>>({});
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [saved, setSaved] = useState(false);
@@ -51,7 +55,7 @@ export const TicketsScreen = ({ only }: { only?: string }) => {
   const more = Boolean(form?.more || retyped);
   // What Change loaded: saving the same answers again would change nothing.
   const [loaded, setLoaded] = useState("");
-  const unchanged = Boolean(editing && loaded === snapshot(values, approvers));
+  const unchanged = Boolean(editing && loaded === snapshot(values, approvers, taskTypes));
   const top = useRef<HTMLFormElement>(null);
   const read = useRead<Tickets>("/api/setup/tickets", null, version);
   const data = read.data;
@@ -87,6 +91,7 @@ export const TicketsScreen = ({ only }: { only?: string }) => {
     setValues({});
     setForm(undefined);
     setApprovers("");
+    setTaskTypes({});
     setFound(undefined);
     setEditing("");
     setSaved(false);
@@ -97,12 +102,13 @@ export const TicketsScreen = ({ only }: { only?: string }) => {
   /** Opens a saved source in the form, filled in with what it has now, except its secrets. */
   const change = (id: string) =>
     attempt(async () => {
-      const current = await send<{ source: string; repositoryId: string; values: Values; approvers: string; form: Form }>("/api/setup/tickets/edit", { id });
+      const current = await send<{ source: string; repositoryId: string; values: Values; approvers: string; taskTypes: Record<string, string>; form: Form }>("/api/setup/tickets/edit", { id });
       setSource(current.source);
       setRepository(current.repositoryId);
       setValues(current.values);
       setApprovers(current.approvers);
-      setLoaded(snapshot(current.values, current.approvers));
+      setTaskTypes(current.taskTypes);
+      setLoaded(snapshot(current.values, current.approvers, current.taskTypes));
       setForm(current.form);
       setRetyped(false);
       setFound(undefined);
@@ -120,6 +126,7 @@ export const TicketsScreen = ({ only }: { only?: string }) => {
     setValues(next);
     if (field.reload) {
       setApprovers("");
+      setTaskTypes({});
       ask(next);
     }
   };
@@ -145,7 +152,7 @@ export const TicketsScreen = ({ only }: { only?: string }) => {
   const submit = (event: FormEvent) => {
     event.preventDefault();
     if (more) return void ask(values);
-    const answers = { source, repositoryId, values, approvers, ...(editing ? { replaces: editing } : {}) };
+    const answers = { source, repositoryId, values, approvers, taskTypes, ...(editing ? { replaces: editing } : {}) };
     attempt(async () => {
       if (found === undefined) {
         const checked = await send<{ waiting: number; same: boolean }>("/api/setup/tickets/check", answers);
@@ -246,6 +253,18 @@ export const TicketsScreen = ({ only }: { only?: string }) => {
               )}
               <p className="muted">They reply /approve, /reject or write feedback. Leave empty to approve on this page only.</p>
             </div>
+          )}
+          {form && !form.more && (
+            <fieldset className="field">
+              <legend><strong>Labels that say what kind of task a ticket is (optional)</strong></legend>
+              {data.taskTypes.map((type) => (
+                <label key={type}>
+                  {type[0].toUpperCase() + type.slice(1)}
+                  <input type="text" placeholder="Labels, separated by commas" value={taskTypes[type] ?? ""} onChange={(event) => { setTaskTypes({ ...taskTypes, [type]: event.target.value }); setFound(undefined); }} />
+                </label>
+              ))}
+              <p className="muted">A ticket with one of these labels is recorded as that kind of task. Without one, or with labels of two kinds, it is a plain change.</p>
+            </fieldset>
           )}
           {found !== undefined && (
             <p role="status" className="notice">

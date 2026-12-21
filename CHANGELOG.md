@@ -16,6 +16,7 @@ Prompt files keep their own versions (`src/prompts/execution/*.vN.md`).
 ### Added
 
 - **Feature and refactor tasks in the coding benchmark.** Four new benchmark tickets, a feature and a refactor in Node and in Python, each graded by hidden tests; a refactor must keep every behaviour, quirks included. They run only when asked (`--type feature,refactor` or `--type all`), so the usual benchmark run stays comparable with earlier ones, and reports now add a table by task type.
+- **Ticket labels can say what kind of task a ticket is.** On the setup page, a ticket source can name the labels that mark a bug fix, a feature, a refactor, a dependency upgrade, or tests or docs work. A ticket with one of them is recorded as that kind of task, and the run's plan, the plan comment on the ticket and the pull request say so. Nothing in how the agent works changes yet; a ticket without such a label, or with labels of two kinds, is a plain change as before.
 
 ### Fixed
 

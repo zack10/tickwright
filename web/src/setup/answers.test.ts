@@ -12,4 +12,10 @@ describe("whether a saved ticket source was changed", () => {
     expect(snapshot({ boardId: "b1", eligibleLists: ["Ready", "Todo"] }, "sam")).not.toBe(saved);
     expect(snapshot({ boardId: "b1", eligibleLists: ["Ready", "Todo"], token: "new" }, "sam,kim")).not.toBe(saved);
   });
+  it("is when only a task type's labels differ, and not when they are the same in another order", () => {
+    const typed = snapshot({ boardId: "b1" }, "", { feature: "enhancement, feature", refactor: "" });
+    expect(snapshot({ boardId: "b1" }, "", { feature: "feature,enhancement" })).toBe(typed);
+    expect(snapshot({ boardId: "b1" }, "", { feature: "feature" })).not.toBe(typed);
+    expect(snapshot({ boardId: "b1" }, "")).not.toBe(typed);
+  });
 });

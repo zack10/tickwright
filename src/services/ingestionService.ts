@@ -11,6 +11,7 @@ import { DEFAULT_TICKET_SETTLE_SECONDS, RepositoryPolicy } from "./agentGraph/re
 import { openIntegrationConfig } from "./integrationConfigService";
 import { collectTicketFeedback } from "./feedbackIntake";
 import { startFollowUps } from "./followUps";
+import { taskTypeOf } from "./taskTypes";
 import { formatTicketChange, formatTicketEditedAfterPullRequest, formatTicketEditedDuringChange, handleRetryReplies, handleTicketReplies, signed } from "./ticketConversation";
 
 /**
@@ -85,6 +86,7 @@ export const syncIntegrationConnection = async (connectionId: string) => {
       workItemId: workItem.id,
       revisionHash: item.revisionHash,
       ticket,
+      taskType: taskTypeOf(item.labels, trackerConfig.taskTypes),
     });
     // Once: the next poll finds the new execution by its key, or the recorded edit.
     const note = replaced ? formatTicketChange(replaced.ticket, ticket) : edited ? formatTicketEditedDuringChange(edited.planned, ticket, edited.publishing) : "";

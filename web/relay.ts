@@ -29,8 +29,8 @@ const SETUP: Array<[RegExp, string[]]> = [
   [/^\/api\/setup\/github\/app$/, ["code", "appId", "privateKey"]],
   [/^\/api\/setup\/github\/repository$/, ["installationId", "owner", "name"]],
   [/^\/api\/setup\/tickets\/fields$/, ["source", "repositoryId", "values", "replaces"]],
-  [/^\/api\/setup\/tickets\/check$/, ["source", "repositoryId", "values", "approvers", "replaces"]],
-  [/^\/api\/setup\/tickets$/, ["source", "repositoryId", "values", "approvers", "confirmed", "replaces"]],
+  [/^\/api\/setup\/tickets\/check$/, ["source", "repositoryId", "values", "approvers", "taskTypes", "replaces"]],
+  [/^\/api\/setup\/tickets$/, ["source", "repositoryId", "values", "approvers", "taskTypes", "confirmed", "replaces"]],
   [/^\/api\/setup\/tickets\/remove$/, ["id"]],
   [/^\/api\/setup\/tickets\/edit$/, ["id"]],
   [/^\/api\/setup\/repositories\/people$/, ["repositoryId"]],
@@ -80,12 +80,13 @@ const isAnswers = (value: unknown) => !!value && typeof value === "object" && !A
 // Fields that are lists of names.
 const LISTS = ["reviewers", "reviewBots"];
 
-/** The fields of a setup request, each a string (`values`: a tracker's answers; LISTS: texts), or null when the body is anything else. */
+/** The fields of a setup request, each a string (`values`: a tracker's answers; `taskTypes`: a text per type; LISTS: texts), or null when the body is anything else. */
 export const setupOf = (raw: string, fields: string[]) => {
   try {
     const body: unknown = JSON.parse(raw);
     if (!body || typeof body !== "object" || Array.isArray(body)) return null;
-    const fits = (name: string, value: unknown) => (name === "values" ? isAnswers(value) : LISTS.includes(name) ? Array.isArray(value) && isText(value) : typeof value === "string");
+    const fits = (name: string, value: unknown) =>
+      name === "values" ? isAnswers(value) : name === "taskTypes" ? isAnswers(value) && Object.values(value as object).every((labels) => typeof labels === "string") : LISTS.includes(name) ? Array.isArray(value) && isText(value) : typeof value === "string";
     return Object.entries(body).every(([name, value]) => fields.includes(name) && fits(name, value)) ? body : null;
   } catch {
     return null;

@@ -27,7 +27,7 @@ test("a unique-constraint failure with no execution to return is still an error"
 });
 
 // Row 97: polling overwrites the work item's text, so each execution keeps the text it started from.
-test("an execution keeps the ticket text it started from, and a follow-up round keeps its root's", async (t) => {
+test("an execution keeps the ticket text and task type it started from, and a follow-up round keeps its root's", async (t) => {
   const real = { execution: prisma.execution, plan: prisma.plan, $transaction: prisma.$transaction };
   t.after(() => Object.assign(prisma, real));
   const created = [];
@@ -46,12 +46,14 @@ test("an execution keeps the ticket text it started from, and a follow-up round 
   prisma.execution = { findUnique: async () => null, count: async () => 0 };
   prisma.plan = { findFirst: async () => ({ summary: "s", acceptanceCriteria: [], tasks: [{ key: "implement", title: "Fix the total", description: "d", type: "CODE", expectedOutput: {} }] }) };
 
-  await createExecution(input);
+  await createExecution({ ...input, taskType: "feature" });
+  assert.equal(created[0].taskType, "feature");
   assert.equal(created[0].ticketTitle, "Fix the total");
   assert.equal(created[0].ticketDescription, "Round to cents.");
 
-  const root = { id: "root", projectId: "p", workItemId: "wi", repositoryId: "r", branchName: "agent/root", correlationId: "c", ticketTitle: "Fix the total", ticketDescription: "Round to cents." };
+  const root = { id: "root", projectId: "p", workItemId: "wi", repositoryId: "r", branchName: "agent/root", correlationId: "c", ticketTitle: "Fix the total", ticketDescription: "Round to cents.", taskType: "feature" };
   await createFollowUpExecution(root, ["f1"], "head");
+  assert.equal(created[1].taskType, "feature", "a round works on the type its root's plan was approved for");
   assert.deepEqual([created[1].ticketTitle, created[1].ticketDescription], ["Fix the total", "Round to cents."], "an edit after the PR opened is not read");
 
   const workItem = { title: "Fix the total, and taxes", description: "Edited later." };
@@ -221,7 +223,7 @@ test("a retry plans a failed or blocked ticket again from its text, and only fro
   const { retryExecution } = require("../dist/services/executionService");
   const real = { $transaction: prisma.$transaction };
   t.after(() => Object.assign(prisma, real));
-  const failed = { id: "f", status: "FAILED", parentExecutionId: null, workItemId: "wi", projectId: "p", repositoryId: "r", idempotencyKey: "wi:rev", correlationId: "c", ticketTitle: "Fix the total", ticketDescription: "Round to cents.", workItem: { title: "edited", description: "" } };
+  const failed = { id: "f", status: "FAILED", parentExecutionId: null, workItemId: "wi", projectId: "p", repositoryId: "r", idempotencyKey: "wi:rev", correlationId: "c", ticketTitle: "Fix the total", ticketDescription: "Round to cents.", taskType: "refactor", workItem: { title: "edited", description: "" } };
   const run = async (execution, newest = execution.id) => {
     const created = [];
     const events = [];
@@ -241,7 +243,7 @@ test("a retry plans a failed or blocked ticket again from its text, and only fro
 
   const { result, created, events } = await run(failed);
   assert.equal(result.id, "new");
-  assert.deepEqual([created[0].idempotencyKey, created[0].ticketTitle, created[0].ticketDescription], ["wi:rev:retry", "Fix the total", "Round to cents."]);
+  assert.deepEqual([created[0].idempotencyKey, created[0].ticketTitle, created[0].ticketDescription, created[0].taskType], ["wi:rev:retry", "Fix the total", "Round to cents.", "refactor"]);
   assert.deepEqual(events.map((e) => e.type), ["EXECUTION_CREATED", "execution.plan", "EXECUTION_RETRIED"]);
   assert.equal((await run({ ...failed, status: "BLOCKED" })).result.id, "new", "a blocked run is retried too");
 

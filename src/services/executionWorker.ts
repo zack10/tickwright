@@ -14,6 +14,7 @@ import { ExecutionCanceledError, hashSnapshot, ticketOf } from "./executionServi
 import { describeFindingAnswers, replyToFindings } from "./followUps";
 import { describeTicketEdit, formatPlanComment, formatPublishComment, signed } from "./ticketConversation";
 import rabbitMQService from "./rabbitMQService";
+import { describeTaskType } from "./taskTypes";
 import { SetupFailedError, describeVerification, publishApprovedDiff } from "./workspaceService";
 
 const TERMINAL: ExecutionStatus[] = ["COMPLETED", "BLOCKED", "FAILED", "CANCELED"];
@@ -159,7 +160,7 @@ const plan = async (executionId: string) => {
     if (blocked.count) await notifyTracker(executionId, `${reason}\n\n${RETRY_HINT}`);
     return;
   }
-  await notifyTracker(executionId, formatPlanComment(outcome.plan, outcome.version, outcome.verification, outcome.coverage));
+  await notifyTracker(executionId, formatPlanComment(outcome.plan, outcome.version, outcome.verification, outcome.coverage, execution.taskType));
 };
 
 const leaseExpiry = () => new Date(Date.now() + config.executionLeaseMs);
@@ -346,7 +347,7 @@ const publish = async (executionId: string) => {
         head: branch,
         title: ticketOf(execution).title,
         base: repository.defaultBranch,
-        body: `Automated draft for ${execution.workItem.sourceUrl ?? execution.workItem.id}${closes ? `\n\n${closes}` : ""}\n\nExecution: ${execution.id}\n\n${describeVerification(diffArtifact.metadata)}\n\nHuman review is required.`,
+        body: `Automated draft for ${execution.workItem.sourceUrl ?? execution.workItem.id}${closes ? `\n\n${closes}` : ""}${describeTaskType(execution.taskType)}\n\nExecution: ${execution.id}\n\n${describeVerification(diffArtifact.metadata)}\n\nHuman review is required.`,
       });
     }
     await prisma.artifact.create({

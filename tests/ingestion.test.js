@@ -122,3 +122,25 @@ test("when the tracker's tickets cannot be fetched, replies on running tickets a
   // Plan and publish replies, then feedback on open pull requests.
   assert.equal(read.length, 2);
 });
+
+test("a polled ticket's execution records the type its labels name in the source's setting", async () => {
+  setup([], { policy: { ticketSettleSeconds: 0 } });
+  registerTrackerAdapter({
+    type: "TRELLO",
+    externalSystem: "TRELLO",
+    fetchEligibleItems: async () => ({ repositoryId: "repo", items: [{ externalId: "card", boardId: "b", title: "Add CSV export", description: "", labels: [{ name: "agent" }, { name: "Enhancement" }], sourceUrl: "", revisionHash: "r1", rawSnapshot: {} }] }),
+    comment: async () => {},
+  });
+  prisma.integrationConnection.findUniqueOrThrow = async () => ({ id: "c", type: "TRELLO", projectId: "p", encryptedConfig: sealIntegrationConfig({ repositoryId: "repo", taskTypes: { feature: ["enhancement"] } }) });
+  prisma.execution.findUnique = async () => null;
+  const created = [];
+  prisma.$transaction = async (fn) =>
+    fn({
+      $queryRaw: async () => [],
+      execution: { findFirst: async () => null, create: async ({ data }) => (created.push(data), { id: "new", correlationId: "c" }) },
+      executionEvent: { findFirst: async () => null, create: async () => ({}) },
+      outboxEvent: { create: async () => ({}) },
+    });
+  await syncIntegrationConnection("c");
+  assert.deepEqual(created.map((data) => data.taskType), ["feature"]);
+});

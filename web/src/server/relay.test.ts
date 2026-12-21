@@ -79,6 +79,15 @@ describe("deciding an approval through the relay", () => {
     expect(seen.length).toBe(before);
   });
 
+  it("passes a ticket source's task types only as one text of labels per type", async () => {
+    const check = (taskTypes: unknown) => post("/api/setup/tickets/check", JSON.stringify({ source: "TRELLO", repositoryId: "r", values: {}, approvers: "", taskTypes }));
+    expect((await check({ feature: "enhancement,feature", refactor: "" })).status).toBe(200);
+    const before = seen.length;
+    expect((await check({ feature: ["enhancement"] })).status).toBe(400);
+    expect((await check("feature")).status).toBe(400);
+    expect(seen.length).toBe(before);
+  });
+
   it("passes a repository's reviewers and bots only as lists of names", async () => {
     const reviewers = (body: unknown) => post("/api/setup/repositories/reviewers", JSON.stringify(body));
     expect((await reviewers({ repositoryId: "r", reviewers: ["sam"], reviewBots: ["devin[bot]"] })).status).toBe(200);

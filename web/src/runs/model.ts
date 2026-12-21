@@ -29,6 +29,8 @@ export interface RunEvent {
 export interface Run extends RunRow {
   lastError: string | null;
   branchName: string | null;
+  /** From a ticket label the ticket source maps to a kind of task; null when none did. */
+  taskType: string | null;
   events: RunEvent[];
   plans: Array<{ version: number; snapshotHash: string; summary: string; acceptanceCriteria: unknown; tasks: Array<{ expectedOutput?: unknown; attempts: Array<{ id: string; error: string | null }> }> }>;
   approvals: Array<{ type: string; status: string; snapshotHash: string; actor: string | null; comment: string | null; requestedAt: string; decidedAt: string | null }>;

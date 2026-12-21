@@ -81,7 +81,7 @@ const TestChanges = ({ changes, notes, canComment, onNote }: { changes: ReturnTy
  * A run's plan, version by version. On the newest version, while it waits for a decision, each part can be commented on;
  * the comments go out together with the request for changes (Decision), each saying which part it is about.
  */
-export const PlanView = ({ plans, canComment, notes, onNote }: { plans: Run["plans"]; canComment: boolean; notes: LineNote[]; onNote: OnNote }) => {
+export const PlanView = ({ plans, taskType, canComment, notes, onNote }: { plans: Run["plans"]; taskType: string | null; canComment: boolean; notes: LineNote[]; onNote: OnNote }) => {
   const versions = [...plans].sort((a, b) => a.version - b.version);
   const newest = versions[versions.length - 1];
   const [chosen, setChosen] = useState<number | null>(null);
@@ -100,6 +100,9 @@ export const PlanView = ({ plans, canComment, notes, onNote }: { plans: Run["pla
             {candidate === newest ? " · newest" : ""}
           </button>
         ))}
+        <span className="chip muted" title={taskType ? "From the ticket's label" : "No label on the ticket says what kind of task it is"}>
+          Task: {taskType ?? "change"}
+        </span>
         {parts.risk && (
           <span className="riskinfo">
             <span className={`chip ${riskTone(parts.risk)}`} tabIndex={0} aria-describedby="risk-help">

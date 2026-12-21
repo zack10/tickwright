@@ -107,6 +107,8 @@ export const createExecution = async (input: {
   revisionHash: string;
   // The text this revision has; kept on the execution, since polling overwrites the work item's (row 97).
   ticket: { title: string; description: string | null };
+  // From the ticket's labels (taskTypes.ts); null when no label decided it.
+  taskType: string | null;
 }): Promise<CreatedExecution> => {
   const idempotencyKey = `${input.workItemId}:${input.revisionHash}`;
   const existing = await prisma.execution.findUnique({
@@ -148,7 +150,7 @@ export const createExecution = async (input: {
 /** A new root execution of a ticket, sent to the plan step. */
 const startRoot = async (
   tx: Prisma.TransactionClient,
-  input: { projectId: string; workItemId: string; repositoryId: string; idempotencyKey: string; ticket: { title: string; description: string | null } },
+  input: { projectId: string; workItemId: string; repositoryId: string; idempotencyKey: string; ticket: { title: string; description: string | null }; taskType: string | null },
   created: Record<string, unknown>,
 ) => {
   const execution = await tx.execution.create({
@@ -161,6 +163,7 @@ const startRoot = async (
       budget: defaultBudget(),
       ticketTitle: input.ticket.title,
       ticketDescription: input.ticket.description,
+      taskType: input.taskType,
     },
   });
   await event(tx, execution.id, "EXECUTION_CREATED", { workItemId: input.workItemId, ...created }, execution.correlationId);
@@ -249,7 +252,7 @@ export const recordEditAfterPullRequest = async (rootId: string, revisionHash: s
  * Returns undefined when another poll started this round first.
  */
 export const createFollowUpExecution = async (
-  root: { id: string; projectId: string; workItemId: string; repositoryId: string; branchName: string | null; correlationId: string; ticketTitle: string | null; ticketDescription: string | null },
+  root: { id: string; projectId: string; workItemId: string; repositoryId: string; branchName: string | null; correlationId: string; ticketTitle: string | null; ticketDescription: string | null; taskType: string | null },
   feedbackIds: string[],
   headSha: string,
 ) => {
@@ -277,6 +280,8 @@ export const createFollowUpExecution = async (
           // The root's ticket, which its approved plan was written from: an edit after the PR opened is not read.
           ticketTitle: root.ticketTitle,
           ticketDescription: root.ticketDescription,
+          // The root's type, which its approved plan was made for.
+          taskType: root.taskType,
           status: "QUEUED",
           baseSha: headSha,
           branchName: root.branchName,

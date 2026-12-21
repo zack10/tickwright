@@ -331,6 +331,8 @@ model Execution {
   /// The ticket's text when this execution started: polling overwrites the WorkItem's, and a run must not read an edit its plan never saw (row 97).
   ticketTitle       String?
   ticketDescription String?
+  /// The kind of task (services/taskTypes.ts), from a ticket label the ticket source maps to a type; null when no label decided it. Follow-up rounds keep the root's.
+  taskType          String?
   createdAt      DateTime         @default(now())
   updatedAt      DateTime         @updatedAt
   completedAt    DateTime?

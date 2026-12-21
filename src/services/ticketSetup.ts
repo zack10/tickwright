@@ -6,6 +6,7 @@ import { getTrackerAdapter, trackerIntegrationTypes } from "../integrations/trac
 import { IssueTrackerAdapter, SetupValues } from "../integrations/types";
 import { describeError } from "../utils/safeError";
 import { openIntegrationConfig, sealIntegrationConfig } from "./integrationConfigService";
+import { parseTaskTypeLabels, repeatedLabel, TASK_TYPES, TaskType, taskTypeLabelsSchema, typedLabels } from "./taskTypes";
 
 interface Answers {
   source: IntegrationType;
@@ -14,6 +15,14 @@ interface Answers {
   /** The saved source being changed, if any. */
   replaces?: string;
 }
+
+/** What the page sends besides the tracker's answers: who approves on the ticket, and each task type's labels, comma-separated. */
+type Settings = { approvers: string; taskTypes?: Partial<Record<TaskType, string>> };
+
+const describeTaskTypes = (config: Record<string, unknown>) =>
+  Object.entries(typedLabels(config.taskTypes))
+    .map(([type, labels]) => `${labels.split(",").join(", ")}: ${type}`)
+    .join("; ");
 
 const adapterFor = (source: IntegrationType) => {
   const adapter = getTrackerAdapter(source);
@@ -54,6 +63,7 @@ export const ticketSetup = async () => {
           details: [
             ...(await adapter.setup.describe(config)),
             { label: "Can approve on the ticket", value: approvers || "No one (approve on this page)" },
+            { label: "Task types from labels", value: describeTaskTypes(config) || "None" },
           ],
           error: connection.lastError,
         };
@@ -63,7 +73,7 @@ export const ticketSetup = async () => {
       }
     }),
   );
-  return { repositories, sources: trackerIntegrationTypes().map((type) => ({ type, name: adapterFor(type).setup.name })), connected };
+  return { repositories, sources: trackerIntegrationTypes().map((type) => ({ type, name: adapterFor(type).setup.name })), taskTypes: TASK_TYPES, connected };
 };
 
 /** The saved source a change replaces: same tracker and repository, still picking tickets up. */
@@ -107,7 +117,7 @@ export const ticketFields = async ({ source, repositoryId, values, replaces }: A
   return hidingSaved(await adapter.setup.fields(answers, (await chosen(repositoryId)).repository), answers, values, adapter);
 };
 
-/** A saved source as the form shows it to be changed: its answers without the secret ones, and its approvers. */
+/** A saved source as the form shows it to be changed: its answers without the secret ones, its approvers and its task types' labels. */
 export const editTickets = async ({ id }: { id: string }) => {
   const connection = await prisma.integrationConnection.findFirst({ where: { id, enabled: true, type: { in: trackerIntegrationTypes() } } });
   if (!connection) throw AppError.notFound("No such ticket source");
@@ -119,7 +129,7 @@ export const editTickets = async ({ id }: { id: string }) => {
   const form = hidingSaved(await adapter.setup.fields(answers, (await chosen(repositoryId)).repository), answers, {}, adapter);
   const values = Object.fromEntries(form.fields.filter((field) => field.kind !== "secret" && !secrets.includes(field.key) && answers[field.key] !== undefined).map((field) => [field.key, answers[field.key]]));
   const approvers = Array.isArray(config.approvers) ? config.approvers.join(",") : "";
-  return { id: connection.id, source: connection.type, repositoryId, values, approvers, form };
+  return { id: connection.id, source: connection.type, repositoryId, values, approvers, taskTypes: typedLabels(config.taskTypes), form };
 };
 
 /** Another enabled connection picking up the same tickets, in any project; the one being changed does not count. */
@@ -153,7 +163,7 @@ export const retireDuplicates = async (connection: { id: string; type: Integrati
 };
 
 /** The connection these answers make, proven readable, and how many tickets it matches now. Nothing is stored. */
-const prepare = async ({ source, repositoryId, values, approvers, replaces }: Answers & { approvers: string }) => {
+const prepare = async ({ source, repositoryId, values, approvers, taskTypes = {}, replaces }: Answers & Settings) => {
   const adapter = adapterFor(source);
   const { project, repository } = await chosen(repositoryId);
   // Each project runs its own agent: without one, every ticket picked up here would fail.
@@ -162,7 +172,12 @@ const prepare = async ({ source, repositoryId, values, approvers, replaces }: An
   const config = {
     ...adapter.setup.config(withSaved(adapter, values, saved?.config), repository),
     approvers: approvers.split(",").map((name) => name.trim()).filter(Boolean),
+    taskTypes: parseTaskTypeLabels(taskTypes),
   };
+  const repeated = repeatedLabel(config.taskTypes);
+  if (repeated) throw AppError.badRequest(`The label "${repeated}" is given to two task types; a label can mark one only`);
+  // A map the schema refuses would be read back as none, and the next change would wipe it.
+  if (!taskTypeLabelsSchema.safeParse(config.taskTypes).success) throw AppError.badRequest("Task type labels: at most 20 labels per type, each at most 50 characters");
   if (!adapter.configSchema.safeParse(config).success) throw AppError.badRequest("Fill in every field first");
   const picks = adapter.setup.source(config);
   const own = { projectId: project.id, name: picks };
@@ -180,13 +195,13 @@ const prepare = async ({ source, repositoryId, values, approvers, replaces }: An
 };
 
 /** `same`: a change that keeps the saved source's board and label, whose tickets are already being picked up. */
-export const checkTickets = async (answers: Answers & { approvers: string }) => {
+export const checkTickets = async (answers: Answers & Settings) => {
   const { waiting, inPlace } = await prepare(answers);
   return { waiting, same: Boolean(inPlace) };
 };
 
 /** `confirmed` is the count the person was shown: what picks tickets up is saved only for that many. */
-export const saveTickets = async ({ confirmed, ...answers }: Answers & { approvers: string; confirmed: string }) => {
+export const saveTickets = async ({ confirmed, ...answers }: Answers & Settings & { confirmed: string }) => {
   const { adapter, config, own, waiting, replacing, inPlace } = await prepare(answers);
   if (String(waiting) !== confirmed) throw AppError.conflict(`${waiting} tickets carry the label now, not ${confirmed}: check again`);
   const encryptedConfig = sealIntegrationConfig(config);

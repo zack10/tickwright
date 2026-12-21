@@ -169,7 +169,7 @@ export const RunScreen = ({ id }: { id: string }) => {
           </div>
           {/* Keyed, so picking something else starts at its top. */}
           <div key={showPlan ? PLAN : showChanges ? CHANGES : current?.id} className="scroller">
-            {showPlan && <PlanView plans={run.plans} canComment={pending?.type === "plan"} notes={queued} onNote={addNote} />}
+            {showPlan && <PlanView plans={run.plans} taskType={run.taskType} canComment={pending?.type === "plan"} notes={queued} onNote={addNote} />}
             {showChanges && <DiffView files={files} truncated={diff?.truncated ?? false} />}
             {current && (
               <div className="step">

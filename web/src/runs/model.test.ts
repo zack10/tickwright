@@ -1,9 +1,10 @@
 // All data here is made up: the repository is public, and real runs hold other projects' tickets and code.
+import { readFileSync } from "node:fs";
 import { all, createLowlight } from "lowlight";
 import { describe, expect, it } from "vitest";
 import { decisionOf, refusal } from "../../relay";
 import { colour, languageOf } from "./highlight";
-import { buildLabels, buildSteps, byTicket, callOutcome, criteriaOf, joinFeedback, outcomeInfo, parseDiff, pendingApproval, planParts, planRequests, pullRequestUrl, riskTone, RunEvent, RunRow, shortBuild, statusInfo, taskHelp, taskOf, taskTone, ToolCall, verdictOf } from "./model";
+import { buildLabels, buildSteps, byTicket, callOutcome, criteriaOf, joinFeedback, MAX_ATTEMPTS, outcomeInfo, parseDiff, pendingApproval, planParts, planRequests, pullRequestUrl, riskTone, RunEvent, RunRow, runStatus, shortBuild, statusInfo, taskHelp, taskOf, taskTone, ToolCall, verdictOf } from "./model";
 
 const at = (second: number) => `2026-01-01T00:00:${String(second).padStart(2, "0")}.000Z`;
 const event = (sequence: number, type: string, payload: Record<string, unknown> = {}): RunEvent => ({ sequence, type, payload, createdAt: at(sequence) });
@@ -328,6 +329,28 @@ it("offers a decision only on the newest pending approval of the kind the run wa
   // A status that waits for nobody, and a wait with no pending record, offer nothing.
   expect(pendingApproval({ status: "RUNNING", approvals })).toBeNull();
   expect(pendingApproval({ status: "AWAITING_PLAN_APPROVAL", approvals: approvals.slice(0, 1) })).toBeNull();
+});
+
+describe("a run's status", () => {
+  const started = (sequence: number, attemptNumber: number) => event(sequence, "GRAPH_ATTEMPT_STARTED", { attemptId: String(sequence), attemptNumber });
+  const label = (status: string, ...events: RunEvent[]) => runStatus({ status, events }).label;
+  const first = [started(1, 1), event(2, "GRAPH_AGENT_FINISHED"), event(3, "GRAPH_POLICY_PASSED"), event(4, "GRAPH_VERIFICATION_FAILED")];
+
+  it("says the agent works again on a later attempt, though the stored status stays VERIFYING", () => {
+    expect(label("VERIFYING", ...first.slice(0, 3))).toBe("Verifying, attempt 1 of 3");
+    expect(label("VERIFYING", ...first, started(5, 2), event(6, "GRAPH_AGENT_STEP"))).toBe("Agent working, attempt 2 of 3");
+    expect(label("VERIFYING", ...first, started(5, 2), event(6, "GRAPH_AGENT_FINISHED"), event(7, "GRAPH_POLICY_PASSED"))).toBe("Verifying, attempt 2 of 3");
+  });
+  it("names no attempt before one starts, after a rejected change, or once the run waits or ended", () => {
+    expect(label("RUNNING", event(1, "GRAPH_CONTEXT_LOADED"))).toBe("Agent working");
+    expect(label("RUNNING", ...first, event(5, "CHANGE_REVISION_REQUESTED"))).toBe("Agent working");
+    expect(label("AWAITING_PUBLISH_APPROVAL", ...first)).toBe("Change waiting for you");
+    expect(label("BLOCKED", ...first)).toBe("Blocked");
+  });
+  it("counts to the same number of attempts as the run does", () => {
+    const graph = readFileSync(new URL("../../../src/services/agentGraph/executionGraph.ts", import.meta.url), "utf8");
+    expect(graph).toContain(`const MAX_ATTEMPTS = ${MAX_ATTEMPTS};`);
+  });
 });
 
 it("links only to an https pull request and keeps an unknown status readable", () => {

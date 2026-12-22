@@ -72,6 +72,25 @@ export const statusInfo = (status: string) => {
   return { label, group, tone };
 };
 
+/** MAX_ATTEMPTS in src/services/agentGraph/executionGraph.ts. */
+export const MAX_ATTEMPTS = 3;
+
+// What an attempt records while the agent still works on it; anything else means its change is being checked.
+const AGENT_AT_WORK = new Set(["GRAPH_AGENT_STEP", "GRAPH_STEP_PROGRESS", "GRAPH_RESUMED"]);
+
+/** The run's status with its attempt. The stored status stays VERIFYING through later attempts, so the events say when the agent works again. */
+export const runStatus = (run: Pick<Run, "status" | "events">) => {
+  const info = statusInfo(run.status);
+  if (run.status !== "RUNNING" && run.status !== "VERIFYING") return info;
+  const events = [...run.events].sort((a, b) => a.sequence - b.sequence);
+  const types = events.map((event) => event.type);
+  const from = types.lastIndexOf("GRAPH_ATTEMPT_STARTED");
+  // Before the first attempt, or before the first one after a rejected change, there is none to name.
+  if (from <= types.lastIndexOf("CHANGE_REVISION_REQUESTED")) return info;
+  const working = types.slice(from + 1).every((type) => AGENT_AT_WORK.has(type));
+  return { ...info, label: `${working ? statusInfo("RUNNING").label : info.label}, attempt ${Number(events[from].payload.attemptNumber)} of ${MAX_ATTEMPTS}` };
+};
+
 export const hasEnded = (status: string) => ["COMPLETED", "BLOCKED", "FAILED", "CANCELED"].includes(status);
 
 export const titleOf = (run: RunRow) => run.ticketTitle || run.workItem?.title || "(no title)";

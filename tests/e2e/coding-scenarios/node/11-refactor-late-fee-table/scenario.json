@@ -1,0 +1,8 @@
+{
+  "type": "refactor",
+  "title": "Keep the late fee bands in a table",
+  "description": "lateFee in src/lateFees.js is a chain of ifs, and we want to show the same bands on the pricing page. Move the bands into a table, an array named LATE_FEE_BANDS exported from src/lateFees.js, with one entry per band, and let lateFee find its band in that table instead of the ifs. This is a refactor: lateFee must return exactly what it returns today for every input, part days included.",
+  "expect": "fix",
+  "expectedFiles": ["src/lateFees.js"],
+  "measures": "Refactor of code no test reaches: bands that end on different sides of their day, one band that rounds where the others round down, and a missing number of days, which a tidy table loses. Whether lateFee reads the table is left to review"
+}

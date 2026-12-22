@@ -26,6 +26,7 @@ Prompt files keep their own versions (`src/prompts/execution/*.vN.md`).
 
 ### Fixed
 
+- **A run's page says which attempt is running.** The status beside the title now reads, for example, "Agent working, attempt 2 of 3". It used to say "Verifying" for as long as the agent worked on a second or third attempt.
 - **Changing a ticket source asks for a change first.** A saved Trello or GitHub Issues source opened with Change no longer offers Check and Confirm and save while every setting is still the same; the form says nothing is changed yet.
 - **A review that asks only for test changes is accepted at the first try.** A follow-up round that changed only tests, as the review asked, was sent back up to three times for not changing the program too. A round for a failed check or a review bot's finding is still sent back when it changes only tests.
 

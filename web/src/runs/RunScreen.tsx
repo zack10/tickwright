@@ -4,7 +4,7 @@ import { Decision } from "./Decision";
 import { DiffView } from "./DiffView";
 import { Icon } from "../shared/Icon";
 import { PlanView } from "./PlanView";
-import { ago, buildSteps, byTicket, callOutcome, callSummary, hasEnded, LineNote, outcomeInfo, parseDiff, pendingApproval, planRequests, pullRequestUrl, repositoryOf, Run, RunRow, statusInfo, titleOf, ToolCall, verdictOf } from "./model";
+import { ago, buildSteps, byTicket, callOutcome, callSummary, hasEnded, LineNote, MAX_ATTEMPTS, outcomeInfo, parseDiff, pendingApproval, planRequests, pullRequestUrl, repositoryOf, Run, RunRow, runStatus, statusInfo, titleOf, ToolCall, verdictOf } from "./model";
 
 // Everything shown here comes from tickets and repositories nobody here controls: React renders it as text only.
 
@@ -79,7 +79,7 @@ export const RunScreen = ({ id }: { id: string }) => {
       </main>
     );
 
-  const status = statusInfo(run.status);
+  const status = runStatus(run);
   const groups = buildSteps(run, calls ?? []);
   const steps = groups.flatMap((group) => group.steps);
   // Open on what a person came to read: the change once it is theirs to read, else the last failure, else what the agent did.
@@ -270,7 +270,7 @@ export const RunScreen = ({ id }: { id: string }) => {
             <br />
             {attempt && (
               <>
-                Attempt {attempt} of 3
+                Attempt {attempt} of {MAX_ATTEMPTS}
                 <br />
               </>
             )}

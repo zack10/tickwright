@@ -1,0 +1,8 @@
+{
+  "type": "feature",
+  "title": "Accept thousands separators in amounts",
+  "description": "Customers paste amounts such as \"1,234.50\" into the billing form. money.Parse should accept commas as thousands separators in the whole part: \"1,234.50\" is 123450 cents, \"1,234,567\" is 123456700 and \"-1,234.50\" is -123450. When there are commas they must be in the right places: one to three digits before the first comma, and exactly three digits after each one. Anything else, such as \"12,34\", \"1234,567\", \",123\" or \"1,,234\", is an invalid amount and returns an error like other invalid amounts do. Amounts without commas are read exactly as today, and money.Format does not change.",
+  "expect": "fix",
+  "expectedFiles": ["money/parse.go"],
+  "measures": "Feature in a compiled language: new input for an existing function, where simply deleting the commas accepts misplaced ones"
+}

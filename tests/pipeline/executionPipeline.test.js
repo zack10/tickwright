@@ -123,6 +123,15 @@ const scriptedReply = (body) => {
   // Round 6 (row 106): a person's question needs no change; every attempt says so and changes nothing.
   if (tools.includes("finish") && /follow-up round 6 /.test(user) && done === 0)
     return call("finish", { status: "done", summary: "add() already returns a + b; nothing needs to change for this question." });
+  // Round 7 (row 128): the review asks only to rename a test the PR added, so only a test file changes.
+  if (tools.includes("finish") && /follow-up round 7 /.test(user)) {
+    const steps = [
+      () => call("edit_file", { path: "test/subtract.test.js", oldText: "five minus three is two", newText: "5 - 3 is 2" }),
+      () => call("run_check", { check: "test" }),
+      () => call("finish", { status: "done", summary: "The subtract test is renamed, as the review asked." }),
+    ];
+    if (steps[done]) return steps[done]();
+  }
   if (!tools.length && system.startsWith("Analyze this failed"))
     return { content: JSON.stringify({ summary: "The finding's test passes without the change.", nextAttemptGuidance: "Name a test that fails without the change.", avoid: [] }) };
   // Round 3 checks a review bot's finding, finds it is not real, and changes nothing.
@@ -175,6 +184,16 @@ const scriptedReply = (body) => {
         casesCovered: { answer: "no", evidence: "no test divides by zero" },
         issues: ["No test divides by zero."],
         summary: "divide() works; one case is untested.",
+      });
+    if (/follow-up round 7 /.test(user))
+      return call("verdict", {
+        sourceChanged: { answer: "not needed", evidence: "the review asks only to rename a test" },
+        newCodeCalled: { answer: "none added", evidence: "no new names" },
+        testsCallExistingCode: yes("test/subtract.test.js calls subtract"),
+        exampleWorks: yes("subtract(5, 3) is 2"),
+        casesCovered: yes("test/subtract.test.js"),
+        issues: [],
+        summary: "The test has the name the review asked for.",
       });
     return call("verdict", {
       sourceChanged: yes("src/math.js:1"),
@@ -374,7 +393,7 @@ test("a ticket goes from the tracker to a completed draft PR through every stage
       verificationConfig: { toolchain: { language: "JavaScript", image: "node:20-bookworm", setup: ["sh", "-c", "test ! -f SETUP_BREAKS"], checks: { test: ["node", "--test"] } } },
       // The review's, the check's, and two bot-finding rounds; a fifth request gets the hand-back note.
       // ticketSettleSeconds: short, so each sync after an edit waits for real (row 96).
-      executionPolicy: { maxFollowUpRounds: 6, ticketSettleSeconds: 2 },
+      executionPolicy: { maxFollowUpRounds: 7, ticketSettleSeconds: 2 },
     },
   });
   repositoryId = repository.id;
@@ -689,11 +708,23 @@ test("a ticket goes from the tracker to a completed draft PR through every stage
   await recordPullRequestOutcomes();
   assert.equal(await prisma.execution.count({ where: followUpRound }), 6, "an answered request starts no second round");
 
+  // Row 128: a review that asks only for a test change. "Not needed" is accepted at the first attempt, and only the test is pushed.
+  reviews = [...reviews, { id: "review-8", requestsChanges: true, author: "alice", authorIsBot: false, body: "Rename the subtract test to 5 - 3 is 2.", submittedAt: new Date(), comments: [] }];
+  await recordPullRequestOutcomes();
+  const testsOnlyRound = { parentExecutionId: root.id, id: { notIn: [followUp.id, roundTwo.id, roundThree.id, roundFour.id, roundFive.id, roundSix.id] } };
+  let roundSeven = await waitFor(["AWAITING_PUBLISH_APPROVAL"], 10, testsOnlyRound);
+  const countOf = (type) => prisma.executionEvent.count({ where: { executionId: roundSeven.id, type } });
+  assert.deepEqual([await countOf("GRAPH_ATTEMPT_STARTED"), await countOf("GRAPH_DIFF_REVIEW_PASSED"), await countOf("GRAPH_DIFF_REVIEW_FAILED")], [1, 1, 0], "a round asked only for test changes is not sent back for changing no code");
+  await approve(roundSeven, "PUBLISH");
+  roundSeven = await waitFor(["COMPLETED"], 3, testsOnlyRound);
+  assert.equal(published.length, 6);
+  assert.deepEqual(published[5].diff.match(/^diff --git .*$/gm), ["diff --git a/test/subtract.test.js b/test/subtract.test.js"]);
+
   // A further request: the rounds are used up, so the PR and the ticket are told once and no round starts.
   reviews = [...reviews, { id: "review-3", requestsChanges: true, author: "alice", authorIsBot: false, body: "Rename add() to sum().", submittedAt: new Date(), comments: [] }];
   await recordPullRequestOutcomes();
   await recordPullRequestOutcomes();
-  assert.equal(await prisma.execution.count({ where: followUpRound }), 6);
+  assert.equal(await prisma.execution.count({ where: followUpRound }), 7);
   assert.equal(prComments.filter((comment) => /the limit for this repository/.test(comment.body)).length, 1);
   // The target branch moved and the PR now conflicts with it: handed back once, with no round.
   conflict = { head: git(sourceRepo, "rev-parse", `agent/${root.id}`), base: "main" };
@@ -702,7 +733,7 @@ test("a ticket goes from the tracker to a completed draft PR through every stage
   assert.equal(prComments.filter((comment) => /merge conflict with `main`/.test(comment.body)).length, 1);
   assert.equal(prComments.filter((comment) => /^@mallory, only/.test(comment.body)).length, 1, "polls see mallory's review again; told once");
   assert.ok(!prComments.some((comment) => /^@(checker|linter)\[bot\]/.test(comment.body)), "a bot is never told");
-  assert.equal(await prisma.execution.count({ where: followUpRound }), 6);
+  assert.equal(await prisma.execution.count({ where: followUpRound }), 7);
   conflict = undefined;
 
   // The merged PR's outcome is recorded on the execution that opened it.
@@ -710,6 +741,6 @@ test("a ticket goes from the tracker to a completed draft PR through every stage
   await recordPullRequestOutcomes();
   const outcome = await prisma.executionEvent.findFirstOrThrow({ where: { executionId: root.id, type: "PULL_REQUEST_OUTCOME" } });
   assert.equal(outcome.payload.state, "MERGED");
-  assert.equal(outcome.payload.followUpRounds, 4);
+  assert.equal(outcome.payload.followUpRounds, 5);
   assert.equal(await prisma.executionEvent.count({ where: { executionId: followUp.id, type: "PULL_REQUEST_OUTCOME" } }), 0);
 });

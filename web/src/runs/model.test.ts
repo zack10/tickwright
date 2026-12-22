@@ -3,7 +3,7 @@ import { all, createLowlight } from "lowlight";
 import { describe, expect, it } from "vitest";
 import { decisionOf, refusal } from "../../relay";
 import { colour, languageOf } from "./highlight";
-import { buildLabels, buildSteps, byTicket, callOutcome, criteriaOf, joinFeedback, outcomeInfo, parseDiff, pendingApproval, planParts, planRequests, pullRequestUrl, riskTone, RunEvent, RunRow, shortBuild, statusInfo, taskHelp, taskTone, ToolCall, verdictOf } from "./model";
+import { buildLabels, buildSteps, byTicket, callOutcome, criteriaOf, joinFeedback, outcomeInfo, parseDiff, pendingApproval, planParts, planRequests, pullRequestUrl, riskTone, RunEvent, RunRow, shortBuild, statusInfo, taskHelp, taskOf, taskTone, ToolCall, verdictOf } from "./model";
 
 const at = (second: number) => `2026-01-01T00:00:${String(second).padStart(2, "0")}.000Z`;
 const event = (sequence: number, type: string, payload: Record<string, unknown> = {}): RunEvent => ({ sequence, type, payload, createdAt: at(sequence) });
@@ -244,6 +244,15 @@ describe("the plan conversation", () => {
     expect(new Set(kinds.map(taskTone)).size).toBe(kinds.length);
     expect(kinds.map(taskTone)).not.toContain("muted");
     expect([taskTone("change"), taskTone("something new")]).toEqual(["muted", "muted"]);
+  });
+
+  it("says what the kind of task was when a plan changed it, and nothing when a label sets it", () => {
+    const typed = (version: number, taskType: string | null) => ({ ...plan(version, "a"), tasks: [{ attempts: [], expectedOutput: { taskType } }] });
+    expect(taskOf(null, typed(2, "bug fix"), typed(1, "feature"))).toEqual({ type: "bug fix", text: "bug fix, was feature" });
+    expect(taskOf(null, typed(2, null), typed(1, "feature")).text).toBe("change, was feature");
+    expect(taskOf(null, typed(2, "feature"), typed(1, "feature")).text).toBe("feature");
+    expect(taskOf(null, typed(1, "feature")).text).toBe("feature");
+    expect(taskOf("refactor", typed(2, "bug fix"), typed(1, "feature")).text).toBe("refactor");
   });
 
   it("reads the parts of a plan from what it stored, and leaves out what is missing", () => {

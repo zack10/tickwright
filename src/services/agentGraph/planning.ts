@@ -135,7 +135,7 @@ const positive = (value: unknown, fallback: number) =>
   typeof value === "number" && Number.isFinite(value) && value > 0 ? value : fallback;
 
 export type PlanningOutcome =
-  | { status: "submitted"; plan: AgentPlan; version: number; verification: PlanVerification; coverage: TestCoverage }
+  | { status: "submitted"; plan: AgentPlan; version: number; verification: PlanVerification; coverage: TestCoverage; /** The last plan's, for a revision. */ earlierTaskType?: TaskType | null }
   | { status: "declined"; reason: string };
 
 /**
@@ -272,7 +272,7 @@ export const planExecution = async (executionId: string): Promise<PlanningOutcom
       checks: checks.map((check) => check.name),
       coverage,
     });
-    return { status: "submitted", plan, version: submitted.version, verification, coverage };
+    return { status: "submitted", plan, version: submitted.version, verification, coverage, earlierTaskType: latest && storedPlan(latest).taskType };
   } finally {
     // The run clones the pinned commit again; nothing waits on disk for a person.
     await removeWorkspace(executionId);

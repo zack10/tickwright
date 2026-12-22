@@ -240,7 +240,7 @@ export const describeOwnTests = (changes: { status: string; file: string }[]) =>
     .join("\n") || "- none: every test file is as it was before the pull request";
 
 /** A round's feedback in the order its ticket numbers it; the id breaks ties so the tools number findings alike. */
-const roundFeedback = (executionId: string) =>
+export const roundFeedback = (executionId: string) =>
   prisma.executionFeedback.findMany({
     where: { addressedByExecutionId: executionId },
     orderBy: [{ writtenAt: "asc" }, { id: "asc" }],

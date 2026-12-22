@@ -1,5 +1,5 @@
 import { ReactNode, useState } from "react";
-import { LineNote, planParts, riskTone, Run, taskHelp, taskTone } from "./model";
+import { LineNote, planParts, riskTone, Run, taskHelp, taskOf, taskTone } from "./model";
 
 type OnNote = (part: string, line: string, text: string) => void;
 
@@ -89,7 +89,7 @@ export const PlanView = ({ plans, taskType, canComment, notes, onNote }: { plans
   if (!plan) return <p className="muted">No plan has been written yet.</p>;
   const isNewest = plan === newest;
   const parts = planParts(plan);
-  const task = taskType ?? parts.taskType ?? "change";
+  const task = taskOf(taskType, plan, versions[versions.indexOf(plan) - 1]);
   const open = canComment && isNewest;
   const common = { notes, canComment: open, onNote };
   return (
@@ -102,8 +102,8 @@ export const PlanView = ({ plans, taskType, canComment, notes, onNote }: { plans
           </button>
         ))}
         <span className="chipinfo">
-          <span className={`chip ${taskTone(task)}`} tabIndex={0} aria-describedby="task-help">
-            Task: {task}
+          <span className={`chip ${taskTone(task.type)}`} tabIndex={0} aria-describedby="task-help">
+            Task: {task.text}
           </span>
           <span id="task-help" role="tooltip" className="tip">
             {taskHelp(taskType, parts.taskType)}

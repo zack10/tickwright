@@ -299,7 +299,7 @@ test("the prompts in use name no language, package manager or file type", () => 
   }
   assert.deepEqual(
     rendered.map((prompt) => prompt.version),
-    ["plan.v5", "implement.v2", "analyze.v3", "review.v6", "agent.v9", "discover.v4", "triage.v1", "reviewer.v14", "planner.v6", "requirements.v1"],
+    ["plan.v5", "implement.v2", "analyze.v3", "review.v6", "agent.v9", "discover.v4", "triage.v1", "reviewer.v15", "planner.v7", "requirements.v1"],
   );
 });
 
@@ -313,6 +313,31 @@ test("agent.v9, planner.v6 and reviewer.v14 add only the kind of task: one parag
     assert.ok(added.some((line) => /\{\{taskType\}\}/.test(line)), after);
     assert.equal(added.length, after === "planner.v6" ? 3 : 2, after);
   }
+});
+
+// Rows 122-124: what dynamic-csv #65 and the blueprint-errors card cost.
+test("planner.v7 adds one case per example, the rules that must stay, and keeping the kind of task, and removes nothing", () => {
+  const read = (version) => require("node:fs").readFileSync(require.resolve(`../dist/prompts/execution/${version}.md`), "utf8").replace(/\r\n/g, "\n");
+  const added = [
+    /Give each example one case: [^\n]*\n\n/,
+    /When the ticket says something must stay as it is, a general sentence is not enough\.[^\n]*\n\n/,
+    / Keep the latest plan's kind of task unless the feedback asks for another or changes the work so that it no longer fits\./,
+    / When today's result is right and the ticket asks for more of it [^\n]*?that is a feature, not a bug fix\./,
+  ];
+  let text = read("planner.v7");
+  for (const rule of added) {
+    assert.match(text, rule);
+    text = text.replace(rule, "");
+  }
+  assert.equal(text, read("planner.v6"));
+});
+
+// Row 128: a review that asked only for test clean-up was rejected for changing no code.
+test("reviewer.v15 adds only when a follow-up round may answer sourceChanged \"not needed\"", () => {
+  const read = (version) => require("node:fs").readFileSync(require.resolve(`../dist/prompts/execution/${version}.md`), "utf8");
+  const rule = / For sourceChanged, answer "not needed" when the feedback asks only for changes to tests and the diff changes only tests; when any of the feedback asks for the program itself to change and the diff changes only tests, answer no\./;
+  assert.match(read("reviewer.v15"), rule);
+  assert.equal(read("reviewer.v15").replace(rule, ""), read("reviewer.v14"));
 });
 
 // Limitation 31.

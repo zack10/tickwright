@@ -395,6 +395,13 @@ export const taskHelp = (label: string | null, proposed: string | null) => {
   return `${help} ${label ? "Set by the ticket's label." : "Proposed by this plan: if it is wrong, say so when you request changes."}`;
 };
 
+/** A plan's kind of task as its chip says it: the label's, else the plan's, with the plan before it when that proposed another. */
+export const taskOf = (label: string | null, plan: Run["plans"][number], before?: Run["plans"][number]) => {
+  const type = label ?? planParts(plan).taskType ?? "change";
+  const was = label || !before ? type : (planParts(before).taskType ?? "change");
+  return { type, text: was === type ? type : `${type}, was ${was}` };
+};
+
 /** The chip colour for a kind of task. Its own colours, not the risk's green, amber and red: no kind is good or bad. */
 export const taskTone = (type: string) =>
   ({ "bug fix": "task-bug", feature: "task-feature", refactor: "task-refactor", upgrade: "task-upgrade", "tests or docs": "task-docs" })[type] ?? "muted";

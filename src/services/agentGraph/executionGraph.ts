@@ -90,7 +90,8 @@ import { fileActionsError } from "./outputFormat";
 import { RepoContext, collectRepoContext, instructionsOf } from "./repoContext";
 import { describeApprovedPlan, storedPlan } from "./planning";
 import { answerUnchangedRound, describeKeptAnswers, followUpTicket, onlyAnswers, replyToFindings, roundFindings, saveFindingAnswers } from "../followUps";
-import { DEFAULT_SETUP_ANCESTORS, RepositoryPolicy, TestLineChange, checkExistingTests, checkRepositoryPolicy, onlyAddsLines, withoutApprovedLines } from "./repoPolicy";
+import { DEFAULT_SETUP_ANCESTORS, RepositoryPolicy, TestLineChange, checkExistingTests, checkPlannedFiles, checkRepositoryPolicy, onlyAddsLines, withoutApprovedLines } from "./repoPolicy";
+import { taskTypeRules } from "../taskTypes";
 
 const MAX_ATTEMPTS = 3;
 const DEFAULT_ATTEMPT_SHARE = 0.5;
@@ -147,6 +148,8 @@ const ExecutionGraphState = Annotation.Root({
   }),
   // The tests the last review said are missing; the next attempt's finish waits for them.
   requestedTests: Annotation<RequestedTest[]>({ reducer: (_old, value) => value, default: () => [] }),
+  // The kind of task: the label's, else the approved plan's; unset is "change", the rules every run had before types.
+  taskType: Annotation<string | undefined>(),
   // The ticket's stated requirements from the approved plan; the reviewer's verdict answers each.
   requirements: Annotation<string[]>({ reducer: (_old, value) => value, default: () => [] }),
   verification: Annotation<VerificationResult | undefined>(),
@@ -534,11 +537,14 @@ const loadExecutionContext = async (
     ? (await committedChangesSince(execution.id, root.baseSha)).filter((change) => isTestFile(toolchain, change.file))
     : [];
   const own = ticketOf(execution);
+  // A round's plan is a copy of its root's, so it carries the type the root was approved with.
+  const taskType = execution.taskType ?? storedPlan(approvedPlan).taskType ?? undefined;
   const { ticket, followUpPrompt } = await followUpTicket(execution, `${own.title}\n${own.description ?? ""}`, ownTests);
   await graphEvent(execution.id, "GRAPH_CONTEXT_LOADED", {
     repositoryId: execution.repositoryId,
     workItemId: execution.workItemId,
     planTaskId: planTask.id,
+    taskType: taskType ?? "change",
     agentMode,
     budget: { maxSteps, maxTokens, maxDurationSeconds: (deadline - Date.now()) / 1000, attemptShare },
     promptVersions: { ...promptVersionsFor(agentMode), ...(followUpPrompt ? { followUp: followUpPrompt } : {}) },
@@ -561,6 +567,7 @@ const loadExecutionContext = async (
     requirements: execution.parentExecutionId ? [] : storedPlan(approvedPlan).requirements,
     ...calls,
     ticket,
+    taskType,
     agentMode,
     maxSteps,
     maxTokens,
@@ -732,12 +739,17 @@ const agentLoop = async (state: GraphState): Promise<typeof ExecutionGraphState.
   });
   const toolchain = requireToolchain(state);
   const ctx = await executionToolContext(state.executionId, execution.repository, toolchain, state.failingBefore, state.requestedTests);
+  const { notRequiredFor, needsNewTest, plannedFiles } = taskTypeGates(state.taskType, state.internalPlan);
+  ctx.reproduction.notRequiredFor = notRequiredFor;
+  ctx.needsNewTest = needsNewTest;
+  ctx.plannedFiles = plannedFiles;
   // A follow-up round with review bots' findings answers each one (roadmap Phase 7, step 10).
   if (execution.parentExecutionId) ctx.findings = await roundFindings(state.executionId, state.keepChanges);
   const tools = ctx.findings?.length ? [...SANDBOX_TOOLS, ANSWER_FINDING_TOOL] : SANDBOX_TOOLS;
   const recorder = prismaToolCallRecorder(attempt.id);
   const prompt = renderExecutionPrompt("agent", {
     ticket,
+    ...taskTypeVariables(state.taskType),
     internalPlan: state.internalPlan || "No internal plan was produced.",
     // File list only: the agent reads what it needs, instead of every step
     // re-sending the selected files' contents.
@@ -915,12 +927,15 @@ const enforceRepositoryPolicy = async (
       const base = await baseFileContent(state.executionId, change.file, lockedAt);
       if (onlyAddsLines(withoutApprovedLines(base, change.file, approved), now)) extended.add(change.file);
     }
+  const { plannedFiles } = taskTypeGates(state.taskType, state.internalPlan);
   const violation =
     checkRepositoryPolicy(
       files,
       execution.repository.executionPolicy as RepositoryPolicy | null,
       toolchain.protectedPaths,
-    ) ?? checkExistingTests(testChanges, (file) => isTestFile(toolchain, file), (file) => extended.has(file));
+    ) ??
+    checkExistingTests(testChanges, (file) => isTestFile(toolchain, file), (file) => extended.has(file)) ??
+    (plannedFiles && checkPlannedFiles(files, plannedFiles, (file) => isTestFile(toolchain, file)));
 
   if (violation) {
     if (!state.attemptId) throw new Error("Execution graph is missing attempt");
@@ -1237,15 +1252,32 @@ const analyzeFailure = async (state: typeof ExecutionGraphState.State) => {
  * the first change's (`firstChange`), so a round never qualifies.
  */
 export const plannedTestsOnly = (internalPlan: string, files: string[], isTest: (file: string) => boolean) => {
-  let planned: unknown;
-  try {
-    planned = (JSON.parse(internalPlan) as { filesToEdit?: unknown }).filesToEdit;
-  } catch {
-    return false;
-  }
-  const onlyTests = (list: unknown[]) => list.length > 0 && list.every((file) => typeof file === "string" && isTest(file));
-  return Array.isArray(planned) && onlyTests(planned) && onlyTests(files);
+  const onlyTests = (list: string[]) => list.length > 0 && list.every(isTest);
+  return onlyTests(filesOfPlan(internalPlan)) && onlyTests(files);
 };
+
+/** The files the approved plan of a first change names; none for a round, whose plan is under `firstChange`. */
+const filesOfPlan = (internalPlan: string): string[] => {
+  try {
+    const { filesToEdit } = JSON.parse(internalPlan) as { filesToEdit?: unknown };
+    return Array.isArray(filesToEdit) && filesToEdit.every((file) => typeof file === "string") ? filesToEdit : [];
+  } catch {
+    return [];
+  }
+};
+
+/** What the kind of task changes in the tools' gates. A plan that names no file (a round's, an API plan's) limits none. */
+export const taskTypeGates = (taskType: string | undefined, internalPlan: string) => {
+  const rules = taskTypeRules(taskType);
+  const planned = rules.plannedFilesOnly ? filesOfPlan(internalPlan) : [];
+  return {
+    notRequiredFor: rules.failingTestFirst ? undefined : taskType,
+    needsNewTest: rules.needsNewTest,
+    plannedFiles: planned.length ? planned : undefined,
+  };
+};
+
+const taskTypeVariables = (taskType: string | undefined) => ({ taskType: taskType ?? "change", doneMeans: taskTypeRules(taskType).doneMeans });
 
 const reviewWithTools = async (
   state: GraphState,
@@ -1262,7 +1294,10 @@ const reviewWithTools = async (
   const ctx = {
     ...(await executionToolContext(state.executionId, execution.repository, toolchain)),
     requirements: { list: state.requirements, refusals: 0 },
-    testsOnlyChange: plannedTestsOnly(state.internalPlan, files, (file) => isTestFile(toolchain, file)),
+    // Tests or docs work passed the planned-files rule in enforce_policy, so there is no source change to ask for.
+    testsOnlyChange:
+      plannedTestsOnly(state.internalPlan, files, (file) => isTestFile(toolchain, file)) ||
+      taskTypeGates(state.taskType, state.internalPlan).plannedFiles !== undefined,
   };
   const prompt = renderExecutionPrompt("reviewer", input);
   const review = await runReviewer(ctx, prompt, {
@@ -1332,6 +1367,7 @@ const reviewDiff = async (state: typeof ExecutionGraphState.State) => {
   if (state.agentMode === "tool_loop") {
     ({ prompt, review } = await reviewWithTools(state, {
       ...reviewInput,
+      ...taskTypeVariables(state.taskType),
       verification: describeChecksRun(state.verification),
       instructions: state.repoContext?.instructions ?? "None are configured for this repository.",
     }, files));

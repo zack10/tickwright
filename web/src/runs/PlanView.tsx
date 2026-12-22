@@ -1,5 +1,5 @@
 import { ReactNode, useState } from "react";
-import { LineNote, planParts, riskTone, Run } from "./model";
+import { LineNote, planParts, riskTone, Run, taskHelp } from "./model";
 
 type OnNote = (part: string, line: string, text: string) => void;
 
@@ -100,11 +100,16 @@ export const PlanView = ({ plans, taskType, canComment, notes, onNote }: { plans
             {candidate === newest ? " · newest" : ""}
           </button>
         ))}
-        <span className="chip muted" title={taskType ? "From the ticket's label" : "No label on the ticket says what kind of task it is"}>
-          Task: {taskType ?? "change"}
+        <span className="chipinfo">
+          <span className="chip muted" tabIndex={0} aria-describedby="task-help">
+            Task: {taskType ?? parts.taskType ?? "change"}
+          </span>
+          <span id="task-help" role="tooltip" className="tip">
+            {taskHelp(taskType, parts.taskType)}
+          </span>
         </span>
         {parts.risk && (
-          <span className="riskinfo">
+          <span className="chipinfo">
             <span className={`chip ${riskTone(parts.risk)}`} tabIndex={0} aria-describedby="risk-help">
               Risk: {parts.risk}
             </span>
@@ -119,7 +124,8 @@ export const PlanView = ({ plans, taskType, canComment, notes, onNote }: { plans
       <ol>
         <Line part="the summary" line={parts.summary} noted={notes.some((note) => note.part === "the summary")} canComment={open} onNote={(part, _line, text) => onNote(part, "", text)} />
       </ol>
-      <Section title="Questions for you" part="question" numbered items={parts.questions} {...common} />
+      <Section title="Kind of task it proposes" part="the kind of task" numbered={false} items={!taskType && parts.taskType ? [[parts.taskType, parts.taskTypeReason].filter(Boolean).join(": ")] : []} {...common} />
+      <Section title="Questions for you"part="question" numbered items={parts.questions} {...common} />
       <Section title="What it should do" part="example" numbered items={parts.examples} {...common} />
       <Section title="Files it expects to change" part="file" numbered={false} items={parts.files} mono {...common} />
       <Section title="How it will be tested" part="test strategy" numbered items={parts.tests} {...common} />

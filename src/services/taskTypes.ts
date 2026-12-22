@@ -1,9 +1,85 @@
 import { z } from "zod";
 
-// The kinds of task a ticket can be (Phase 6). Only recorded so far: nothing in the run reads them yet.
+// The kinds of task a ticket can be (Phase 6): a label sets one, else the plan proposes one and the person approves it.
 // The words are the benchmark's (scenario.json "type"), so an eval and a run name a type the same way; people read them as they are.
 export const TASK_TYPES = ["bug fix", "feature", "refactor", "upgrade", "tests or docs"] as const;
 export type TaskType = (typeof TASK_TYPES)[number];
+
+/** What a type changes in a run. Data, not code paths: the gates and the prompts read this and nothing else knows a type by name. */
+export interface TaskTypeRules {
+  /** How the planner tells the type from the others. */
+  meaning: string;
+  /** What the agent works towards and the reviewer judges by. */
+  doneMeans: string;
+  /** Code may change only after a new test failed (the reproduction gate). */
+  failingTestFirst: boolean;
+  /** finish(done) waits for a changed test file, or the reason no test can show the change. */
+  needsNewTest: boolean;
+  /** Files other than tests may change only when the approved plan names them. */
+  plannedFilesOnly: boolean;
+}
+
+const RULES: Record<TaskType, TaskTypeRules> = {
+  "bug fix": {
+    meaning: "the code gives a wrong result for something it is already meant to do",
+    doneMeans: "a test that failed on the old code because of the bug passes with the change, and behaviour the ticket does not mention stays as it was.",
+    failingTestFirst: true,
+    needsNewTest: false,
+    plannedFilesOnly: false,
+  },
+  feature: {
+    meaning: "the ticket asks for behaviour the code was never meant to have",
+    doneMeans:
+      "the new behaviour works, new tests check it in every case the ticket names, and everything that worked before still gives the same results. No test has to fail before the code changes.",
+    failingTestFirst: false,
+    needsNewTest: true,
+    plannedFilesOnly: false,
+  },
+  refactor: {
+    meaning: "the ticket asks for a different structure and says or implies that no result changes",
+    doneMeans:
+      "the structure the ticket asks for is in place and the existing code uses it, while every result stays exactly what it was for every input, odd and invalid ones included: keep a quirk rather than tidy it. The existing tests pass before and after, unchanged except for lines the approved plan lists. No test has to fail before the code changes.",
+    failingTestFirst: false,
+    needsNewTest: false,
+    plannedFilesOnly: false,
+  },
+  upgrade: {
+    meaning: "the ticket asks to move a dependency, tool or language to another version",
+    doneMeans: "the version the ticket names is in use, the code is adapted to it, and the build and every check stay green. No test has to fail before the code changes.",
+    failingTestFirst: false,
+    needsNewTest: false,
+    plannedFilesOnly: false,
+  },
+  "tests or docs": {
+    meaning: "the ticket asks only for tests, documentation or comments, and the program itself stays as it is",
+    doneMeans:
+      "the tests or documentation the ticket asks for exist and are right about what the code does now, and the program behaves as before. New tests pass on the code as it is. Only test files and the files the approved plan lists may change.",
+    failingTestFirst: false,
+    needsNewTest: false,
+    plannedFilesOnly: true,
+  },
+};
+
+// No type, or not sure: the rules every run had before types, so a missing guess never makes a run stricter.
+const CHANGE: TaskTypeRules = {
+  meaning: "none of these clearly, two of them at once, or you are not sure",
+  doneMeans: "what the ticket asks for holds, shown by a test that failed before the change wherever a test can show it, and behaviour the ticket does not mention stays as it was.",
+  failingTestFirst: true,
+  needsNewTest: false,
+  plannedFilesOnly: false,
+};
+
+export const taskTypeRules = (taskType: string | null | undefined) => (isTaskType(taskType) ? RULES[taskType] : CHANGE);
+
+/** The kind of task as the planner reads it: the label's, or the list to choose from. */
+export const taskTypeForPlanner = (label: string | null | undefined) =>
+  isTaskType(label)
+    ? `${label}, set by a label on the ticket: leave taskType out. Done means: ${RULES[label].doneMeans}`
+    : [
+        "No label says it. Choose one and give it in taskType, with one line of why in taskTypeReason:",
+        ...TASK_TYPES.map((type) => `- ${type}: ${RULES[type].meaning}. Done means: ${RULES[type].doneMeans}`),
+        `- change: ${CHANGE.meaning}.`,
+      ].join("\n");
 
 /** A ticket source's `taskTypes` setting: the labels that mark each type. */
 export type TaskTypeLabels = Partial<Record<TaskType, string[]>>;
@@ -56,5 +132,16 @@ export const taskTypeOf = (labels: unknown, typeLabels: unknown): TaskType | nul
   return found.length === 1 ? (found[0][0] as TaskType) : null;
 };
 
-/** The line the pull request and the plan on the ticket give the type, after a blank line; none when no label set it. */
-export const describeTaskType = (taskType: string | null | undefined) => (taskType ? `\n\n**Task type:** ${taskType} (from the ticket's label)` : "");
+/** The type as the plan proposed it (AgentPlan); empty when a label set it or the planner was not sure. */
+export interface ProposedTaskType {
+  taskType?: TaskType | null;
+  taskTypeReason?: string;
+}
+
+/** The line the pull request and the plan on the ticket give the type, after a blank line; none when neither a label nor the plan gave one. */
+export const describeTaskType = (label: string | null | undefined, proposed: ProposedTaskType = {}) =>
+  label
+    ? `\n\n**Task type:** ${label} (from the ticket's label)`
+    : proposed.taskType
+      ? `\n\n**Task type:** ${proposed.taskType} (${proposed.taskTypeReason || "as the plan reads the ticket"})`
+      : "";

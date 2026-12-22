@@ -1,3 +1,5 @@
+import path from "node:path";
+
 export interface RepositoryPolicy {
   maxChangedFiles?: number;
   /** Characters of the project's instruction files given to the models; default MAX_INSTRUCTION_CHARS. */
@@ -64,6 +66,20 @@ export const isProtectedPath = (file: string, protectedPaths: string[]) =>
     (protectedPath) =>
       file === protectedPath || file.startsWith(`${protectedPath}/`),
   );
+
+/**
+ * For a kind of task that leaves the program alone (tests or docs work): why
+ * `files` is refused, or undefined. What is "documentation" differs per
+ * project, so the approved plan's own list decides, not file extensions.
+ * `planned` may name a folder.
+ */
+export const checkPlannedFiles = (files: string[], planned: string[], isTestFile: (file: string) => boolean): string | undefined => {
+  const allowed = planned.map((file) => path.posix.normalize(file.replace(/\\/g, "/")).replace(/\/$/, ""));
+  const others = files.filter((file) => !isTestFile(file) && !isProtectedPath(file, allowed));
+  return others.length
+    ? `This ticket is tests or documentation work: only test files and the files the approved plan lists may change (${planned.join(", ")}), not ${others.join(", ")}.`
+    : undefined;
+};
 
 /**
  * Returns feedback the agent can act on, or undefined when the change is

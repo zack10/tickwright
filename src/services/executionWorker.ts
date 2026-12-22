@@ -8,7 +8,7 @@ import { getTrackerAdapterForSystem } from "../integrations/trackerRegistry";
 import { commentOnWorkItem } from "./ingestionService";
 import { NonRetryableError, ReportableError, describeError } from "../utils/safeError";
 import { discardExecutionRun, runExecutionGraph } from "./agentGraph/executionGraph";
-import { planExecution } from "./agentGraph/planning";
+import { planExecution, storedPlan } from "./agentGraph/planning";
 import { PlanNotWrittenError } from "./agentGraph/planner";
 import { ExecutionCanceledError, hashSnapshot, ticketOf } from "./executionService";
 import { describeFindingAnswers, replyToFindings } from "./followUps";
@@ -266,6 +266,7 @@ const publish = async (executionId: string) => {
         orderBy: { decidedAt: "desc" },
         take: 1,
       },
+      plans: { where: { status: "APPROVED" }, include: { tasks: true }, orderBy: { version: "desc" }, take: 1 },
     },
   });
   if (execution.status === "COMPLETED") return;
@@ -347,7 +348,7 @@ const publish = async (executionId: string) => {
         head: branch,
         title: ticketOf(execution).title,
         base: repository.defaultBranch,
-        body: `Automated draft for ${execution.workItem.sourceUrl ?? execution.workItem.id}${closes ? `\n\n${closes}` : ""}${describeTaskType(execution.taskType)}\n\nExecution: ${execution.id}\n\n${describeVerification(diffArtifact.metadata)}\n\nHuman review is required.`,
+        body: `Automated draft for ${execution.workItem.sourceUrl ?? execution.workItem.id}${closes ? `\n\n${closes}` : ""}${describeTaskType(execution.taskType, execution.plans[0] && storedPlan(execution.plans[0]))}\n\nExecution: ${execution.id}\n\n${describeVerification(diffArtifact.metadata)}\n\nHuman review is required.`,
       });
     }
     await prisma.artifact.create({

@@ -1,7 +1,7 @@
 const assert = require("node:assert/strict");
 const test = require("node:test");
 
-const { describeApprovedPlan, describeRevisions, numberedRequirements, planFromReply, requireExamples, triageDecision } = require("../dist/services/agentGraph/planning");
+const { describeApprovedPlan, describeRevisions, numberedRequirements, planFromReply, requireExamples, storedPlan, triageDecision } = require("../dist/services/agentGraph/planning");
 
 test("triage only declines on an explicit decline", () => {
   assert.deepEqual(triageDecision({ decision: "decline", reason: "needs a key" }), { decision: "decline", reason: "needs a key" });
@@ -53,6 +53,17 @@ test("a revision sees each earlier plan with the feedback it got", () => {
   assert.match(text, /- back 09:00 -> runs 09:00/);
   assert.match(text, /Feedback from trello:zack: No, wait until Tuesday 02:00/);
   assert.match(describeRevisions([], []), /first plan/);
+  assert.doesNotMatch(text, /Kind of task/, "a plan that proposed none says none");
+});
+
+test("a plan keeps a proposed kind of task with a one-line reason, drops an unknown one, and a revision sees it", () => {
+  const plan = planFromReply({ summary: "s", expectedBehaviour: ["a"], taskType: "feature", taskTypeReason: " Adds\na line. " }, "t");
+  assert.deepEqual([plan.taskType, plan.taskTypeReason], ["feature", "Adds a line."]);
+  const unknown = planFromReply({ taskType: "change", taskTypeReason: "x" }, "t");
+  assert.deepEqual([unknown.taskType, unknown.taskTypeReason], [null, ""]);
+  assert.equal(storedPlan(stored(1, plan, "h")).taskType, "feature", "the run reads it from the approved plan");
+  assert.equal(storedPlan(stored(1, { summary: "s", expectedBehaviour: [] }, "h")).taskType, null, "a plan from before types has none");
+  assert.match(describeRevisions([stored(1, plan, "h")], [{ snapshotHash: "h", actor: "a", comment: "This is a refactor" }]), /Kind of task proposed: feature[\s\S]*This is a refactor/);
 });
 
 // Row 79: "/reject <feedback>" on a first change used to stop it; it now comes back to planning.

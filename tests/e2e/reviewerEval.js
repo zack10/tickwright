@@ -23,6 +23,7 @@ const prisma = require("../../dist/db").default;
 const { renderExecutionPrompt } = require("../../dist/prompts");
 const { LLMService } = require("../../dist/services/llm/LLMService");
 const { REVIEW_MAX_TOKENS, runReviewer } = require("../../dist/services/agentGraph/reviewer");
+const { taskTypeRules } = require("../../dist/services/taskTypes");
 const { diffStats, grade, isTestFile, loadScenarios, scenarioFiles, writeTree } = require("./codingScenarios");
 
 const execFileAsync = promisify(execFile);
@@ -148,10 +149,14 @@ const reviewCase = async (testCase, options, llm) => {
   try {
     const prompt = renderExecutionPrompt("reviewer", {
       ticket: testCase.ticket,
+      taskType: testCase.scenario.type ?? "bug fix",
+      doneMeans: taskTypeRules(testCase.scenario.type ?? "bug fix").doneMeans,
       internalPlan: testCase.internalPlan,
       changedFiles: diffStats(testCase.diff).files.join("\n"),
       diff: testCase.diff.slice(0, 80_000),
       reproduction: "Not recorded for this replayed change.",
+      verification: "Not recorded for this replayed change.",
+      instructions: "None are configured for this repository.",
     });
     const verdict = await runReviewer(ctx, prompt, {
       generate: (request) =>

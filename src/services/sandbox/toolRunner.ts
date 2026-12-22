@@ -143,6 +143,7 @@ export const executionToolContext = async (
     },
     failingBefore,
     ...(requestedTests.length ? { requestedTests: { tests: requestedTests, refusals: 0 } } : {}),
+    changedFiles: () => changedFiles(executionId),
     changedTestFiles: async () => (await changedFiles(executionId)).filter((file) => isTestFile(toolchain, file)),
   };
 };

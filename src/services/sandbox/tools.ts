@@ -53,7 +53,7 @@ export interface ToolContext {
   plannedFiles?: string[];
   /** The ticket's stated requirements, for submit_plan and the verdict. */
   requirements?: StatedRequirements;
-  /** The approved plan and the diff change only test files, or the task is tests or docs work: the verdict may answer sourceChanged "not needed". */
+  /** The approved plan (or, in a follow-up round, what people asked for) and the diff change only test files, or the task is tests or docs work: the verdict may answer sourceChanged "not needed". */
   testsOnlyChange?: boolean;
   /** A follow-up round's findings from review bots, by their feedback number; answer_finding fills in the answers. */
   findings?: Finding[];
@@ -629,7 +629,7 @@ const decideReview = (args: z.infer<typeof ARGS.verdict>, stated: string[] = [],
   // Checked here, not trusted: a reviewer could otherwise wave through a change that left the faulty code alone.
   if (checks.sourceChanged.answer === "not needed" && !testsOnlyChange)
     failedChecks.unshift(
-      `${REVIEW_CHECKS.sourceChanged.question} Answered "not needed", which holds only when the approved plan and the diff change test files alone: ${checks.sourceChanged.evidence}`,
+      `${REVIEW_CHECKS.sourceChanged.question} Answered "not needed", which holds only when the approved plan and the diff change test files alone, or a follow-up round that answers only people's requests does: ${checks.sourceChanged.evidence}`,
     );
   // An unanswered requirement fails closed, like a missing verdict.
   const unmetRequirements = stated.flatMap((requirement, index) => {

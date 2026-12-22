@@ -138,10 +138,14 @@ export interface ProposedTaskType {
   taskTypeReason?: string;
 }
 
-/** The line the pull request and the plan on the ticket give the type, after a blank line; none when neither a label nor the plan gave one. */
-export const describeTaskType = (label: string | null | undefined, proposed: ProposedTaskType = {}) =>
-  label
-    ? `\n\n**Task type:** ${label} (from the ticket's label)`
-    : proposed.taskType
-      ? `\n\n**Task type:** ${proposed.taskType} (${proposed.taskTypeReason || "as the plan reads the ticket"})`
-      : "";
+/**
+ * The line the pull request and the plan on the ticket give the type, after a blank line; none when neither a label nor the plan gave one.
+ * `earlier` is the last plan's type, for a revision: one that changed says so, since it changes the run's rules (row 122, dynamic-csv #65).
+ */
+export const describeTaskType = (label: string | null | undefined, proposed: ProposedTaskType = {}, earlier?: TaskType | null) => {
+  if (label) return `\n\n**Task type:** ${label} (from the ticket's label)`;
+  const type = proposed.taskType ?? "change";
+  const was = earlier === undefined ? type : (earlier ?? "change");
+  if (!proposed.taskType && was === type) return "";
+  return `\n\n**Task type:** ${type}${was === type ? "" : `, was ${was}`} (${proposed.taskTypeReason || "as the plan reads the ticket"})`;
+};

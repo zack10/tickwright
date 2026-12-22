@@ -4,7 +4,7 @@ import { IssueTrackerAdapter, TrackerComment } from "../integrations/types";
 import { describeError } from "../utils/safeError";
 import type { AgentPlan } from "./agentGraph/planning";
 import { PlanVerification, TestCoverage, describeTestCoverage } from "./toolchain";
-import { describeTaskType } from "./taskTypes";
+import { TaskType, describeTaskType } from "./taskTypes";
 import { RETRYABLE, decideApproval, requestChangeRevision, requestPlanRevision, retryExecution } from "./executionService";
 
 /**
@@ -39,10 +39,11 @@ export const formatPlanComment = (
   verification: PlanVerification = "checks",
   coverage?: TestCoverage,
   taskType?: string | null,
+  earlierTaskType?: TaskType | null,
 ) =>
   [
     `**Plan${version > 1 ? ` (version ${version})` : ""}:** ${plan.summary}`,
-    describeTaskType(taskType, plan).trim(),
+    describeTaskType(taskType, plan, earlierTaskType).trim(),
     plan.expectedBehaviour.length
       ? ["**What I understood the change must do:**", ...plan.expectedBehaviour.map((example) => `- ${example}`)].join("\n")
       : "",

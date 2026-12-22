@@ -296,6 +296,22 @@ test("a change counts as tests-only when the approved plan names only test files
   assert.equal(plannedTestsOnly("No internal plan was produced.", ["src/test/BomTest.java"], isTest), false);
 });
 
+// Row 128: dynamic-csv PR #67, round 1: the review asked only for test clean-up and was rejected three times for changing no code.
+test("a follow-up round counts as tests-only when only people asked for changes and the diff touches only test files", () => {
+  const { requestedTestsOnly } = require("../dist/services/agentGraph/executionGraph");
+  const isTest = (file) => file.startsWith("src/test/");
+  const files = ["src/test/ContextTest.java", "src/test/PreservationTest.java"];
+  const review = { source: "PR_REVIEW", fromBot: false, requestsChanges: true };
+  assert.equal(requestedTestsOnly([review], files, isTest), true);
+  assert.equal(requestedTestsOnly([{ ...review, source: "TICKET_REPLY" }, { ...review, requestsChanges: false }], files, isTest), true, "a comment that is context only does not matter");
+  assert.equal(requestedTestsOnly([review], [...files, "src/main/Loader.java"], isTest), false, "the diff changed code");
+  assert.equal(requestedTestsOnly([review], [], isTest), false, "nothing changed");
+  assert.equal(requestedTestsOnly([review, { ...review, source: "CI_CHECK" }], files, isTest), false, "a check failed");
+  assert.equal(requestedTestsOnly([review, { ...review, fromBot: true, requestsChanges: false }], files, isTest), false, "a review bot reported a problem");
+  assert.equal(requestedTestsOnly([{ ...review, requestsChanges: false }], files, isTest), false, "nobody asked for a change");
+  assert.equal(requestedTestsOnly([], files, isTest), false);
+});
+
 test("the kind of task sets the run's gates, and no type keeps the ones every run had", () => {
   const { taskTypeGates } = require("../dist/services/agentGraph/executionGraph");
   const plan = JSON.stringify({ filesToEdit: ["README.md"] });

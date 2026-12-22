@@ -22,10 +22,12 @@ Prompt files keep their own versions (`src/prompts/execution/*.vN.md`).
 ### Changed
 
 - **Each kind of task has its own colour.** The Task chip on a run's plan is coloured by kind (bug fix, feature, refactor, upgrade, tests or docs), so you can tell them apart at a glance; a plain change stays grey.
+- **Plans are easier to check, and say when the kind of task changes.** Plans are asked for one case per example, and for the rules that must stay as they are. A revised plan keeps its kind of task unless your feedback changes it, and the run's page and the ticket show a change, such as "bug fix, was feature".
 
 ### Fixed
 
 - **Changing a ticket source asks for a change first.** A saved Trello or GitHub Issues source opened with Change no longer offers Check and Confirm and save while every setting is still the same; the form says nothing is changed yet.
+- **A review that asks only for test changes is accepted at the first try.** A follow-up round that changed only tests, as the review asked, was sent back up to three times for not changing the program too. A round for a failed check or a review bot's finding is still sent back when it changes only tests.
 
 ## [0.4.0] - 2026-12-15
 

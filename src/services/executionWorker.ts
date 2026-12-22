@@ -160,7 +160,7 @@ const plan = async (executionId: string) => {
     if (blocked.count) await notifyTracker(executionId, `${reason}\n\n${RETRY_HINT}`);
     return;
   }
-  await notifyTracker(executionId, formatPlanComment(outcome.plan, outcome.version, outcome.verification, outcome.coverage, execution.taskType));
+  await notifyTracker(executionId, formatPlanComment(outcome.plan, outcome.version, outcome.verification, outcome.coverage, execution.taskType, outcome.earlierTaskType));
 };
 
 const leaseExpiry = () => new Date(Date.now() + config.executionLeaseMs);

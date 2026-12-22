@@ -89,7 +89,7 @@ import { ensureDiskSpace } from "../environmentSweep";
 import { fileActionsError } from "./outputFormat";
 import { RepoContext, collectRepoContext, instructionsOf } from "./repoContext";
 import { describeApprovedPlan, storedPlan } from "./planning";
-import { answerUnchangedRound, describeKeptAnswers, followUpTicket, onlyAnswers, replyToFindings, roundFindings, saveFindingAnswers } from "../followUps";
+import { answerUnchangedRound, describeKeptAnswers, followUpTicket, onlyAnswers, replyToFindings, roundFeedback, roundFindings, saveFindingAnswers } from "../followUps";
 import { DEFAULT_SETUP_ANCESTORS, RepositoryPolicy, TestLineChange, checkExistingTests, checkPlannedFiles, checkRepositoryPolicy, onlyAddsLines, withoutApprovedLines } from "./repoPolicy";
 import { taskTypeRules } from "../taskTypes";
 
@@ -1249,12 +1249,27 @@ const analyzeFailure = async (state: typeof ExecutionGraphState.State) => {
 /**
  * The approved plan names only test files to edit, and the change touches only test files: the
  * plan said the code already does what the ticket asks (row 84, the BOM ticket). A round's plan is
- * the first change's (`firstChange`), so a round never qualifies.
+ * the first change's (`firstChange`), so a round never qualifies here; `requestedTestsOnly` is its rule.
  */
 export const plannedTestsOnly = (internalPlan: string, files: string[], isTest: (file: string) => boolean) => {
   const onlyTests = (list: string[]) => list.length > 0 && list.every(isTest);
   return onlyTests(filesOfPlan(internalPlan)) && onlyTests(files);
 };
+
+/**
+ * A follow-up round that changes only test files and answers only people's requests: a review may ask
+ * for nothing but test changes (row 128, dynamic-csv PR #67, rejected three times for changing no code).
+ * A failed check or a bot's finding claims something is wrong, so a round with one never qualifies.
+ */
+export const requestedTestsOnly = (
+  feedback: { source: string; fromBot: boolean; requestsChanges: boolean }[],
+  files: string[],
+  isTest: (file: string) => boolean,
+) =>
+  files.length > 0 &&
+  files.every(isTest) &&
+  feedback.some((item) => item.requestsChanges) &&
+  feedback.every((item) => !item.fromBot && item.source !== "CI_CHECK");
 
 /** The files the approved plan of a first change names; none for a round, whose plan is under `firstChange`. */
 const filesOfPlan = (internalPlan: string): string[] => {
@@ -1291,12 +1306,14 @@ const reviewWithTools = async (
     include: { repository: true },
   });
   const toolchain = requireToolchain(state);
+  const isTest = (file: string) => isTestFile(toolchain, file);
   const ctx = {
     ...(await executionToolContext(state.executionId, execution.repository, toolchain)),
     requirements: { list: state.requirements, refusals: 0 },
     // Tests or docs work passed the planned-files rule in enforce_policy, so there is no source change to ask for.
     testsOnlyChange:
-      plannedTestsOnly(state.internalPlan, files, (file) => isTestFile(toolchain, file)) ||
+      plannedTestsOnly(state.internalPlan, files, isTest) ||
+      (execution.parentExecutionId !== null && requestedTestsOnly(await roundFeedback(state.executionId), files, isTest)) ||
       taskTypeGates(state.taskType, state.internalPlan).plannedFiles !== undefined,
   };
   const prompt = renderExecutionPrompt("reviewer", input);

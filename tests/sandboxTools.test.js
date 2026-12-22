@@ -477,7 +477,7 @@ test("sourceChanged \"not needed\" approves only a change that the plan and the 
   assert.equal(allowed.verdict.approved, true);
   const refused = await executeTool(workspace(t).ctx, "verdict", verdict, REVIEW_TOOLS);
   assert.equal(refused.verdict.approved, false, "the reviewer's word alone does not do");
-  assert.match(refused.verdict.issues[0], /"not needed", which holds only when the approved plan and the diff change test files alone: the plan: BoundedCsv/);
+  assert.match(refused.verdict.issues[0], /"not needed", which holds only when the approved plan and the diff change test files alone, or a follow-up round that answers only people's requests does: the plan: BoundedCsv/);
 });
 
 test("a run that times out does not open the gate and says the test hangs", async (t) => {

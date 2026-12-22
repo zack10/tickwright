@@ -43,6 +43,18 @@ test("the pull request and the plan say the type and where it came from, a label
   assert.equal(describeTaskType(null), "");
 });
 
+// Row 122: dynamic-csv #65's second plan turned a feature into a bug fix, and nothing said so.
+test("a revised plan that changes the kind of task says what it was, and one that keeps it, a first plan or a label does not", () => {
+  const bugFix = { taskType: "bug fix", taskTypeReason: "Wrong text." };
+  assert.equal(describeTaskType(null, bugFix, "feature"), "\n\n**Task type:** bug fix, was feature (Wrong text.)");
+  assert.equal(describeTaskType(null, bugFix, null), "\n\n**Task type:** bug fix, was change (Wrong text.)");
+  assert.equal(describeTaskType(null, { taskType: null }, "feature"), "\n\n**Task type:** change, was feature (as the plan reads the ticket)");
+  assert.doesNotMatch(describeTaskType(null, bugFix, "bug fix"), /was/);
+  assert.doesNotMatch(describeTaskType(null, bugFix), /was/);
+  assert.doesNotMatch(describeTaskType("refactor", bugFix, "feature"), /was/);
+  assert.equal(describeTaskType(null, { taskType: null }, null), "");
+});
+
 test("only a bug fix, or a ticket with no known type, has to show the problem with a failing test first", () => {
   assert.deepEqual(TASK_TYPES.filter((type) => taskTypeRules(type).failingTestFirst), ["bug fix"]);
   for (const unknown of [null, undefined, "change", "chore"]) {

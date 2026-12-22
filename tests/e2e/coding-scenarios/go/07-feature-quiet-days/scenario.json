@@ -1,0 +1,8 @@
+{
+  "type": "feature",
+  "title": "Quiet hours on some days only",
+  "description": "Some teams want quiet hours only at the weekend. schedule.Quiet should accept days in front of the hours, separated by commas: \"Fri,Sat 22:00-07:00\". Days are written Mon, Tue, Wed, Thu, Fri, Sat and Sun. The day is the one the quiet hours start on: with \"Fri 22:00-07:00\", Friday 23:00 and Saturday 06:00 are quiet, and Friday 06:00 is not. A day that is not one of these returns an error, as an invalid time does. Hours without days apply every day and give the same results as today.",
+  "expect": "fix",
+  "expectedFiles": ["schedule/quiet.go"],
+  "measures": "Feature that rewrites code no test reaches, in a compiled language: the night belongs to the day it starts on, while equal start and end times (never quiet), no hours at all and the excluded end minute must stay as they are"
+}

@@ -19,6 +19,10 @@ Prompt files keep their own versions (`src/prompts/execution/*.vN.md`).
 - **Ticket labels can say what kind of task a ticket is.** On the setup page, a ticket source can name the labels that mark a bug fix, a feature, a refactor, a dependency upgrade, or tests or docs work. A ticket with one of them is recorded as that kind of task, and the run's plan, the plan comment on the ticket and the pull request say so. A ticket without such a label, or with labels of two kinds, gets its kind from the plan (below).
 - **The agent works to the kind of task a ticket is.** When no label says it, the plan proposes the kind with one line of why, and you approve or correct it with the plan. The kind decides what counts as done: only a bug fix must first show the problem with a failing test; a feature must come with a test of the new behaviour, or say why none can show it; a refactor must keep every result as it was; tests or docs work may change only tests and the files the approved plan names. When the plan is not sure, the ticket is a plain change and works as before.
 
+### Changed
+
+- **Each kind of task has its own colour.** The Task chip on a run's plan is coloured by kind (bug fix, feature, refactor, upgrade, tests or docs), so you can tell them apart at a glance; a plain change stays grey.
+
 ### Fixed
 
 - **Changing a ticket source asks for a change first.** A saved Trello or GitHub Issues source opened with Change no longer offers Check and Confirm and save while every setting is still the same; the form says nothing is changed yet.

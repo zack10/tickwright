@@ -68,6 +68,13 @@ main > p.muted { margin: 6px 0 20px; }
 .chip.warn { background: var(--warn-soft); color: var(--warn); }
 .chip.danger { background: var(--danger-soft); color: var(--danger); }
 .chip.accent { background: var(--accent-soft); color: var(--accent-text); }
+/* One colour per kind of task, from the theme's own, so both light and dark have it. */
+.chip.task-bug { --task: var(--hl-keyword); }
+.chip.task-feature { --task: var(--accent-text); }
+.chip.task-refactor { --task: var(--hl-type); }
+.chip.task-upgrade { --task: var(--hl-param); }
+.chip.task-docs { --task: var(--hl-number); }
+.chip[class*="task-"] { background: color-mix(in srgb, var(--task) 12%, var(--surface)); color: var(--task); }
 .notice { border-radius: 12px; padding: 12px 16px; margin: 0 0 16px; }
 .notice.danger { background: var(--danger-soft); color: var(--danger); }
 .notice.warn { background: var(--warn-soft); color: var(--warn); }

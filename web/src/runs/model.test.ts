@@ -3,7 +3,7 @@ import { all, createLowlight } from "lowlight";
 import { describe, expect, it } from "vitest";
 import { decisionOf, refusal } from "../../relay";
 import { colour, languageOf } from "./highlight";
-import { buildLabels, buildSteps, byTicket, callOutcome, criteriaOf, joinFeedback, outcomeInfo, parseDiff, pendingApproval, planParts, planRequests, pullRequestUrl, riskTone, RunEvent, RunRow, shortBuild, statusInfo, taskHelp, ToolCall, verdictOf } from "./model";
+import { buildLabels, buildSteps, byTicket, callOutcome, criteriaOf, joinFeedback, outcomeInfo, parseDiff, pendingApproval, planParts, planRequests, pullRequestUrl, riskTone, RunEvent, RunRow, shortBuild, statusInfo, taskHelp, taskTone, ToolCall, verdictOf } from "./model";
 
 const at = (second: number) => `2026-01-01T00:00:${String(second).padStart(2, "0")}.000Z`;
 const event = (sequence: number, type: string, payload: Record<string, unknown> = {}): RunEvent => ({ sequence, type, payload, createdAt: at(sequence) });
@@ -237,6 +237,13 @@ describe("the plan conversation", () => {
     expect(taskHelp("refactor", "feature")).toMatch(/every result must stay.*Set by the ticket's label/);
     expect(taskHelp(null, "feature")).toMatch(/something new.*Proposed by this plan/);
     expect(taskHelp(null, null)).toMatch(/^A plain change/);
+  });
+
+  it("gives each kind of task its own chip colour, and a plain or unknown one the grey", () => {
+    const kinds = ["bug fix", "feature", "refactor", "upgrade", "tests or docs"];
+    expect(new Set(kinds.map(taskTone)).size).toBe(kinds.length);
+    expect(kinds.map(taskTone)).not.toContain("muted");
+    expect([taskTone("change"), taskTone("something new")]).toEqual(["muted", "muted"]);
   });
 
   it("reads the parts of a plan from what it stored, and leaves out what is missing", () => {

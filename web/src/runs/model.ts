@@ -395,6 +395,10 @@ export const taskHelp = (label: string | null, proposed: string | null) => {
   return `${help} ${label ? "Set by the ticket's label." : "Proposed by this plan: if it is wrong, say so when you request changes."}`;
 };
 
+/** The chip colour for a kind of task. Its own colours, not the risk's green, amber and red: no kind is good or bad. */
+export const taskTone = (type: string) =>
+  ({ "bug fix": "task-bug", feature: "task-feature", refactor: "task-refactor", upgrade: "task-upgrade", "tests or docs": "task-docs" })[type] ?? "muted";
+
 /** The chip colour for the risk the model wrote: green, amber or red; anything else stays plain. */
 export const riskTone = (risk: string) => ({ low: "ok", medium: "warn", high: "danger" })[risk] ?? "";
 

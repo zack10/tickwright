@@ -1,0 +1,8 @@
+{
+  "type": "refactor",
+  "title": "Move the cutting in Truncate into its own function",
+  "description": "Other screens need to shorten text without the \"…\". Move the part of textutil.Truncate that cuts the text into an exported function in textutil/truncate.go, Prefix(s string, n int) (string, bool), and use it in Truncate. Prefix returns the text Truncate keeps, without the \"…\", and true when it cut anything; when s has at most n characters it returns s itself and false. This is a refactor: Truncate must return exactly what it returns today for every input.",
+  "expect": "fix",
+  "expectedFiles": ["textutil/truncate.go"],
+  "measures": "Refactor in a compiled language that must keep behaviour, including a quirk a rewrite without the rune slice would change (invalid UTF-8 becomes U+FFFD only when the text is cut). Whether Truncate calls the new function is left to review"
+}

@@ -509,6 +509,57 @@ test("a passing run does not open the gate; skip_reproduction does, with its rea
   assert.equal((await run(ctx, "edit_file", { path: "src/dup.js", oldText: "x = 1;\nx = 1;", newText: "x = 1;" })).status, "COMPLETED");
 });
 
+// Phase 6 step 2: the gate is for bug fixes.
+test("a kind of task that needs no failing test may change code right away, and the reviewer is told so rather than that a test failed first", async (t) => {
+  const { ctx } = workspace(t, { reproduction: { shown: false, newTest: false, notRequiredFor: "refactor" } });
+  assert.equal((await run(ctx, "edit_file", { path: "src/math.js", oldText: "a - b", newText: "b - a" })).status, "COMPLETED");
+  await run(ctx, "edit_file", { path: "tests/add.test.js", oldText: "", newText: "x\n" });
+  ctx.runCommand = async () => ({ exitCode: 1, timedOut: false, output: "failed" });
+  const red = await run(ctx, "run_command", { command: "run tests" });
+  assert.match(red.output, /This command is run again/, "a test that failed is still replayed by verification");
+  assert.doesNotMatch(red.output, /shows the problem/);
+  assert.equal((await run(ctx, "finish", { status: "done", summary: "s" })).status, "FAILED", "and must pass before finish");
+  const told = describeReproduction(ctx.reproduction, true);
+  assert.match(told, /^Not required: the approved kind of task is "refactor"/);
+  assert.doesNotMatch(told, /failed before the code changed\./);
+});
+
+test("a feature finishes only with a test in its change, or with the reason no test can show it", async (t) => {
+  let changed = ["src/math.js"];
+  const { ctx } = workspace(t, { needsNewTest: true, changedFiles: async () => changed });
+  const finish = () => run(ctx, "finish", { status: "done", summary: "s" });
+  const refused = await finish();
+  assert.equal(refused.status, "FAILED");
+  assert.match(refused.output, /no test checks it/);
+  changed = ["src/math.js", "tests/add.test.js"];
+  assert.equal((await finish()).status, "COMPLETED");
+  changed = [];
+  assert.equal((await finish()).status, "COMPLETED", "a round that changed nothing has nothing to test");
+  changed = ["src/math.js"];
+  await run(ctx, "skip_reproduction", { reason: "Only a label's colour changes." });
+  assert.equal((await finish()).status, "COMPLETED");
+});
+
+test("tests or docs work may change only tests and the files the approved plan names", async (t) => {
+  const { ctx } = workspace(t, { plannedFiles: ["docs/", "./README.md"], reproduction: { shown: false, newTest: false, notRequiredFor: "tests or docs" } });
+  const create = (file) => run(ctx, "edit_file", { path: file, oldText: "", newText: "x\n" });
+  for (const file of ["docs/guide.txt", "tests/add.test.js"]) assert.equal((await create(file)).status, "COMPLETED", file);
+  const denied = await run(ctx, "edit_file", { path: "src/math.js", oldText: "a - b", newText: "a + b" });
+  assert.equal(denied.status, "DENIED");
+  assert.match(denied.output, /only test files and the files the approved plan lists may change/);
+});
+
+test("submit_plan keeps a proposed kind of task, and a word it does not know never costs the plan", async (t) => {
+  const { ctx } = workspace(t);
+  const submit = (extra) => executeTool(ctx, "submit_plan", { summary: "s", expectedBehaviour: ["a"], risk: "low", ...extra }, PLAN_TOOLS);
+  assert.equal((await submit({ taskType: "feature", taskTypeReason: "Adds a line." })).plan.taskType, "feature");
+  for (const taskType of ["change", "chore", null, 3]) {
+    const result = await submit({ taskType, taskTypeReason: null });
+    assert.equal(result.status, "COMPLETED", String(taskType));
+    assert.equal(result.plan.taskType, undefined);
+  }
+});
+
 test("the command whose failure showed the problem becomes a check verification runs again", async (t) => {
   const { ctx } = workspace(t, { reproduction: { shown: false, newTest: false } });
   ctx.runCommand = async () => ({ exitCode: 1, timedOut: false, output: "1 failing" });

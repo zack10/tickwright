@@ -42,7 +42,7 @@ export const formatPlanComment = (
 ) =>
   [
     `**Plan${version > 1 ? ` (version ${version})` : ""}:** ${plan.summary}`,
-    describeTaskType(taskType).trim(),
+    describeTaskType(taskType, plan).trim(),
     plan.expectedBehaviour.length
       ? ["**What I understood the change must do:**", ...plan.expectedBehaviour.map((example) => `- ${example}`)].join("\n")
       : "",

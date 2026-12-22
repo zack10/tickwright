@@ -6,6 +6,7 @@ import { renderExecutionPrompt } from "../../prompts";
 import { NonRetryableError } from "../../utils/safeError";
 import { submitPlan, ticketOf } from "../executionService";
 import { ToolContext } from "../sandbox/tools";
+import { TaskType, isTaskType, taskTypeForPlanner } from "../taskTypes";
 import {
   PlanVerification,
   TestCoverage,
@@ -37,14 +38,31 @@ export interface AgentPlan {
   requirements: string[];
   /** Existing test lines the change makes wrong; approving the plan lets the run change these and no others (limitation 31). */
   testsToChange: TestLineChange[];
+  /**
+   * The kind of task the planner proposes, approved with the plan; null when a label set it
+   * (Execution.taskType, which wins) or the planner was not sure. Kept here and not copied to the
+   * execution, so a new plan or a retry never takes an old guess for a label.
+   */
+  taskType: TaskType | null;
+  taskTypeReason: string;
 }
 
 const MAX_REQUIREMENTS = 20;
+const MAX_TYPE_REASON_CHARS = 300;
 
 const strings = (value: unknown) =>
   Array.isArray(value)
     ? value.filter((item): item is string => typeof item === "string" && item.trim() !== "").map((item) => item.trim())
     : [];
+
+const proposedType = (value: { taskType?: unknown; taskTypeReason?: unknown } | null | undefined): Pick<AgentPlan, "taskType" | "taskTypeReason"> =>
+  isTaskType(value?.taskType)
+    ? {
+        taskType: value.taskType,
+        // One line, as it is posted on the ticket and the pull request.
+        taskTypeReason: typeof value.taskTypeReason === "string" ? value.taskTypeReason.replace(/\s+/g, " ").trim().slice(0, MAX_TYPE_REASON_CHARS) : "",
+      }
+    : { taskType: null, taskTypeReason: "" };
 
 /** The plan from the model's reply; missing parts stay empty rather than invented. */
 export const planFromReply = (parsed: Record<string, unknown>, title: string): AgentPlan => ({
@@ -56,6 +74,7 @@ export const planFromReply = (parsed: Record<string, unknown>, title: string): A
   testStrategy: strings(parsed.testStrategy),
   requirements: [],
   testsToChange: testChangesOf(parsed.testsToChange),
+  ...proposedType(parsed),
 });
 
 /** A plan a person can approve shows at least one example of the behaviour it promises. */
@@ -76,6 +95,7 @@ export const storedPlan = (plan: Plan & { tasks: PlanTask[] }): AgentPlan => {
     testStrategy: strings(written?.testStrategy),
     requirements: strings(written?.requirements),
     testsToChange: testChangesOf(written?.testsToChange),
+    ...proposedType(written),
   };
 };
 
@@ -88,7 +108,7 @@ export const describeRevisions = (plans: Array<Plan & { tasks: PlanTask[] }>, ap
   plans
     .map((plan, index) => {
       const decision = approvals.find((approval) => approval.snapshotHash === plan.snapshotHash);
-      const { summary, expectedBehaviour } = storedPlan(plan);
+      const { summary, expectedBehaviour, taskType } = storedPlan(plan);
       // A change made from this plan and rejected with feedback (row 79): asked for before the next plan.
       const next = plans[index + 1];
       const changes = approvals.filter(
@@ -98,6 +118,7 @@ export const describeRevisions = (plans: Array<Plan & { tasks: PlanTask[] }>, ap
       );
       return [
         `Plan version ${plan.version}: ${summary}`,
+        ...(taskType ? [`Kind of task proposed: ${taskType}`] : []),
         ...expectedBehaviour.map((example) => `- ${example}`),
         `Feedback from ${decision?.actor ?? "the person"}: ${decision?.comment ?? "none"}`,
         ...changes.map((change) => `The change made from this plan was rejected by ${change.actor ?? "the person"}: ${change.comment}`),
@@ -183,6 +204,7 @@ export const planExecution = async (executionId: string): Promise<PlanningOutcom
     const prompt = withTools
       ? renderExecutionPrompt("planner", {
           ticket,
+          taskType: taskTypeForPlanner(execution.taskType),
           environment,
           repoOverview: repoContext.overview,
           revisions,
@@ -225,7 +247,9 @@ export const planExecution = async (executionId: string): Promise<PlanningOutcom
             }),
         }))
       : parseJsonRecord(await askAgent(ctx, prompt));
-    const plan = { ...requireExamples(planFromReply(reply, workItem.title)), requirements };
+    const written = { ...requireExamples(planFromReply(reply, workItem.title)), requirements };
+    // A label wins over whatever the planner proposed.
+    const plan = execution.taskType ? { ...written, ...proposedType(null) } : written;
     const coverage = testCoverage(toolchain, await trackedFiles(executionId), fsRepoFiles(root), plan.filesToEdit);
     const submitted = await submitPlan(executionId, {
       summary: plan.summary,
@@ -242,6 +266,8 @@ export const planExecution = async (executionId: string): Promise<PlanningOutcom
     await graphEvent(executionId, "PLAN_WRITTEN", {
       version: submitted.version,
       promptVersion: prompt.version,
+      taskType: execution.taskType ?? plan.taskType,
+      taskTypeFrom: execution.taskType ? "label" : plan.taskType ? "plan" : null,
       verification,
       checks: checks.map((check) => check.name),
       coverage,

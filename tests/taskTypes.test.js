@@ -1,6 +1,6 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { describeTaskType, parseTaskTypeLabels, repeatedLabel, taskTypeLabelsSchema, taskTypeOf, typedLabels } = require("../dist/services/taskTypes");
+const { TASK_TYPES, describeTaskType, parseTaskTypeLabels, repeatedLabel, taskTypeForPlanner, taskTypeLabelsSchema, taskTypeOf, taskTypeRules, typedLabels } = require("../dist/services/taskTypes");
 
 const setting = { feature: ["enhancement", "Feature"], refactor: ["cleanup"] };
 
@@ -34,7 +34,28 @@ test("the page's comma-separated labels become the stored setting and back", () 
   assert.deepEqual(typedLabels(undefined), {});
 });
 
-test("the pull request and the plan say the type only when a label set it", () => {
+test("the pull request and the plan say the type and where it came from, a label before the plan's proposal, and nothing when neither gave one", () => {
   assert.equal(describeTaskType("refactor"), "\n\n**Task type:** refactor (from the ticket's label)");
+  assert.equal(describeTaskType(null, { taskType: "feature", taskTypeReason: "Adds a tax line." }), "\n\n**Task type:** feature (Adds a tax line.)");
+  assert.match(describeTaskType(null, { taskType: "feature", taskTypeReason: "" }), /feature \(as the plan reads the ticket\)/);
+  assert.match(describeTaskType("refactor", { taskType: "feature" }), /refactor \(from the ticket's label\)/);
+  assert.equal(describeTaskType(null, { taskType: null }), "");
   assert.equal(describeTaskType(null), "");
+});
+
+test("only a bug fix, or a ticket with no known type, has to show the problem with a failing test first", () => {
+  assert.deepEqual(TASK_TYPES.filter((type) => taskTypeRules(type).failingTestFirst), ["bug fix"]);
+  for (const unknown of [null, undefined, "change", "chore"]) {
+    const { failingTestFirst, needsNewTest, plannedFilesOnly } = taskTypeRules(unknown);
+    assert.deepEqual([failingTestFirst, needsNewTest, plannedFilesOnly], [true, false, false], `${unknown} keeps the rules from before types`);
+  }
+});
+
+test("the planner chooses from every type when no label set one, and is told the label's type when one did", () => {
+  const open = taskTypeForPlanner(null);
+  for (const type of [...TASK_TYPES, "change"]) assert.match(open, new RegExp(`^- ${type}: `, "m"));
+  const set = taskTypeForPlanner("refactor");
+  assert.match(set, /^refactor, set by a label on the ticket: leave taskType out/);
+  assert.doesNotMatch(set, /feature/);
+  assert.doesNotMatch(open, /Node|TypeScript|JavaScript|npm|\.(js|ts)\b/, "no language or tool is named");
 });

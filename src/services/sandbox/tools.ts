@@ -3,8 +3,9 @@ import path from "node:path";
 import { z } from "zod";
 import { config } from "../../config";
 import { findSymlink, isGitPath, resolveInsideRoot } from "../../utils/safePath";
-import { DEFAULT_MAX_TEST_CHANGE_LINES, TestLineChange, isLine, isProtectedPath, onlyAddsLines, withoutApprovedLines } from "../agentGraph/repoPolicy";
+import { DEFAULT_MAX_TEST_CHANGE_LINES, TestLineChange, checkPlannedFiles, isLine, isProtectedPath, onlyAddsLines, withoutApprovedLines } from "../agentGraph/repoPolicy";
 import { ToolDefinition } from "../llm/types";
+import { TASK_TYPES } from "../taskTypes";
 import { SandboxResult } from "../workspaceService";
 
 /**
@@ -44,9 +45,15 @@ export interface ToolContext {
   requestedTests?: RequestedTests;
   /** The run's new and changed test files, repository-relative. */
   changedTestFiles?: () => Promise<string[]>;
+  /** Every file the run changed so far, repository-relative. */
+  changedFiles?: () => Promise<string[]>;
+  /** The kind of task asks for new tests: finish(done) waits for one, or for skip_reproduction's reason. */
+  needsNewTest?: boolean;
+  /** The kind of task lets only tests and these files, the approved plan's, change. */
+  plannedFiles?: string[];
   /** The ticket's stated requirements, for submit_plan and the verdict. */
   requirements?: StatedRequirements;
-  /** The approved plan and the diff change only test files: the verdict may answer sourceChanged "not needed". */
+  /** The approved plan and the diff change only test files, or the task is tests or docs work: the verdict may answer sourceChanged "not needed". */
   testsOnlyChange?: boolean;
   /** A follow-up round's findings from review bots, by their feedback number; answer_finding fills in the answers. */
   findings?: Finding[];
@@ -126,6 +133,8 @@ export interface Reproduction {
   newTest: boolean;
   /** The agent's reason for not showing the problem with a test. */
   skipped?: string;
+  /** The kind of task that needs no test to fail first (a refactor, say): code may change right away. */
+  notRequiredFor?: string;
   /** The run_command command that runs the agent's test; verification runs it again. */
   command?: string;
   /** `command` passed the last time the agent ran it; finish(done) waits for this. */
@@ -180,6 +189,9 @@ export const otherTestCommands = (passed: string[] | undefined, testFiles: strin
 export const describeReproduction = (reproduction: Reproduction, codeChanged: boolean) =>
   reproduction.skipped
     ? `Skipped by the agent: ${reproduction.skipped}`
+    : reproduction.notRequiredFor
+      ? // Not "failed before the code changed": without the gate nothing says when it failed.
+        `Not required: the approved kind of task is "${reproduction.notRequiredFor}", where no test has to fail before the code changes.${reproduction.replaced ? ` The agent's test command never passed (${reproduction.replaced.slice(0, 200)}); it confirmed its change with another, which verification ran again (${(reproduction.command ?? "").slice(0, 200)}). Check that this command really runs the new test.` : ""}`
     : reproduction.replaced
       ? `A new test failed before the code changed, but the command that showed it never passed afterwards (${reproduction.replaced.slice(0, 200)}). The agent confirmed its change with another command, which verification ran again (${(reproduction.command ?? "").slice(0, 200)}). Check that this command really runs the new test.`
       : reproduction.shown
@@ -418,6 +430,9 @@ const ARGS = {
   finish: z.object({ status: z.enum(["done", "blocked"]), summary: z.string().min(1) }),
   submit_plan: z.object({
     summary: z.string().trim().min(1),
+    // Anything else, "change" included, is no type: a guess must never cost the plan (row 83).
+    taskType: z.enum(TASK_TYPES).optional().catch(undefined),
+    taskTypeReason: z.string().optional().catch(undefined),
     expectedBehaviour: z.array(z.string()).min(1),
     questions: z.array(z.string()).default([]),
     filesToEdit: z.array(z.string()).default([]),
@@ -537,6 +552,8 @@ export const PLAN_TOOLS: ToolDefinition[] = [
       type: "object",
       properties: {
         summary: { type: "string", description: "One or two sentences: what will change and why" },
+        taskType: { type: "string", enum: [...TASK_TYPES, "change"], description: 'The kind of task (see the prompt); "change" when not sure. Leave out when a label set it' },
+        taskTypeReason: { type: "string", description: "One line: what in the ticket makes it that kind of task" },
         expectedBehaviour: {
           type: "array",
           items: { type: "string" },
@@ -754,7 +771,9 @@ const editFile = async (ctx: ToolContext, args: z.infer<typeof ARGS.edit_file>) 
   const exists = fs.existsSync(target.fullPath);
   if (exists && !fs.statSync(target.fullPath).isFile()) return failed(`"${file}" is not a file.`);
   const testFile = ctx.isTestFile(file);
-  if (!testFile && !ctx.reproduction.shown && !ctx.reproduction.skipped)
+  const unplanned = ctx.plannedFiles && checkPlannedFiles([file], ctx.plannedFiles, ctx.isTestFile);
+  if (unplanned) return denied(unplanned);
+  if (!testFile && !ctx.reproduction.shown && !ctx.reproduction.skipped && !ctx.reproduction.notRequiredFor)
     return denied(
       "Show the problem before changing code: add a test in a new test file that calls the existing code the ticket is about and expects what the ticket asks for, then run it with run_check or run_command and see it fail. If no test can show this change (for example documentation or configuration only), call skip_reproduction with the reason. If the ticket should not be done at all, call finish with status blocked and the reason.",
     );
@@ -813,6 +832,10 @@ const noteReproduction = (ctx: ToolContext, result: SandboxResult, command?: str
     return "\n[A run that times out shows nothing about the ticket: your test probably hangs, for example on a server, connection or timer it leaves open. Make the test finish, then run it again.]";
   ctx.reproduction.shown = true;
   if (command) ctx.reproduction.command = command;
+  if (ctx.reproduction.notRequiredFor)
+    return command
+      ? "\n[This command is run again, on its own in a new container, to verify your change: it must exit 0 once the change is right, and build whatever it needs itself.]"
+      : "";
   return `\n[The failing test shows the problem; you can now change the code. Make sure it fails for the reason the ticket describes, then fix the wrong value where it comes from, not only in the code your test calls.${command ? " This command is run again, on its own in a new container, to verify your change: it must exit 0 once the change is right, and build whatever it needs itself." : ""}]`;
 };
 
@@ -834,6 +857,14 @@ const unconfirmedTest = (ctx: ToolContext) => {
   }
   state.asked = true;
   return `Not finished: the command that runs your new test has not passed since your change, and it is run again to verify the change:\n${state.command.slice(0, 500)}\nRun it again and see it pass. If that command cannot pass on a correct change (it does not build or run the test the way the project does, the shell rejects it, or it exits non-zero when the test behaves as expected), run your test with one command that exits 0 only when the test passes, through the project's own build and test commands where it has them. The last command you run before calling finish again must be that command and must pass: it is the one verification runs. Verification runs it on its own in a new container, after the project's checks: only the repository's files are still there, so anything your earlier commands left elsewhere (for example a program built in /tmp) is gone. The command must build what it needs itself. If the change cannot be made to pass, call finish with status blocked.`;
+};
+
+/** A feature's new behaviour has a test, since no failing one was asked for first. A round that changed nothing has nothing to test. */
+const missingNewTest = async (ctx: ToolContext) => {
+  if (!ctx.needsNewTest || ctx.reproduction.skipped) return "";
+  const changed = (await ctx.changedFiles?.()) ?? [];
+  if (!changed.length || changed.some((file) => ctx.isTestFile(file))) return "";
+  return "Not finished: this ticket adds behaviour and no test checks it. Add tests for the cases the ticket and the plan name, in a new test file or in new lines of an existing one, run them, then call finish again. If no test can show this change, call skip_reproduction with the reason first.";
 };
 
 export const MAX_TEST_REQUEST_REFUSALS = 2;
@@ -1048,7 +1079,7 @@ export const executeTool = async (
         return submitPlan(ctx, parsed.data as z.infer<typeof ARGS.submit_plan>);
       default: {
         const args = parsed.data as z.infer<typeof ARGS.finish>;
-        const refusal = args.status === "done" ? unconfirmedTest(ctx) || (await missingRequestedTests(ctx)) : "";
+        const refusal = args.status === "done" ? unconfirmedTest(ctx) || (await missingNewTest(ctx)) || (await missingRequestedTests(ctx)) : "";
         if (refusal) return failed(refusal);
         return { ...completed(`Finished (${args.status}).`), finish: args };
       }

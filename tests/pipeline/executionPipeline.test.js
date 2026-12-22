@@ -151,6 +151,8 @@ const scriptedReply = (body) => {
   if (tools.includes("submit_plan"))
     return call("submit_plan", {
       summary: "Make add() return the sum.",
+      taskType: "bug fix",
+      taskTypeReason: "add() gives a wrong sum.",
       expectedBehaviour: ["given add(2, 3), the code now gives -1; after the change it gives 5"],
       questions: [],
       filesToEdit: ["src/math.js"],
@@ -471,6 +473,7 @@ test("a ticket goes from the tracker to a completed draft PR through every stage
   assert.match(published[0].diff, /test\/sum\.test\.js/);
   // The approved line of the old test changed, and the person is told (limitation 31).
   assert.match(published[0].diff, /\+test\("two and three", \(\) => assert\.equal\(add\(2, 3\), 5\)\);/);
+  assert.match(pullRequests[0].body, /\*\*Task type:\*\* bug fix \(add\(\) gives a wrong sum\.\)/, "the approved plan's kind of task");
   assert.match(pullRequests[0].body, /Existing tests changed, as approved in the plan:\*\* test\/old\.test\.js \(line 4\)/);
   assert.match(ticketComments.join("\n"), /Existing tests I need to change[\s\S]*test\/old\.test\.js line 4/);
   assert.equal(published[0].baseSha, baseSha);

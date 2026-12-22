@@ -3,7 +3,7 @@ import { all, createLowlight } from "lowlight";
 import { describe, expect, it } from "vitest";
 import { decisionOf, refusal } from "../../relay";
 import { colour, languageOf } from "./highlight";
-import { buildLabels, buildSteps, byTicket, callOutcome, criteriaOf, joinFeedback, outcomeInfo, parseDiff, pendingApproval, planParts, planRequests, pullRequestUrl, riskTone, RunEvent, RunRow, shortBuild, statusInfo, ToolCall, verdictOf } from "./model";
+import { buildLabels, buildSteps, byTicket, callOutcome, criteriaOf, joinFeedback, outcomeInfo, parseDiff, pendingApproval, planParts, planRequests, pullRequestUrl, riskTone, RunEvent, RunRow, shortBuild, statusInfo, taskHelp, ToolCall, verdictOf } from "./model";
 
 const at = (second: number) => `2026-01-01T00:00:${String(second).padStart(2, "0")}.000Z`;
 const event = (sequence: number, type: string, payload: Record<string, unknown> = {}): RunEvent => ({ sequence, type, payload, createdAt: at(sequence) });
@@ -233,12 +233,18 @@ describe("the plan conversation", () => {
     expect([riskTone("low"), riskTone("medium"), riskTone("high"), riskTone("unknown")]).toEqual(["ok", "warn", "danger", ""]);
   });
 
+  it("explains the kind of task and who chose it, a label before the plan's proposal, and a plain change when neither did", () => {
+    expect(taskHelp("refactor", "feature")).toMatch(/every result must stay.*Set by the ticket's label/);
+    expect(taskHelp(null, "feature")).toMatch(/something new.*Proposed by this plan/);
+    expect(taskHelp(null, null)).toMatch(/^A plain change/);
+  });
+
   it("reads the parts of a plan from what it stored, and leaves out what is missing", () => {
-    const stored = { ...plan(1, "a"), summary: "S", acceptanceCriteria: ["one"], tasks: [{ attempts: [], expectedOutput: { questions: ["q"], filesToEdit: ["a.txt"], testStrategy: ["run it"], risk: "low" } }] };
-    expect(planParts(stored)).toEqual({ summary: "S", questions: ["q"], examples: ["one"], files: ["a.txt"], tests: ["run it"], testsToChange: [], risk: "low" });
+    const stored = { ...plan(1, "a"), summary: "S", acceptanceCriteria: ["one"], tasks: [{ attempts: [], expectedOutput: { questions: ["q"], filesToEdit: ["a.txt"], testStrategy: ["run it"], risk: "low", taskType: "feature", taskTypeReason: "Adds a line." } }] };
+    expect(planParts(stored)).toEqual({ summary: "S", questions: ["q"], examples: ["one"], files: ["a.txt"], tests: ["run it"], testsToChange: [], taskType: "feature", taskTypeReason: "Adds a line.", risk: "low" });
     const changing = { ...plan(1, "a"), tasks: [{ attempts: [], expectedOutput: { testsToChange: [{ file: "t/a", line: 3, text: "  old", expect: "new" }] } }] };
     expect(planParts(changing).testsToChange).toEqual([{ where: "t/a line 3", before: "old", after: "new", note: "t/a line 3: old → new" }]);
-    expect(planParts(plan(1, "a"))).toEqual({ summary: "", questions: [], examples: [], files: [], tests: [], testsToChange: [], risk: null });
+    expect(planParts(plan(1, "a"))).toEqual({ summary: "", questions: [], examples: [], files: [], tests: [], testsToChange: [], taskType: null, taskTypeReason: "", risk: null });
   });
 
   it("sends only the free text when there are no line comments, and nothing when both are empty", () => {

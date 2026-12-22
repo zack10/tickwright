@@ -286,11 +286,11 @@ test("the prompts in use name no language, package manager or file type", () => 
     ...["plan", "implement", "analyze", "review"].map((name) =>
       renderExecutionPrompt(name, neutral(Object.keys(current[name]))),
     ),
-    renderExecutionPrompt("agent", neutral(["ticket", "environment", "internalPlan", "repoOverview", "lastFailure", "instructions"])),
+    renderExecutionPrompt("agent", neutral(["ticket", "taskType", "doneMeans", "environment", "internalPlan", "repoOverview", "lastFailure", "instructions"])),
     renderExecutionPrompt("discover", neutral(["fixed", "files", "lastAttempt"])),
     renderExecutionPrompt("triage", neutral(["ticket", "environment", "repoContext"])),
-    renderExecutionPrompt("reviewer", neutral([...Object.keys(current.review), "verification", "instructions"])),
-    renderExecutionPrompt("planner", neutral(["ticket", "environment", "repoOverview", "revisions", "instructions", "requirements"])),
+    renderExecutionPrompt("reviewer", neutral([...Object.keys(current.review), "taskType", "doneMeans", "verification", "instructions"])),
+    renderExecutionPrompt("planner", neutral(["ticket", "taskType","environment", "repoOverview", "revisions", "instructions", "requirements"])),
     renderExecutionPrompt("requirements", neutral(["ticket"])),
   ];
   for (const prompt of rendered) {
@@ -299,8 +299,20 @@ test("the prompts in use name no language, package manager or file type", () => 
   }
   assert.deepEqual(
     rendered.map((prompt) => prompt.version),
-    ["plan.v5", "implement.v2", "analyze.v3", "review.v6", "agent.v8", "discover.v4", "triage.v1", "reviewer.v13", "planner.v5", "requirements.v1"],
+    ["plan.v5", "implement.v2", "analyze.v3", "review.v6", "agent.v9", "discover.v4", "triage.v1", "reviewer.v14", "planner.v6", "requirements.v1"],
   );
+});
+
+// Phase 6 step 2: one version for every kind of task, its rules given as variables.
+test("agent.v9, planner.v6 and reviewer.v14 add only the kind of task: one paragraph and its line in the user prompt", () => {
+  const read = (version) => lines(require("node:fs").readFileSync(require.resolve(`../dist/prompts/execution/${version}.md`), "utf8"));
+  for (const [before, after] of [["agent.v8", "agent.v9"], ["planner.v5", "planner.v6"], ["reviewer.v13", "reviewer.v14"]]) {
+    assert.deepEqual(read(before).filter((line) => !read(after).includes(line)), [], `${after} removes nothing`);
+    const added = read(after).filter((line) => !read(before).includes(line));
+    assert.equal(added.filter((line) => /^The kind of task, below, /.test(line)).length, 1, after);
+    assert.ok(added.some((line) => /\{\{taskType\}\}/.test(line)), after);
+    assert.equal(added.length, after === "planner.v6" ? 3 : 2, after);
+  }
 });
 
 // Limitation 31.

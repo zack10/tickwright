@@ -372,8 +372,27 @@ export const planParts = (plan: Run["plans"][number]) => {
       const [where, before, after] = [`${change.file} line ${change.line}`, String(change.text).trim(), String(change.expect).trim()];
       return { where, before, after, note: `${where}: ${before} → ${after}` };
     }),
+    // The planner's proposal; a label on the ticket (Run.taskType) wins over it.
+    taskType: typeof stored.taskType === "string" ? stored.taskType : null,
+    taskTypeReason: typeof stored.taskTypeReason === "string" ? stored.taskTypeReason : "",
     risk: typeof stored.risk === "string" ? stored.risk : null,
   };
+};
+
+// What each kind of task asks of the agent, in the person's words; the rules themselves are RULES in src/services/taskTypes.ts.
+const TASK_HELP: Record<string, string> = {
+  "bug fix": "The code gives a wrong result. A new test must fail because of the bug before the code changes, and pass after.",
+  feature: "The ticket asks for something new. The change must come with a test of the new behaviour, or say why no test can show it.",
+  refactor: "The code gets a different structure, and every result must stay exactly as it was.",
+  upgrade: "A dependency or tool moves to another version, and the build and every check must stay green.",
+  "tests or docs": "Only tests and the files this plan names may change. The program itself stays as it is.",
+};
+
+/** The tooltip on a plan's kind of task: what it means for the work, and who chose it. */
+export const taskHelp = (label: string | null, proposed: string | null) => {
+  const help = TASK_HELP[label ?? proposed ?? ""];
+  if (!help) return "A plain change: no label on the ticket and nothing in this plan says a more exact kind of task. The agent must show the problem with a failing test before it changes code, or say why no test can.";
+  return `${help} ${label ? "Set by the ticket's label." : "Proposed by this plan: if it is wrong, say so when you request changes."}`;
 };
 
 /** The chip colour for the risk the model wrote: green, amber or red; anything else stays plain. */

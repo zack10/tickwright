@@ -263,7 +263,7 @@ export const TicketsScreen = ({ only }: { only?: string }) => {
                   <input type="text" placeholder="Labels, separated by commas" value={taskTypes[type] ?? ""} onChange={(event) => { setTaskTypes({ ...taskTypes, [type]: event.target.value }); setFound(undefined); }} />
                 </label>
               ))}
-              <p className="muted">A ticket with one of these labels is recorded as that kind of task. Without one, or with labels of two kinds, it is a plain change.</p>
+              <p className="muted">A ticket with one of these labels is worked on as that kind of task. Without one, or with labels of two kinds, the plan proposes a kind for you to approve.</p>
             </fieldset>
           )}
           {found !== undefined && (

@@ -295,3 +295,22 @@ test("a change counts as tests-only when the approved plan names only test files
   assert.equal(plannedTestsOnly(JSON.stringify({ firstChange: { filesToEdit: ["src/test/BomTest.java"] } }), ["src/test/BomTest.java"], isTest), false, "a round never qualifies");
   assert.equal(plannedTestsOnly("No internal plan was produced.", ["src/test/BomTest.java"], isTest), false);
 });
+
+test("the kind of task sets the run's gates, and no type keeps the ones every run had", () => {
+  const { taskTypeGates } = require("../dist/services/agentGraph/executionGraph");
+  const plan = JSON.stringify({ filesToEdit: ["README.md"] });
+  const today = { notRequiredFor: undefined, needsNewTest: false, plannedFiles: undefined };
+  assert.deepEqual(taskTypeGates(undefined, plan), today);
+  assert.deepEqual(taskTypeGates("bug fix", plan), today);
+  assert.deepEqual(taskTypeGates("feature", plan), { notRequiredFor: "feature", needsNewTest: true, plannedFiles: undefined });
+  assert.deepEqual(taskTypeGates("refactor", plan), { notRequiredFor: "refactor", needsNewTest: false, plannedFiles: undefined });
+  assert.deepEqual(taskTypeGates("tests or docs", plan).plannedFiles, ["README.md"]);
+  assert.equal(taskTypeGates("tests or docs", JSON.stringify({ firstChange: { filesToEdit: ["README.md"] } })).plannedFiles, undefined, "a round follows its feedback, not the first plan's files");
+});
+
+test("the final diff of tests or docs work is held to the planned files, whatever command changed them", () => {
+  const { checkPlannedFiles } = require("../dist/services/agentGraph/repoPolicy");
+  const isTest = (file) => file.startsWith("tests/");
+  assert.equal(checkPlannedFiles(["tests/a", "docs/x/y", "README.md"], ["docs/", ".\\README.md"], isTest), undefined);
+  assert.match(checkPlannedFiles(["src/a", "docs-old/x"], ["docs"], isTest), /not src\/a, docs-old\/x\./);
+});

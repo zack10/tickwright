@@ -335,13 +335,16 @@ test("old tool output is shortened in batches; recent output and pairing are kep
 test("the agent prompt gets the environment and keeps ticket text out of the system prompt", () => {
   const prompt = renderExecutionPrompt("agent", {
     ticket: "Fix total\nRounding is off",
+    taskType: "refactor",
+    doneMeans: "every result stays the same.",
     environment: "Image: example/image:1\nChecks:\n- test: make test",
     internalPlan: "plan",
     repoOverview: "Repository file tree sample:\nsrc/a.js",
     lastFailure: "None",
     instructions: "None are configured for this repository.",
   });
-  assert.equal(prompt.version, "agent.v8");
+  assert.equal(prompt.version, "agent.v9");
+  assert.match(prompt.user, /Kind of task: refactor\. Done means: every result stays the same\./);
   assert.match(prompt.user, /Repository overview:\nRepository file tree sample/);
   assert.match(prompt.user, /Repository environment:\nImage: example\/image:1\nChecks:\n- test: make test/);
   assert.match(prompt.system, /run_command/);

@@ -5,13 +5,17 @@ import { posted } from "./connect";
 import { Needed } from "./Needed";
 import { People, Person } from "./People";
 
+/** Tickets this tracker brought to the repository, by where each one's newest run stands. */
+type Counts = Record<"tickets" | "merged" | "open" | "inProgress" | "notMerged", number>;
+const COUNTS: Array<[keyof Counts, string]> = [["tickets", "Tickets worked on"], ["merged", "Merged"], ["open", "Pull request open"], ["inProgress", "In progress"], ["notMerged", "No merged change"]];
+
 /** GET /api/setup/tickets: what can be chosen and what is already picking tickets up. */
 interface Tickets {
   repositories: Array<{ id: string; name: string; hasModel: boolean }>;
   sources: Array<{ type: string; name: string }>;
   /** The kinds of task a label can mark. */
   taskTypes: string[];
-  connected: Array<{ id: string; source: string; repositoryId: string; details: Array<{ label: string; value: string }>; error: string | null }>;
+  connected: Array<{ id: string; source: string; repositoryId: string; details: Array<{ label: string; value: string }>; counts?: Counts; error: string | null }>;
   waiting?: number;
 }
 
@@ -307,6 +311,19 @@ export const TicketsScreen = ({ only }: { only?: string }) => {
                       </div>
                     ))}
                   </dl>
+                  {item.counts && (
+                    <>
+                      <div className="stats even">
+                        {COUNTS.map(([key, label]) => (
+                          <div key={key} className="card stat">
+                            <div className="k">{label}</div>
+                            <div className="v">{item.counts![key]}</div>
+                          </div>
+                        ))}
+                      </div>
+                      {group.items.filter((other) => other.source === item.source).length > 1 && <p className="muted">These numbers cover all of this repository's {item.source} sources together.</p>}
+                    </>
+                  )}
                   {item.error && <p className="notice danger">{item.error}</p>}
                   {removing === item.id ? (
                     <>

@@ -129,7 +129,7 @@ const tally = (rows: UsageRow[], priceOf: PriceOf) => {
   return { ...sums, tokens: sums.inputTokens + sums.outputTokens, cost, unpricedTokens };
 };
 
-const outcomeOf = (run: RunInfo): RunOutcome => {
+export const outcomeOf = (run: Pick<RunInfo, "status" | "outcome">): RunOutcome => {
   const state = run.outcome?.state;
   if (state === "MERGED") return run.outcome?.mergedAsWritten === true ? "merged_as_written" : "merged_changed";
   if (state === "OPEN") return "pr_open";

@@ -102,7 +102,7 @@ test("the person and the reviewer read whether the results were shown to stay th
   const good = verified({ files: ["spec/keep"], commands: [COMMAND], proven: true });
   const bad = verified({ files: ["spec/keep"], commands: [COMMAND], proven: false, why: "it fails there" });
   for (const describe of [describeVerification, describeChecksRun]) {
-    assert.match(describe(good), /spec\/keep, written before the change, passed on the old code and pass with the change/);
+    assert.match(describe(good), /the tests in spec\/keep, as they were just before the code changed, passed on the old code and pass with the change/);
     assert.match(describe(good), /the checks ran on the whole change, with every test file in it, the ones added later too/);
     assert.match(describe(bad), /\*\*Not shown that results stay the same:\*\*[^\n]*it fails there/);
     assert.doesNotMatch(describe(verified(undefined)), /stay the same/);

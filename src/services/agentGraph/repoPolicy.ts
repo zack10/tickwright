@@ -176,3 +176,14 @@ export const onlyAddsLines = (base: string, next: string) => {
   }
   return true;
 };
+
+/** The lines `next` has that `base` does not, blank ones left out: what was added to an existing file. */
+export const addedLines = (base: string, next: string) => {
+  const left = new Map<string, number>();
+  for (const line of base.split(/\r?\n/)) left.set(line, (left.get(line) ?? 0) + 1);
+  return next.split(/\r?\n/).filter((line) => {
+    const count = left.get(line) ?? 0;
+    if (count) left.set(line, count - 1);
+    return !count && line.trim() !== "";
+  });
+};

@@ -942,8 +942,26 @@ export const parseChangedLines = (diff: string): Array<[number, number]> =>
   });
 
 /** The lines of `file` at the checked-out commit that the working tree's change rewrites. */
-export const changedLines = async (id: string, file: string) =>
-  parseChangedLines((await runDocker(id, [...SAFE_GIT_ARGS, "diff", "-U0", "--no-ext-diff", "--", file])).stdout);
+export const zeroContextDiff = async (id: string, file: string) =>
+  (await runDocker(id, [...SAFE_GIT_ARGS, "diff", "-U0", "--no-ext-diff", "--", file])).stdout;
+
+export const changedLines = async (id: string, file: string) => parseChangedLines(await zeroContextDiff(id, file));
+
+/**
+ * `base` with only the lines a `git diff -U0` changes or removes; what was purely added is left out.
+ * One hunk can hold both, as a new test goes right after a changed line: as many new lines as it takes out are its replacement.
+ */
+export const withoutAddedHunks = (base: string, diff: string) => {
+  const lines = base.split("\n");
+  // From the last hunk up, so the line numbers of the ones before it still hold.
+  for (const hunk of diff.split(/^(?=@@ )/m).filter((part) => part.startsWith("@@ ")).reverse()) {
+    const [, start, count = "1"] = /^@@ -(\d+)(?:,(\d+))? /.exec(hunk) ?? [];
+    if (!start || count === "0") continue;
+    const put = hunk.split("\n").filter((line) => line.startsWith("+")).map((line) => line.slice(1)).slice(0, Number(count));
+    lines.splice(Number(start) - 1, Number(count), ...put);
+  }
+  return lines.join("\n");
+};
 
 export const baseFileContent = async (id: string, file: string, commit = "HEAD") =>
   (await runDocker(id, [...SAFE_GIT_ARGS, "show", `${commit}:${file}`])).stdout;
@@ -1143,8 +1161,8 @@ export const describeRecordedTests = (verification: unknown) => {
     ? ` Lines of ${proof.altered.join(", ")} were changed after it first passed (a formatter does this too), so this extra run used the copy from then; the checks ran the file as it is in this change. Compare the two if the test may have become weaker.`
     : "";
   return (proof.proven
-    ? `**Tests of what must stay the same:** ${proof.files.join(", ")}, written before the change, passed on the old code and pass with the change. This was an extra run: the checks ran on the whole change, with every test file in it, the ones added later too.`
-    : `**Not shown that results stay the same:** ${proof.files.join(", ")} was written to show it, but ${proof.why}. Check by hand what must not change.`) + note;
+    ? `**Tests of what must stay the same:** the tests in ${proof.files.join(", ")}, as they were just before the code changed, passed on the old code and pass with the change. This was an extra run: the checks ran on the whole change, with every test file in it, the ones added later too.`
+    : `**Not shown that results stay the same:** the tests in ${proof.files.join(", ")} were meant to show it, but ${proof.why}. Check by hand what must not change.`) + note;
 };
 
 /** What a verification proved, for the PR body: which checks passed, which already failed, and which did not exist. */

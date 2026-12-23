@@ -15,6 +15,8 @@ let connections = [];
 const stored = () => ({ ...repository, projectId: "p", project: { id: "p", agents } });
 prisma.repository.findFirst = async ({ where }) => (where.id === repoId ? stored() : null);
 prisma.repository.findMany = async () => [stored()];
+let runs = [];
+prisma.execution.findMany = async () => runs;
 prisma.integrationConnection.findMany = async ({ where }) => connections.filter((item) => item.enabled && (typeof where.type === "string" ? item.type === where.type : where.type.in.includes(item.type)));
 prisma.integrationConnection.upsert = async ({ where, create, update }) => {
   const key = where.projectId_type_name;
@@ -77,6 +79,17 @@ test("a saved connection shows what was chosen and never returns its secrets", a
   );
   assert.equal(saved.connected[0].repositoryId, repoId);
   assert.ok(!/secret/.test(JSON.stringify([saved, connections, await ticketSetup()])));
+});
+
+test("a saved source counts its own tracker's tickets for its repository by where each one stands", async () => {
+  const run = (status, state, more = {}) => ({ repositoryId: repoId, status, workItem: { externalSystem: "TRELLO" }, events: state ? [{ payload: { state, mergedAsWritten: false } }] : [], artifacts: status === "COMPLETED" ? [{ id: "pr" }] : [], ...more });
+  runs = [
+    run("COMPLETED", "MERGED"), run("COMPLETED", "MERGED"), run("COMPLETED"), run("COMPLETED", "CLOSED"), run("BLOCKED"), run("AWAITING_PLAN_APPROVAL"),
+    run("COMPLETED", "MERGED", { workItem: { externalSystem: "GITHUB_ISSUES" } }), run("COMPLETED", "MERGED", { repositoryId: "another" }),
+  ];
+  assert.deepStrictEqual((await ticketSetup()).connected[0].counts, { tickets: 6, merged: 2, open: 1, inProgress: 1, notMerged: 2 });
+  runs = [];
+  assert.equal((await ticketSetup()).connected[0].counts.tickets, 0);
 });
 
 test("the same tickets are not picked up twice", async () => {

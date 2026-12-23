@@ -769,6 +769,54 @@ test("a requested name no test uses stops holding finish after two refusals, and
   assert.deepEqual(ctx.requestedTests.unmet, ["- CLI log: no test you added uses CommandLineRunner"]);
 });
 
+/** finish(done) of a run whose last review asked for one test, with `text` as the only added test file. */
+const finishWithTest = async (t, mustReach, text) => {
+  const { ctx, root } = workspace(t, {
+    requestedTests: { tests: [{ case: "broken record", mustReach }], refusals: 0 },
+    changedTestFiles: async () => ["tests/added.test.js"],
+  });
+  fs.writeFileSync(path.join(root, "tests/added.test.js"), text);
+  const finish = () => run(ctx, "finish", { status: "done", summary: "s" });
+  return { ctx, finish };
+};
+
+test("a requested name counts as used when the added tests contain its words, however the call is written", async (t) => {
+  for (const [name, text] of [
+    ["SourceCommandReader.read()", "var reader = new SourceCommandReader(csv);\nreader.read();\n"],
+    ["Approx::margin", "Approx a(1);\na.margin(2);\n"],
+    ["Größe.berechne", "g = Größe()\ng.berechne()\n"],
+    ["<=>", "assert (a <=> b) == 0\n"],
+  ]) {
+    const { finish } = await finishWithTest(t, [name], text);
+    assert.equal((await finish()).status, "COMPLETED", name);
+  }
+  for (const [name, text] of [
+    ["SourceCommandReader.read()", "new SourceCommandReader(csv).readAll();\n"],
+    ["<=>", "assert a == b\n"],
+  ]) {
+    const { finish } = await finishWithTest(t, [name], text);
+    assert.equal((await finish()).status, "FAILED", name);
+  }
+});
+
+test("a case whose test uses one of its names is refused once, told not to copy the test, and recorded for the reviewer", async (t) => {
+  const { ctx, finish } = await finishWithTest(t, ["SourceCommandReader.read()", "BoundedCsv.next()"], "new SourceCommandReader(csv).read();\n");
+  const refused = await finish();
+  assert.equal(refused.status, "FAILED");
+  assert.match(refused.output, /no test you added uses BoundedCsv\.next\(\)\n/);
+  assert.match(refused.output, /do not write another copy/);
+  assert.equal((await finish()).status, "COMPLETED");
+  assert.deepEqual(ctx.requestedTests.unmet, ["- broken record: no test you added uses BoundedCsv.next()"]);
+});
+
+test("one case with a matching test does not shorten the wait for a case that has none", async (t) => {
+  const { ctx, finish } = await finishWithTest(t, ["MappingPlan", "RunReporter"], "new MappingPlan();\n");
+  ctx.requestedTests.tests.push({ case: "CLI log", mustReach: ["CommandLineRunner"] });
+  assert.equal((await finish()).status, "FAILED");
+  assert.equal((await finish()).status, "FAILED");
+  assert.equal((await finish()).status, "COMPLETED");
+});
+
 test("a rejecting verdict carries the missing tests it names; an approving one carries none", async (t) => {
   const { ctx } = workspace(t);
   const review = (args) => executeTool(ctx, "verdict", args, REVIEW_TOOLS);

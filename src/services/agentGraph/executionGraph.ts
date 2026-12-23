@@ -879,7 +879,7 @@ const agentLoop = async (state: GraphState): Promise<typeof ExecutionGraphState.
       const reproduction =
         describeReproduction(ctx.reproduction, codeChanged) +
         describeBehaviour(ctx, codeChanged) +
-        (unmet ? `\nThe last review asked for tests the agent's test files still do not reach:\n${unmet.join("\n")}` : "");
+        (unmet ? `\nThe last review asked for tests that use this code, and the agent's added tests do not name it. Check whether one of them reaches it through other code:\n${unmet.join("\n")}` : "");
       // Continuing from kept changes, the command that showed the problem may be the last attempt's.
       const reproductionCommand = ctx.reproduction.command ?? (state.keepChanges ? state.reproductionCommand : "");
       const testFiles = changed.filter((file) => isTestFile(toolchain, file));

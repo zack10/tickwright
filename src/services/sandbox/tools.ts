@@ -1003,12 +1003,6 @@ const missingNewTest = async (ctx: ToolContext) => {
 
 export const MAX_TEST_REQUEST_REFUSALS = 2;
 
-/**
- * finish(done) waits until the test files use every name the last review
- * said a missing test must reach. A name match, not coverage: the reviewer
- * still judges the tests. After MAX_TEST_REQUEST_REFUSALS the run goes on, so
- * a name the reviewer got wrong cannot hold it, and the reviewer is told.
- */
 /** The run's new and changed test files' text, joined. */
 const changedTestText = async (ctx: ToolContext) => {
   const contents: string[] = [];
@@ -1050,24 +1044,43 @@ const addedTestText = async (ctx: ToolContext) => {
   return texts.flat().join("\n");
 };
 
+/** Words, not the exact text: a test of `Reader.read()` says `reader.read()` (dynamic-csv, 8fd85149, whose agent copied a good test twice). */
+const usesName = (text: string, words: Set<string>, name: string) => {
+  const parts = name.match(WORD) ?? [];
+  return text.includes(name) || (parts.length > 0 && parts.every((part) => words.has(part)));
+};
+const WORD = /[\p{L}\p{N}_]+/gu;
+
+/**
+ * finish(done) waits until the added tests use every name the last review
+ * said a missing test must reach. A name match, not coverage: the reviewer
+ * still judges the tests. After MAX_TEST_REQUEST_REFUSALS the run goes on, so
+ * a name the reviewer got wrong cannot hold it, and the reviewer is told.
+ * One refusal is enough when every case has a test using one of its names:
+ * the others may be code that test reaches without naming it.
+ */
 const missingRequestedTests = async (ctx: ToolContext) => {
   const request = ctx.requestedTests;
   if (!request?.tests.length || !ctx.changedTestFiles) return "";
   const text = await addedTestText(ctx);
+  const words = new Set(text.match(WORD));
   const missing = request.tests
-    .map((test) => ({ case: test.case, names: test.mustReach.filter((name) => !text.includes(name)) }))
+    .map((test) => {
+      const names = test.mustReach.filter((name) => !usesName(text, words, name));
+      return { case: test.case, names, partly: names.length < test.mustReach.length };
+    })
     .filter((test) => test.names.length > 0);
   if (!missing.length) {
     request.unmet = undefined;
     return "";
   }
   const lines = missing.map((test) => `- ${test.case}: no test you added uses ${test.names.join(", ")}`);
-  if (request.refusals >= MAX_TEST_REQUEST_REFUSALS) {
+  if (request.refusals >= (missing.every((test) => test.partly) ? 1 : MAX_TEST_REQUEST_REFUSALS)) {
     request.unmet = lines;
     return "";
   }
   request.refusals += 1;
-  return `Not finished: the last review rejected the change because these cases have no test, and the tests you added still do not reach them:\n${lines.join("\n")}\nWrite tests that call that code for each case (on new lines of the test file that covers it, or in a new one when none does), run them and see them pass, then call finish again. If a case cannot be tested, call finish with status blocked and say why.`;
+  return `Not finished: the last review rejected the change because these cases have no test, and the tests you added do not use all the code it named:\n${lines.join("\n")}\nWrite tests that call that code for each case (on new lines of the test file that covers it, or in a new one when none does), run them and see them pass, then call finish again. If a test you added already runs that code through other code, do not write another copy of it: call finish again and name that test in the summary. If a case cannot be tested, call finish with status blocked and say why.`;
 };
 
 const runCheck = async (ctx: ToolContext, args: z.infer<typeof ARGS.run_check>) => {

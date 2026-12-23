@@ -651,7 +651,7 @@ test("the planner reads a long file to its end, then submits one plan; it cannot
   const result = await runPlanner(ctx, prompt, { generate, maxTokens: 10_000, deadline: Date.now() + 60_000 });
   assert.match(seen[1], /src\/rates\.js:421: const tier = TIERS\.find\(\(c\) => weightKg < c\.maxKg\)/, "the search reaches the end of the file");
   assert.match(seen[2], /Unknown tool "edit_file"/);
-  assert.deepEqual(result, { ...plan, questions: [], filesToEdit: [], testStrategy: [], testsToChange: [] });
+  assert.deepEqual(result, { ...plan, questions: [], filesToEdit: [], testStrategy: [], testedBy: [], testsToChange: [] });
   assert.match(fs.readFileSync(path.join(root, "src/rates.js"), "utf8"), /weightKg < c\.maxKg/, "nothing was changed");
 
   const vague = await executeTool(ctx, "submit_plan", { ...plan, expectedBehaviour: [] }, PLAN_TOOLS);
@@ -826,4 +826,158 @@ test("a -U0 diff's hunks give the old side's changed lines, an insertion as the 
   const diff = "diff --git a/f b/f\n--- a/f\n+++ b/f\n@@ -39,3 +39,8 @@ class\n@@ -49 +54 @@\n@@ -64,0 +70,3 @@\n@@ -0,0 +1 @@\n";
   assert.deepEqual(parseChangedLines(diff), [[39, 41], [49, 49], [64, 65], [0, 1]]);
   assert.deepEqual(parseChangedLines(""), []);
+});
+
+/** A refactor's run: no test has to fail first, and today's behaviour is recorded before code changes (limitation 19). */
+const recording = (t, over = {}) => {
+  const made = workspace(t);
+  const changed = new Set();
+  const answer = { exitCode: 0 };
+  Object.assign(made.ctx, {
+    reproduction: { shown: false, newTest: false, notRequiredFor: "refactor" },
+    behaviour: {},
+    changedFiles: async () => [...changed],
+    changedTestFiles: async () => [...changed].filter(made.ctx.isTestFile),
+    runCommand: async () => ({ exitCode: answer.exitCode, timedOut: false, output: "" }),
+    runCheck: async () => ({ exitCode: answer.exitCode, timedOut: false, output: "" }),
+    ...over,
+  });
+  const edit = async (file, oldText, newText) => {
+    const result = await run(made.ctx, "edit_file", { path: file, oldText, newText });
+    if (result.status === "COMPLETED") changed.add(file);
+    return result;
+  };
+  return { ...made, changed, answer, edit, command: (command) => run(made.ctx, "run_command", { command }) };
+};
+const CODE = ["src/math.js", "return a - b;", "return -(b - a);"];
+
+test("code waits until a new test of today's behaviour has passed on it, and then that test only gains lines", async (t) => {
+  const { root, ctx, answer, edit, command } = recording(t);
+  const refused = await edit(...CODE);
+  assert.equal(refused.status, "DENIED");
+  assert.match(refused.output, /Record what the code does today before changing it/);
+
+  assert.equal((await edit("tests/keep.test.js", "", "keeps(2)\n")).status, "COMPLETED");
+  answer.exitCode = 1;
+  assert.match((await command("node tests/keep.test.js")).output, /expect what the code gives/);
+  assert.equal((await edit(...CODE)).status, "DENIED", "a failing test records nothing");
+  answer.exitCode = 0;
+  assert.match((await command("node --version")).output, /does not name your new test file/);
+  assert.equal((await edit(...CODE)).status, "DENIED");
+  assert.match((await command("node tests/keep.test.js")).output, /Recorded: tests\/keep\.test\.js passes/);
+
+  assert.equal((await edit("tests/keep.test.js", "keeps(2)", "keeps(3)")).status, "COMPLETED", "no code changed yet, so the test may be corrected");
+  assert.equal((await edit(...CODE)).status, "DENIED", "and has to pass again");
+  await command("node tests/keep.test.js");
+  assert.deepEqual(ctx.behaviour.recorded, { files: { "tests/keep.test.js": "keeps(3)\n" }, beside: {}, commands: ["node tests/keep.test.js"], checks: [] });
+
+  assert.equal((await edit(...CODE)).status, "COMPLETED");
+  const loosened = await edit("tests/keep.test.js", "keeps(3)", "keeps(9)");
+  assert.equal(loosened.status, "DENIED");
+  assert.match(loosened.output, /Fix the change, not the test/);
+  assert.equal((await edit("tests/keep.test.js", "keeps(3)\n", "keeps(3)\nkeeps(4)\n")).status, "COMPLETED");
+  fs.writeFileSync(path.join(root, "tests/keep.test.js"), "keeps( 3 )\nkeeps( 4 )\n");
+  assert.equal((await edit("tests/keep.test.js", "keeps( 4 )\n", "keeps( 4 )\nkeeps( 5 )\n")).status, "COMPLETED", "a formatter re-spaced it; lines can still be added");
+  assert.equal((await edit("tests/keep.test.js", "keeps( 3 )", "keeps( 9 )")).status, "DENIED");
+  assert.equal(ctx.behaviour.recorded.files["tests/keep.test.js"], "keeps(3)\n", "what passed on the old code is what is kept");
+});
+
+test("a check records every new test file, and the test files it also needs are kept beside them", async (t) => {
+  const { ctx, edit } = recording(t);
+  await edit("tests/keep.test.js", "", "keeps(2)\n");
+  await edit("tests/math.test.js", "// existing test\n", "// existing test\n// keep\n");
+  await run(ctx, "run_check", { check: "test" });
+  assert.deepEqual(ctx.behaviour.recorded, { files: { "tests/keep.test.js": "keeps(2)\n" }, beside: { "tests/math.test.js": "// existing test\n// keep\n" }, commands: [], checks: ["test"] });
+});
+
+test("nothing is recorded once a command has changed the code", async (t) => {
+  const { ctx, changed, edit, command } = recording(t);
+  await edit("tests/keep.test.js", "", "keeps(2)\n");
+  changed.add("src/math.js");
+  assert.match((await command("node tests/keep.test.js")).output, /files other than tests are already changed \(src\/math\.js\)/);
+  assert.equal(ctx.behaviour.recorded, undefined);
+});
+
+test("skip_reproduction's reason, or a change kept from the last attempt, opens the code without a recorded test", async (t) => {
+  const skipped = recording(t);
+  await run(skipped.ctx, "skip_reproduction", { reason: "Only a comment moves." });
+  assert.equal((await skipped.edit(...CODE)).status, "COMPLETED");
+  assert.equal((await recording(t, { behaviour: { open: true } }).edit(...CODE)).status, "COMPLETED");
+});
+
+// Review of 2026-12-23: each of these stopped or misled an agent that did nothing wrong.
+test("a file a test command leaves behind is not a change to the code", async (t) => {
+  const { ctx, changed, edit, command } = recording(t);
+  await edit("tests/keep.test.js", "", "keeps(2)\n");
+  changed.add("src/__pycache__/math.pyc");
+  assert.match((await command("node tests/keep.test.js")).output, /\[Recorded: /);
+  assert.equal((await edit(...CODE)).status, "COMPLETED");
+  assert.deepEqual(Object.keys(ctx.behaviour.recorded.files), ["tests/keep.test.js"]);
+});
+
+test("correcting one recorded test drops every command recorded so far, and all of them pass again", async (t) => {
+  const { ctx, edit, command } = recording(t);
+  for (const name of ["one", "two"]) {
+    await edit(`tests/${name}.test.js`, "", `${name}(1)\n`);
+    await command(`node tests/${name}.test.js`);
+  }
+  await edit("tests/one.test.js", "one(1)", "one(2)");
+  assert.equal(ctx.behaviour.recorded, undefined);
+  await command("node tests/two.test.js");
+  assert.deepEqual([ctx.behaviour.recorded.commands, Object.keys(ctx.behaviour.recorded.files)], [["node tests/two.test.js"], ["tests/two.test.js"]]);
+});
+
+test("a check that was red before the change is not blamed on the new test", async (t) => {
+  const { answer, edit, ctx } = recording(t, { failingBefore: { test: "already red" } });
+  await edit("tests/keep.test.js", "", "keeps(2)\n");
+  answer.exitCode = 1;
+  const { output } = await run(ctx, "run_check", { check: "test" });
+  assert.match(output, /this check failed before you wrote anything[^\]]*run_command command that names its file/);
+  assert.doesNotMatch(output, /its expected value is wrong/);
+});
+
+test("finish says at once, and once, that a recorded test file was renamed or removed", async (t) => {
+  const { root, ctx, edit, command } = recording(t);
+  await edit("tests/keep.test.js", "", "keeps(2)\n");
+  await command("node tests/keep.test.js");
+  await edit(...CODE);
+  fs.renameSync(path.join(root, "tests/keep.test.js"), path.join(root, "tests/renamed.test.js"));
+  const finish = () => run(ctx, "finish", { status: "done", summary: "s" });
+  assert.match((await finish()).output, /tests\/keep\.test\.js held the tests that passed before your change[\s\S]*rename it back/);
+  assert.equal((await finish()).status, "COMPLETED", "verification judges it from here");
+});
+
+// python/05, 2026-12-23: refused twice on its import line, the agent put the new imports in the middle of the file.
+test("a refused change to a recorded test's import says to add a line beside it, and that edit is accepted", async (t) => {
+  const { root, edit, command } = recording(t);
+  await edit("tests/keep.test.js", "", "use old\n\nkeeps(2)\n");
+  await command("node tests/keep.test.js");
+  await edit(...CODE);
+  const refused = await edit("tests/keep.test.js", "use old\n", "use old, added\n");
+  assert.equal(refused.status, "DENIED");
+  assert.match(refused.output, /needs another import, add it as a new line next to the others/);
+  assert.equal((await edit("tests/keep.test.js", "use old\n", "use old\nuse added\n")).status, "COMPLETED");
+  assert.equal(fs.readFileSync(path.join(root, "tests/keep.test.js"), "utf8"), "use old\nuse added\n\nkeeps(2)\n");
+});
+
+test("the reviewer is not told the rule was broken on a retry that keeps an earlier attempt's change", () => {
+  const { describeBehaviour } = require("../dist/services/sandbox/tools");
+  assert.equal(describeBehaviour({ behaviour: { open: true }, reproduction: {} }, true), "");
+  assert.match(describeBehaviour({ behaviour: {}, reproduction: {} }, true), /Code changed before any test/);
+});
+
+test("submit_plan needs an answer about tests for each existing file it changes, and only real test files count", async (t) => {
+  const { ctx } = workspace(t, { requirements: { list: [], refusals: 0 } });
+  const submit = (testedBy) => executeTool(ctx, "submit_plan", { summary: "s", expectedBehaviour: ["a"], risk: "low", filesToEdit: ["src/math.js", "src/new.js", "tests/new.test.js"], testedBy }, PLAN_TOOLS);
+  const silent = await submit([]);
+  assert.equal(silent.status, "FAILED");
+  assert.match(silent.output, /testedBy does not say, for src\/math\.js, whether/);
+  const invented = await submit([{ file: "src/math.js", answer: "tests", tests: ["tests/none.test.js", "src/dup.js"] }]);
+  assert.equal(invented.status, "FAILED", "a file that does not exist, or is no test, is no answer");
+  const given = await submit([{ file: "src/math.js", answer: "tests", tests: ["tests/math.test.js", "tests/none.test.js"] }]);
+  assert.equal(given.status, "COMPLETED");
+  assert.deepEqual(given.plan.testedBy, [{ file: "src/math.js", answer: "tests", tests: ["tests/math.test.js"] }]);
+  const unsaid = await submit([]);
+  assert.equal(unsaid.status, "COMPLETED", "after two refusals the plan goes to the person");
+  assert.deepEqual(unsaid.plan.testedBy, [{ file: "src/math.js", answer: "not said", tests: [] }]);
 });

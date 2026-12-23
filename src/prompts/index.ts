@@ -9,13 +9,13 @@ import path from "node:path";
 export const EXECUTION_PROMPTS = {
   triage: "triage.v1",
   plan: "plan.v5",
-  planner: "planner.v7",
+  planner: "planner.v8",
   requirements: "requirements.v1",
   implement: "implement.v2",
-  agent: "agent.v9",
+  agent: "agent.v10",
   analyze: "analyze.v3",
   review: "review.v6",
-  reviewer: "reviewer.v15",
+  reviewer: "reviewer.v16",
   discover: "discover.v4",
   fileFormat: "file-format.v1",
   // Added to the ticket of a follow-up round, so every prompt of the run reads the feedback.

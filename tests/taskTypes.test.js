@@ -63,6 +63,12 @@ test("only a bug fix, or a ticket with no known type, has to show the problem wi
   }
 });
 
+// go/07, 2026-12-23: a feature's recorded test held the error its ticket asked to remove.
+test("only a refactor records today's behaviour first, as only there every result must stay", () => {
+  assert.deepEqual(TASK_TYPES.filter((type) => taskTypeRules(type).recordsBehaviour), ["refactor"]);
+  assert.equal(taskTypeRules(null).recordsBehaviour, false);
+});
+
 test("the planner chooses from every type when no label set one, and is told the label's type when one did", () => {
   const open = taskTypeForPlanner(null);
   for (const type of [...TASK_TYPES, "change"]) assert.match(open, new RegExp(`^- ${type}: `, "m"));

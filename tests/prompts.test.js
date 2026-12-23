@@ -286,7 +286,7 @@ test("the prompts in use name no language, package manager or file type", () => 
     ...["plan", "implement", "analyze", "review"].map((name) =>
       renderExecutionPrompt(name, neutral(Object.keys(current[name]))),
     ),
-    renderExecutionPrompt("agent", neutral(["ticket", "taskType", "doneMeans", "environment", "internalPlan", "repoOverview", "lastFailure", "instructions"])),
+    renderExecutionPrompt("agent", neutral(["ticket", "taskType", "doneMeans", "behaviourFirst", "environment", "internalPlan", "repoOverview", "lastFailure", "instructions"])),
     renderExecutionPrompt("discover", neutral(["fixed", "files", "lastAttempt"])),
     renderExecutionPrompt("triage", neutral(["ticket", "environment", "repoContext"])),
     renderExecutionPrompt("reviewer", neutral([...Object.keys(current.review), "taskType", "doneMeans", "verification", "instructions"])),
@@ -299,7 +299,7 @@ test("the prompts in use name no language, package manager or file type", () => 
   }
   assert.deepEqual(
     rendered.map((prompt) => prompt.version),
-    ["plan.v5", "implement.v2", "analyze.v3", "review.v6", "agent.v9", "discover.v4", "triage.v1", "reviewer.v15", "planner.v7", "requirements.v1"],
+    ["plan.v5", "implement.v2", "analyze.v3", "review.v6", "agent.v10", "discover.v4", "triage.v1", "reviewer.v16", "planner.v8", "requirements.v1"],
   );
 });
 
@@ -338,6 +338,21 @@ test("reviewer.v15 adds only when a follow-up round may answer sourceChanged \"n
   const rule = / For sourceChanged, answer "not needed" when the feedback asks only for changes to tests and the diff changes only tests; when any of the feedback asks for the program itself to change and the diff changes only tests, answer no\./;
   assert.match(read("reviewer.v15"), rule);
   assert.equal(read("reviewer.v15").replace(rule, ""), read("reviewer.v14"));
+});
+
+// Phase 6 step 3 (limitation 19, rows 127 and 130).
+test("agent.v10, planner.v8 and reviewer.v16 add only today's behaviour first, and remove nothing", () => {
+  const read = (version) => lines(require("node:fs").readFileSync(require.resolve(`../dist/prompts/execution/${version}.md`), "utf8"));
+  for (const [before, after, added] of [
+    ["agent.v9", "agent.v10", [/^"Today's behaviour first", below, /, /^Today's behaviour first: \{\{behaviourFirst\}\}/]],
+    ["planner.v7", "planner.v8", [/^For each file in filesToEdit .* submit_plan's testedBy: /]],
+    ["reviewer.v15", "reviewer.v16", [/the plan's example is wrong, not the change.*what the ticket itself says still decides\./]],
+  ]) {
+    assert.deepEqual(read(before).filter((line) => !read(after).includes(line)), [], `${after} removes nothing`);
+    const fresh = read(after).filter((line) => !read(before).includes(line));
+    assert.equal(fresh.length, added.length, after);
+    added.forEach((rule, index) => assert.match(fresh[index], rule));
+  }
 });
 
 // Limitation 31.

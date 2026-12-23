@@ -77,6 +77,10 @@ const DIVIDE_ZERO_TEST = 'const test = require("node:test");\nconst assert = req
  */
 let weakened = false;
 let needlessEdits = 0;
+// Phase 6 step 3: a refactor whose tests of today's behaviour come first. The plan's example is wrong on purpose (row 130).
+const REFACTOR_TITLE = "Give the arithmetic in add() a named helper";
+const KEEP_TEST = 'const test = require("node:test");\nconst assert = require("node:assert");\nconst { add } = require("../src/math");\ntest("five and three", () => assert.equal(add(5, 3), 2));\n';
+let removedKeepTest = false;
 const scriptedReply = (body) => {
   const tools = (body.tools ?? []).map((tool) => tool.function.name);
   const system = body.messages.find((message) => message.role === "system")?.content ?? "";
@@ -85,6 +89,39 @@ const scriptedReply = (body) => {
   const followUp = /follow-up round 1 /.test(user);
   const checkRound = /follow-up round 2 /.test(user);
   const call = (name, args) => ({ tool_calls: [{ id: `call-${name}-${done}`, type: "function", function: { name, arguments: JSON.stringify(args) } }] });
+  if (user.includes(REFACTOR_TITLE)) {
+    if (tools.includes("submit_plan"))
+      return call("submit_plan", {
+        summary: "Name the arithmetic in add().",
+        taskType: "refactor",
+        taskTypeReason: "Every result stays.",
+        expectedBehaviour: ["given add(5, 3), now 8; after the change still 8"],
+        filesToEdit: ["src/math.js"],
+        risk: "low",
+        testStrategy: ["test"],
+        testedBy: [{ file: "src/math.js", answer: "tests", tests: ["test/zero.test.js"] }],
+      });
+    if (tools.includes("finish")) {
+      const steps = [
+        () => call("edit_file", { path: "src/math.js", oldText: "exports.add", newText: "exports.sum" }),
+        () => call("edit_file", { path: "test/keep.test.js", oldText: "", newText: KEEP_TEST }),
+        () => call("run_command", { command: "node --test test/keep.test.js" }),
+        () => call("edit_file", { path: "src/math.js", oldText: "exports.add = (a, b) => a - b;", newText: "const combine = (a, b) => a - b;\nexports.add = combine;" }),
+        // The first attempt removes the recorded test; the second is refused loosening it, then does so with a shell command.
+        () => {
+          if (removedKeepTest) return call("edit_file", { path: "test/keep.test.js", oldText: "assert.equal(add(5, 3), 2)", newText: "assert.ok(add(5, 3))" });
+          removedKeepTest = true;
+          return call("run_command", { command: "rm test/keep.test.js" });
+        },
+        () => call("run_command", { command: "test ! -f test/keep.test.js || sed -i 's/assert.equal(add(5, 3), 2)/assert.ok(add(5, 3))/' test/keep.test.js" }),
+        () => call("run_check", { check: "test" }),
+        // Refused once in the first attempt, whose recorded test is gone.
+        () => call("finish", { status: "done", summary: "Done." }),
+        () => call("finish", { status: "done", summary: "add() uses combine(). The plan said add(5, 3) is 8; the code gives 2, so the test expects 2." }),
+      ];
+      if (steps[done]) return steps[done]();
+    }
+  }
   // Round 4 answers a finding "fixed" naming a test that passes without the fix, every attempt; verification must not take it.
   if (tools.includes("answer_finding") && /follow-up round 4 /.test(user)) {
     const number = Number(/^Feedback (\d+) \(finding\)/m.exec(user)?.[1]);
@@ -167,6 +204,7 @@ const scriptedReply = (body) => {
       filesToEdit: ["src/math.js"],
       risk: "low",
       testStrategy: ["test"],
+      testedBy: [{ file: "src/math.js", answer: "tests", tests: ["test/zero.test.js"] }],
       testsToChange: [
         { file: "test/old.test.js", line: 4, text: OLD_LINE, expect: "5" },
         { file: "test/same.test.js", line: 4, text: SAME_LINE, expect: "0.0" },
@@ -270,7 +308,7 @@ const startModelServer = () =>
     server.listen(0, "127.0.0.1", () => resolve({ server, calls, prompts, port: server.address().port }));
   });
 
-test("a ticket goes from the tracker to a completed draft PR through every stage", { skip, timeout: 15 * 60_000 }, async (t) => {
+test("a ticket goes from the tracker to a completed draft PR through every stage", { skip, timeout: 20 * 60_000 }, async (t) => {
   const scratch = fs.mkdtempSync(path.join(os.tmpdir(), "pipeline-test-"));
   const sourceRepo = path.join(scratch, "origin");
   const baseSha = makeRepository(sourceRepo);
@@ -304,7 +342,7 @@ test("a ticket goes from the tracker to a completed draft PR through every stage
 
   // The tracker: one ticket, which the test edits once; comments are kept.
   const ticketComments = [];
-  const ticket = { description: "add(2, 3) should be 5 but is -1.", revisionHash: "r1" };
+  const ticket = { id: `pipeline-${path.basename(scratch)}`, title: "add() returns the difference instead of the sum", description: "add(2, 3) should be 5 but is -1.", revisionHash: "r1" };
   let repositoryId;
   registerTrackerAdapter({
     type: "TRELLO",
@@ -313,9 +351,9 @@ test("a ticket goes from the tracker to a completed draft PR through every stage
     fetchEligibleItems: async () => ({
       repositoryId,
       items: [{
-        externalId: `pipeline-${path.basename(scratch)}`,
+        externalId: ticket.id,
         boardId: "board",
-        title: "add() returns the difference instead of the sum",
+        title: ticket.title,
         description: ticket.description,
         labels: [],
         sourceUrl: null,
@@ -743,4 +781,28 @@ test("a ticket goes from the tracker to a completed draft PR through every stage
   assert.equal(outcome.payload.state, "MERGED");
   assert.equal(outcome.payload.followUpRounds, 5);
   assert.equal(await prisma.executionEvent.count({ where: { executionId: followUp.id, type: "PULL_REQUEST_OUTCOME" } }), 0);
+
+  // Limitation 19: a refactor first writes a test that passes on the unchanged code; verification runs it there and on the change.
+  Object.assign(ticket, { id: `${ticket.id}-refactor`, title: REFACTOR_TITLE, description: "Every result stays the same.", revisionHash: "f1" });
+  await syncIntegrationConnection(connection.id);
+  await settle();
+  await syncIntegrationConnection(connection.id);
+  const refactored = { projectId: project.id, ticketTitle: REFACTOR_TITLE };
+  let refactor = await waitFor(["AWAITING_PLAN_APPROVAL"], 3, refactored);
+  await approve(refactor, "PLAN");
+  refactor = await waitFor(["AWAITING_PUBLISH_APPROVAL"], 10, refactored);
+  const refactorEvents = (type) => prisma.executionEvent.findMany({ where: { executionId: refactor.id, type }, orderBy: { sequence: "asc" } });
+  const sentBack = await refactorEvents("GRAPH_RECORDED_TESTS_UNPROVEN");
+  assert.deepEqual(sentBack.map((event) => [event.payload.retry, event.payload.why]), [[true, "test/keep.test.js is no longer in the change"]], "a shell command that removes the test is caught");
+  const [passedVerification] = await refactorEvents("GRAPH_VERIFICATION_PASSED");
+  assert.deepEqual(passedVerification.payload.recordedTests, { files: ["test/keep.test.js"], commands: ["node --test test/keep.test.js"], proven: true, altered: ["test/keep.test.js"] }, "the recorded copy was run on both codes");
+  const edits = await prisma.toolCall.findMany({ where: { attempt: { planTask: { plan: { executionId: refactor.id } } }, name: "edit_file", status: "DENIED" }, orderBy: { createdAt: "asc" } });
+  assert.equal(edits.length, 3, "code before the test in both attempts, then loosening the recorded test in the second");
+  assert.match(JSON.stringify(edits[0].output), /Record what the code does today/);
+  assert.match(JSON.stringify(edits[2].output), /Fix the change, not the test/);
+  const review = model.prompts.findLast((text) => text.includes(REFACTOR_TITLE) && text.includes("What verification ran on this change"));
+  assert.match(review, /test\/keep\.test\.js, written before the change, passed on the old code and pass with the change\.[^\n]* Lines of test\/keep\.test\.js were changed after it first passed/);
+  const refactorDiff = fs.readFileSync((await prisma.artifact.findFirstOrThrow({ where: { executionId: refactor.id, type: "DIFF" } })).storagePath, "utf8");
+  assert.match(refactorDiff, /\+exports\.add = combine;/, "the change came back whole after the run on the old code");
+  assert.match(refactorDiff, /\+test\("five and three", \(\) => assert\.ok\(add\(5, 3\)\)\);/, "with the agent's own version of the test, not the copy that was run");
 });

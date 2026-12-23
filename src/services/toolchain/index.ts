@@ -201,28 +201,21 @@ export const commandText = (command: string[]) =>
 export const isTestFile = (toolchain: Toolchain, file: string) =>
   toolchain.testFilePatterns.some((pattern) => new RegExp(pattern).test(file));
 
-/** How many test files the repository has, and which of the given files no test names. */
+/** How many test files the repository has, and which files the change touches no test reaches. */
 export interface TestCoverage {
   testFiles: number;
   untested: string[];
 }
 
 /**
- * A rough, language-neutral sign of what the checks exercise: a test "names"
- * a file when its path or contents contain the file's base name (Go's
- * `bar_test.go`, Python's `import bar`, Java's `BarTest`). It is not real
- * coverage; it tells the approver when a passing check says little.
+ * What tells the approver that a passing check says little. `untested` is the planner's answer (`submit_plan`'s
+ * testedBy): looking for a file's name in the tests warned about code tested through its callers and about
+ * documentation (row 127; 11 of 21 real tickets, only for files like README.md).
  */
-export const testCoverage = (toolchain: Toolchain, repoFiles: string[], read: ReadRepoFile, files: string[]): TestCoverage => {
-  const tests = repoFiles.filter((file) => isTestFile(toolchain, file));
-  const texts = tests.map((file) => `${file}\n${read(file) ?? ""}`);
-  const untested = files.filter((file) => {
-    if (isTestFile(toolchain, file)) return false;
-    const stem = path.posix.basename(file).replace(/\.[^.]*$/, "");
-    return !texts.some((text) => text.includes(stem));
-  });
-  return { testFiles: tests.length, untested };
-};
+export const testCoverage = (toolchain: Toolchain, repoFiles: string[], untested: string[]): TestCoverage => ({
+  testFiles: repoFiles.filter((file) => isTestFile(toolchain, file)).length,
+  untested,
+});
 
 /** The coverage note for whoever approves the plan or the change; "" when there is nothing to warn about. */
 export const describeTestCoverage = (coverage: TestCoverage | undefined) =>
@@ -231,7 +224,7 @@ export const describeTestCoverage = (coverage: TestCoverage | undefined) =>
     : !coverage.testFiles
       ? "**No tests:** this repository has no test files, so the checks passing will not show the change works; you will have to check it yourself."
       : coverage.untested.length
-        ? `**No test names ${coverage.untested.length > 1 ? "these files" : "this file"}:** ${coverage.untested.join(", ")}. The checks may not run that code, so passing them says little about it.`
+        ? `**No existing test reaches ${coverage.untested.length > 1 ? "these files" : "this file"}, as far as the plan could tell:** ${coverage.untested.join(", ")}. The existing checks passing says little about that code.`
         : "";
 
 /** What the agent is told about the environment: where commands run and what checks the change. */

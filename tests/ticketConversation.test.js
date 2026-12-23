@@ -87,6 +87,8 @@ test("the plan comment shows the reading, the doubts and how to answer", () => {
   const bare = { summary: "s", expectedBehaviour: [], questions: [], filesToEdit: [], risk: "low", testStrategy: [] };
   assert.doesNotMatch(formatPlanComment(bare, 1, "checks"), /Unverified|No checks/);
   assert.match(formatPlanComment(bare, 1, "none"), /\*\*Unverified:\*\*[^\n]*nothing will test the change[\s\S]*`\/approve`/);
+  const testedBy = [{ file: "a", answer: "tests", tests: ["t/a", "t/b"] }, { file: "b", answer: "not said", tests: [] }, { file: "c", answer: "no test", tests: [] }, { file: "README", answer: "nothing to test", tests: [] }];
+  assert.match(formatPlanComment({ ...bare, testedBy }, 1, "checks", { testFiles: 2, untested: ["c"] }), /\*\*Existing tests of the code I'll change:\*\*\n- a: t\/a, t\/b\n- b: I could not tell\n\n[\s\S]*No existing test reaches this file[^\n]*:\*\* c\./);
   assert.match(formatPlanComment(bare, 1, "discovery"), /No checks are set for this repository yet/);
   assert.match(formatPlanComment(bare, 1, "checks", { testFiles: 0, untested: [] }), /\*\*No tests:\*\*[\s\S]*`\/approve`/);
   assert.doesNotMatch(formatPlanComment(bare, 1, "none", { testFiles: 0, untested: [] }), /No tests/, "Unverified already says it");

@@ -61,6 +61,7 @@ const attempt = async (t, base, files) => {
     checkScripts: ["test"],
     isTestFile,
     isBaseFile: (file) => files[file] !== undefined,
+    baseContent: async (file) => files[file],
     reproduction: { shown: false, newTest: false, notRequiredFor: "refactor" },
     behaviour: {},
     reclaimPaths: (paths) => workspace.reclaimPaths(id, paths),
@@ -152,6 +153,34 @@ test("a change that alters a result is still caught, with a test the agent then 
   await run.check();
   assert.equal(await run.edit("shop/tax.py", "return n // 5", "return n // 4 + 1"), "COMPLETED");
   assert.match(await run.command("sed -i 's/assertEqual(tax(11), 2)/assertTrue(tax(11))/' tests/test_keep.py && python -m unittest tests.test_keep"), /PASSED/);
+  const { proof, broken } = await run.prove();
+  assert.equal(proof.proven, false);
+  assert.match(broken, /3 != 2/);
+});
+
+test("tests added to the project's own test file prove a refactor, with a test and import of new code and a formatter after it", { skip, timeout: 300_000 }, async (t) => {
+  const existing = 'package cut\n\nimport "testing"\n\nfunc TestShort(t *testing.T) {\n\tif Cut("a", 3) != "a" {\n\t\tt.Error("short")\n\t}\n}\n';
+  const run = await attempt(t, GO, { ...GO_FILES, "cut/cut_test.go": existing });
+  const file = "cut/cut_test.go";
+  const keep = 'func TestKeep(t *testing.T) {\n\tif Cut("abcd", 3) != "abc" {\n\t\tt.Error("keep")\n\t}\n}\n\n';
+  assert.equal(await run.edit(file, "func TestShort", `${keep}func TestShort`), "COMPLETED");
+  assert.match(await run.check(), /\[Recorded: cut\/cut_test\.go/);
+  assert.equal(await run.edit("cut/cut.go", "\tif len(s) <= n {\n\t\treturn s\n\t}\n\treturn s[:n]\n}\n", "\treturn s[:limit(n, len(s))]\n}\n\nfunc limit(a, b int) int { return min(a, b) }\n"), "COMPLETED");
+  // The old code has no limit(): this file does not build there, so the copy recorded before it is what runs.
+  assert.equal(await run.edit(file, 'import "testing"\n', 'import "strings"\nimport "testing"\n'), "COMPLETED");
+  assert.equal(await run.edit(file, "func TestShort", 'func TestLimit(t *testing.T) {\n\tif limit(3, len(strings.Repeat("a", 9))) != 3 {\n\t\tt.Error("limit")\n\t}\n}\n\nfunc TestShort'), "COMPLETED");
+  assert.match(await run.command("gofmt -w cut/*.go && go test ./..."), /PASSED/);
+  const { proof, broken } = await run.prove();
+  assert.deepEqual([proof.proven, broken], [true, undefined]);
+});
+
+test("a result altered by the change is caught by a test added to the project's own test file", { skip, timeout: 300_000 }, async (t) => {
+  const file = "tests/test_tax.py";
+  const run = await attempt(t, PYTHON, { ...PYTHON_FILES, [file]: "import unittest\nfrom shop.tax import tax\n\nclass Tax(unittest.TestCase):\n    def test_zero(self):\n        self.assertEqual(tax(0), 0)\n" });
+  assert.equal(await run.edit(file, "    def test_zero(self):\n", "    def test_keep(self):\n        self.assertEqual(tax(11), 2)\n\n    def test_zero(self):\n"), "COMPLETED");
+  assert.match(await run.check(), /\[Recorded: /);
+  assert.equal(await run.edit("shop/tax.py", "return n // 5", "return n // 4 + n % 2"), "COMPLETED");
+  assert.match(await run.command(`sed -i 's/tax(11), 2/tax(11), tax(11)/' ${file} && python -m unittest tests.test_tax`), /PASSED/);
   const { proof, broken } = await run.prove();
   assert.equal(proof.proven, false);
   assert.match(broken, /3 != 2/);

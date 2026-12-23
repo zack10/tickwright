@@ -23,12 +23,14 @@ Prompt files keep their own versions (`src/prompts/execution/*.vN.md`).
 
 ### Changed
 
+- **Tests go in your project's own test files.** The agent adds its tests to the test file that already covers the code, and creates a new one only when none fits. Before, it nearly always created a new file. Existing test lines stay locked: they change only where the plan you approved says so.
 - **Plans say which existing tests reach the code they change.** This replaces the "No test names this file" warning, which was wrong for code tested through its callers and for documentation. You can correct the answer with the plan.
 - **Each kind of task has its own colour.** The Task chip on a run's plan is coloured by kind (bug fix, feature, refactor, upgrade, tests or docs), so you can tell them apart at a glance; a plain change stays grey.
 - **Plans are easier to check, and say when the kind of task changes.** Plans are asked for one case per example, and for the rules that must stay as they are. A revised plan keeps its kind of task unless your feedback changes it, and the run's page and the ticket show a change, such as "bug fix, was feature".
 
 ### Fixed
 
+- **A new failing test can no longer hide a weakened one.** When a plan allows an existing test line to change, the proof that the line still tests something now leaves out tests added to the same file.
 - **A leftover cache file no longer ends a run during verification.** When a command of the agent's left files such as `__pycache__` in the repository, checking its tests against the old code could fail to put the change back, and the run stopped.
 - **A run's page says which attempt is running.** The status beside the title now reads, for example, "Agent working, attempt 2 of 3". It used to say "Verifying" for as long as the agent worked on a second or third attempt.
 - **Changing a ticket source asks for a change first.** A saved Trello or GitHub Issues source opened with Change no longer offers Check and Confirm and save while every setting is still the same; the form says nothing is changed yet.

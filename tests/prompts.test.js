@@ -286,7 +286,7 @@ test("the prompts in use name no language, package manager or file type", () => 
     ...["plan", "implement", "analyze", "review"].map((name) =>
       renderExecutionPrompt(name, neutral(Object.keys(current[name]))),
     ),
-    renderExecutionPrompt("agent", neutral(["ticket", "taskType", "doneMeans", "behaviourFirst", "environment", "internalPlan", "repoOverview", "lastFailure", "instructions"])),
+    renderExecutionPrompt("agent", neutral(["ticket", "taskType", "doneMeans", "behaviourFirst", "cases", "environment", "internalPlan", "repoOverview", "lastFailure", "instructions"])),
     renderExecutionPrompt("discover", neutral(["fixed", "files", "lastAttempt"])),
     renderExecutionPrompt("triage", neutral(["ticket", "environment", "repoContext"])),
     renderExecutionPrompt("reviewer", neutral([...Object.keys(current.review), "taskType", "doneMeans", "verification", "instructions"])),
@@ -299,7 +299,7 @@ test("the prompts in use name no language, package manager or file type", () => 
   }
   assert.deepEqual(
     rendered.map((prompt) => prompt.version),
-    ["plan.v5", "implement.v2", "analyze.v4", "review.v6", "agent.v11", "discover.v4", "triage.v1", "reviewer.v16", "planner.v9", "requirements.v1"],
+    ["plan.v5", "implement.v2", "analyze.v4", "review.v6", "agent.v12", "discover.v4", "triage.v1", "reviewer.v17", "planner.v9", "requirements.v1"],
   );
 });
 
@@ -353,6 +353,29 @@ test("agent.v10, planner.v8 and reviewer.v16 add only today's behaviour first, a
     assert.equal(fresh.length, added.length, after);
     added.forEach((rule, index) => assert.match(fresh[index], rule));
   }
+});
+
+// Limitation 65: 226 retries in December 2026 were only over untested cases.
+test("agent.v12 and reviewer.v17 add only the list of cases, and what missingTests now does", () => {
+  const read = (version) => lines(require("node:fs").readFileSync(require.resolve(`../dist/prompts/execution/${version}.md`), "utf8"));
+  const changes = (before, after) => [read(before).filter((line) => !read(after).includes(line)), read(after).filter((line) => !read(before).includes(line))];
+  const [agentLost, agentNew] = changes("agent.v11", "agent.v12");
+  assert.deepEqual(agentLost, []);
+  assert.deepEqual(agentNew.map((line) => line.slice(0, 22)).sort(), ['"Cases to account for"', "Cases to account for:", "The ticket decides, no", "{{cases}}"]);
+  const [reviewerLost, reviewerNew] = changes("reviewer.v16", "reviewer.v17");
+  assert.equal(reviewerLost.length, 2);
+  assert.ok(reviewerLost.some((line) => /cannot finish until its test files contain/.test(line)));
+  assert.equal(reviewerNew.length, 3);
+  assert.ok(reviewerNew.some((line) => /its claim|the agent's claim, not proof, and it changes none of the rules above/.test(line)));
+});
+
+// The reviewer rejected right changes over a plan example the ticket contradicts (dd1a3c6f, 1296f274); go/01 2aa8348d changed right code to fit one.
+test("where a plan example contradicts the ticket, agent and reviewer both follow the ticket, and only there", () => {
+  const read = (version) => require("node:fs").readFileSync(require.resolve(`../dist/prompts/execution/${version}.md`), "utf8");
+  assert.match(read("agent.v12"), /do not change the code to fit it and do not finish "blocked" because of it/);
+  assert.match(read("agent.v12"), /one that adds to the ticket, or is only hard to meet, still has to be met/);
+  assert.match(read("reviewer.v17"), /answer no and quote the ticket when the change follows the plan's wrong example instead/);
+  assert.match(read("reviewer.v17"), /An example that only adds to the ticket does not contradict it and has to hold/);
 });
 
 // Limitation 31.

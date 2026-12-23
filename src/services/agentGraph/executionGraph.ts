@@ -26,7 +26,7 @@ import {
   resolveAgentCalls,
 } from "./agentCalls";
 import type { CallModel, ReasoningEffortConfig } from "./agentCalls";
-import { ANSWER_FINDING_TOOL, RecordedTests, RequestedTest, ReviewVerdict, SANDBOX_TOOLS, agentTestCheck, describeBehaviour, describeLocation, describeReproduction, otherTestCommands, touchesFinding } from "../sandbox/tools";
+import { ANSWER_FINDING_TOOL, Cases, RecordedTests, RequestedTest, ReviewVerdict, SANDBOX_TOOLS, agentTestCheck, describeBehaviour, describeCases, describeLocation, describeReproduction, otherTestCommands, touchesFinding } from "../sandbox/tools";
 import { REVIEW_MAX_TOKENS, reviewOutcome, runReviewer } from "./reviewer";
 import { describeFailedCheck, keepFailedCheck } from "./failedCheck";
 import { proveRecordedTests, recordedChecks } from "./recordedTests";
@@ -745,7 +745,8 @@ const agentLoop = async (state: GraphState): Promise<typeof ExecutionGraphState.
     include: { repository: true },
   });
   const toolchain = requireToolchain(state);
-  const ctx = await executionToolContext(state.executionId, execution.repository, toolchain, state.failingBefore, state.requestedTests);
+  const ctx = await executionToolContext(state.executionId, execution.repository, toolchain, state.failingBefore);
+  ctx.cases = casesOf(state.internalPlan, state.requestedTests);
   const { notRequiredFor, needsNewTest, plannedFiles, recordsBehaviour } = taskTypeGates(state.taskType, state.internalPlan);
   ctx.reproduction.notRequiredFor = notRequiredFor;
   ctx.needsNewTest = needsNewTest;
@@ -764,6 +765,7 @@ const agentLoop = async (state: GraphState): Promise<typeof ExecutionGraphState.
     ...taskTypeVariables(state.taskType),
     behaviourFirst: recordsBehaviour ? BEHAVIOUR_FIRST : "Not asked for on this ticket.",
     internalPlan: state.internalPlan || "No internal plan was produced.",
+    cases: describeCases(ctx.cases),
     // File list only: the agent reads what it needs, instead of every step
     // re-sending the selected files' contents.
     repoOverview:
@@ -875,11 +877,10 @@ const agentLoop = async (state: GraphState): Promise<typeof ExecutionGraphState.
     }
     if (changed.length > 0) {
       const codeChanged = changed.some((file) => !isTestFile(toolchain, file));
-      const unmet = ctx.requestedTests?.unmet;
       const reproduction =
         describeReproduction(ctx.reproduction, codeChanged) +
         describeBehaviour(ctx, codeChanged) +
-        (unmet ? `\nThe last review asked for tests that use this code, and the agent's added tests do not name it. Check whether one of them reaches it through other code:\n${unmet.join("\n")}` : "");
+        (ctx.cases.report ? `\n${ctx.cases.report}` : "");
       // Continuing from kept changes, the command that showed the problem may be the last attempt's.
       const reproductionCommand = ctx.reproduction.command ?? (state.keepChanges ? state.reproductionCommand : "");
       const testFiles = changed.filter((file) => isTestFile(toolchain, file));
@@ -1343,6 +1344,25 @@ const filesOfPlan = (internalPlan: string): string[] => {
   } catch {
     return [];
   }
+};
+
+/**
+ * What finish(done) accounts for: the approved plan's examples, then what the last review found untested. A round's
+ * plan is under `firstChange`, so a round has only the cases its own review asked for.
+ */
+export const casesOf = (internalPlan: string, requestedTests: RequestedTest[] = []): Cases => {
+  let examples: unknown;
+  try {
+    examples = (JSON.parse(internalPlan) as { expectedBehaviour?: unknown }).expectedBehaviour;
+  } catch {
+    // No plan, or not JSON: only the review's cases.
+  }
+  return {
+    list: [
+      ...(Array.isArray(examples) ? examples.filter((example): example is string => typeof example === "string" && example.trim() !== "").map((text) => ({ text })) : []),
+      ...requestedTests.map((test) => ({ text: test.case, mustReach: test.mustReach })),
+    ],
+  };
 };
 
 /** What the agent is told when the kind of task asks for it; the tools enforce it. */

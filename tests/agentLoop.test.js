@@ -340,11 +340,13 @@ test("the agent prompt gets the environment and keeps ticket text out of the sys
     environment: "Image: example/image:1\nChecks:\n- test: make test",
     internalPlan: "plan",
     behaviourFirst: "Not asked for on this ticket.",
+    cases: "1. adds",
     repoOverview: "Repository file tree sample:\nsrc/a.js",
     lastFailure: "None",
     instructions: "None are configured for this repository.",
   });
-  assert.equal(prompt.version, "agent.v11");
+  assert.equal(prompt.version, "agent.v12");
+  assert.match(prompt.user, /Cases to account for:\n1\. adds/);
   assert.match(prompt.user, /Today's behaviour first: Not asked for on this ticket\./);
   assert.match(prompt.user, /Kind of task: refactor\. Done means: every result stays the same\./);
   assert.match(prompt.user, /Repository overview:\nRepository file tree sample/);

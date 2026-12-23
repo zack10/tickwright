@@ -737,84 +737,104 @@ test("a verdict that leaves a stated requirement unanswered, or answers no, reje
   assert.equal(missed.verdict.checks.requirements, undefined, "requirement answers are not checklist items");
 });
 
-test("after a review names missing tests, finish waits until the test files use those names, at most twice", async (t) => {
-  const changed = [];
-  const { ctx, root } = workspace(t, {
-    requestedTests: { tests: [{ case: "report.json errors", mustReach: ["RunReporter", "render"] }], refusals: 0 },
-    changedTestFiles: async () => changed,
-  });
-  fs.writeFileSync(path.join(root, "tests/redactor.test.js"), "redact(value);\n");
-  changed.push("tests/redactor.test.js");
-
-  const first = await run(ctx, "finish", { status: "done", summary: "s" });
-  assert.equal(first.status, "FAILED");
-  assert.match(first.output, /report\.json errors: no test you added uses RunReporter, render/);
-  assert.equal((await run(ctx, "finish", { status: "blocked", summary: "cannot test it" })).status, "COMPLETED", "blocked is never held");
-
-  fs.writeFileSync(path.join(root, "tests/report.test.js"), "new RunReporter().render(failure);\n");
-  changed.push("tests/report.test.js");
-  const done = await run(ctx, "finish", { status: "done", summary: "s" });
-  assert.equal(done.status, "COMPLETED");
-  assert.equal(ctx.requestedTests.unmet, undefined);
-});
-
-test("a requested name no test uses stops holding finish after two refusals, and is recorded for the reviewer", async (t) => {
-  const { ctx } = workspace(t, {
-    requestedTests: { tests: [{ case: "CLI log", mustReach: ["CommandLineRunner"] }], refusals: 0 },
-    changedTestFiles: async () => ["tests/math.test.js"],
-  });
-  assert.equal((await run(ctx, "finish", { status: "done", summary: "s" })).status, "FAILED");
-  assert.equal((await run(ctx, "finish", { status: "done", summary: "s" })).status, "FAILED");
-  assert.equal((await run(ctx, "finish", { status: "done", summary: "s" })).status, "COMPLETED");
-  assert.deepEqual(ctx.requestedTests.unmet, ["- CLI log: no test you added uses CommandLineRunner"]);
-});
-
-/** finish(done) of a run whose last review asked for one test, with `text` as the only added test file. */
-const finishWithTest = async (t, mustReach, text) => {
-  const { ctx, root } = workspace(t, {
-    requestedTests: { tests: [{ case: "broken record", mustReach }], refusals: 0 },
-    changedTestFiles: async () => ["tests/added.test.js"],
-  });
+/** A run with these cases to account for, `text` in its one added test file, and a finish that takes the answers. */
+const withCases = (t, list, text = "test('sum of two', () => add(1, 2));\n", overrides = {}) => {
+  const { ctx, root } = workspace(t, { cases: { list }, changedTestFiles: async () => ["tests/added.test.js"], changedFiles: async () => ["tests/added.test.js"], ...overrides });
   fs.writeFileSync(path.join(root, "tests/added.test.js"), text);
-  const finish = () => run(ctx, "finish", { status: "done", summary: "s" });
-  return { ctx, finish };
+  const finish = (cases, status = "done") => run(ctx, "finish", { status, summary: "s", ...(cases === undefined ? {} : { cases }) });
+  return { ctx, root, finish };
 };
 
-test("a requested name counts as used when the added tests contain its words, however the call is written", async (t) => {
-  for (const [name, text] of [
-    ["SourceCommandReader.read()", "var reader = new SourceCommandReader(csv);\nreader.read();\n"],
-    ["Approx::margin", "Approx a(1);\na.margin(2);\n"],
-    ["Größe.berechne", "g = Größe()\ng.berechne()\n"],
-    ["<=>", "assert (a <=> b) == 0\n"],
-  ]) {
-    const { finish } = await finishWithTest(t, [name], text);
-    assert.equal((await finish()).status, "COMPLETED", name);
-  }
-  for (const [name, text] of [
-    ["SourceCommandReader.read()", "new SourceCommandReader(csv).readAll();\n"],
-    ["<=>", "assert a == b\n"],
-  ]) {
-    const { finish } = await finishWithTest(t, [name], text);
-    assert.equal((await finish()).status, "FAILED", name);
-  }
-});
-
-test("a case whose test uses one of its names is refused once, told not to copy the test, and recorded for the reviewer", async (t) => {
-  const { ctx, finish } = await finishWithTest(t, ["SourceCommandReader.read()", "BoundedCsv.next()"], "new SourceCommandReader(csv).read();\n");
-  const refused = await finish();
+test("finish is refused once for cases not accounted for, with every gap together, then goes on and tells the reviewer", async (t) => {
+  const { ctx, finish } = withCases(t, [{ text: "adds two" }, { text: "too many ids" }, { text: "blank id" }, { text: "log text" }]);
+  const answers = [
+    { case: 1, test: "sum of two", file: "tests/added.test.js" },
+    { case: 2, test: "rejects 101 ids", file: "tests/added.test.js" },
+    { case: 4, reason: "The log format is not reachable from a test." },
+  ];
+  const refused = await finish(answers);
   assert.equal(refused.status, "FAILED");
-  assert.match(refused.output, /no test you added uses BoundedCsv\.next\(\)\n/);
-  assert.match(refused.output, /do not write another copy/);
-  assert.equal((await finish()).status, "COMPLETED");
-  assert.deepEqual(ctx.requestedTests.unmet, ["- broken record: no test you added uses BoundedCsv.next()"]);
+  assert.match(refused.output, /2\. too many ids\n   -> "tests\/added\.test\.js" has no test "rejects 101 ids"\n3\. blank id\n   -> name the test/);
+  assert.doesNotMatch(refused.output, /1\. adds two|4\. log text/, "only the gaps");
+  assert.equal(ctx.cases.report, undefined);
+
+  const done = await finish(answers);
+  assert.equal(done.status, "COMPLETED", "one refusal at most");
+  assert.deepEqual(done.finish, { status: "done", summary: "s" });
+  assert.match(ctx.cases.report, /its claim, not proof/);
+  assert.match(ctx.cases.report, /1\. adds two\n   -> test "sum of two" in tests\/added\.test\.js/);
+  assert.match(ctx.cases.report, /3\. blank id\n   -> not accounted for/);
+  assert.match(ctx.cases.report, /4\. log text\n   -> no test: The log format/);
 });
 
-test("one case with a matching test does not shorten the wait for a case that has none", async (t) => {
-  const { ctx, finish } = await finishWithTest(t, ["MappingPlan", "RunReporter"], "new MappingPlan();\n");
-  ctx.requestedTests.tests.push({ case: "CLI log", mustReach: ["CommandLineRunner"] });
-  assert.equal((await finish()).status, "FAILED");
-  assert.equal((await finish()).status, "FAILED");
-  assert.equal((await finish()).status, "COMPLETED");
+test("finish needs no second call when every case has a test, one the project already had, or a reason", async (t) => {
+  const { ctx, finish } = withCases(t, [{ text: "a" }, { text: "b" }, { text: "c" }]);
+  const done = await finish([{ case: "1", test: "sum of two", file: "tests/added.test.js" }, { case: 2, test: "existing test", file: "tests/math.test.js" }, { case: 3, test: null, reason: "docs only ".repeat(100) }]);
+  assert.equal(done.status, "COMPLETED");
+  assert.equal(ctx.cases.refused, undefined);
+});
+
+test("finish asks for no cases when there are none, when it is blocked, or when nothing changed", async (t) => {
+  assert.equal((await withCases(t, []).finish()).status, "COMPLETED");
+  assert.equal((await withCases(t, [{ text: "a" }]).finish(undefined, "blocked")).status, "COMPLETED");
+  assert.equal((await withCases(t, [{ text: "a" }], "", { changedFiles: async () => [] }).finish()).status, "COMPLETED");
+});
+
+test("a badly filled list of cases costs one refusal and never the run", async (t) => {
+  for (const cases of ["1: sum of two", null, [null, 7, "x", { test: "no number" }, { case: -1 }], [{ case: 1, test: 5 }], [{ case: 1, test: "sum of two", file: "../outside.js" }], [{ case: 1, test: "sum of two", file: "tests" }], [{ case: 1, test: "sum of two" }]]) {
+    const { finish } = withCases(t, [{ text: "adds two" }]);
+    const first = await finish(cases);
+    assert.equal(first.status, "FAILED", JSON.stringify(cases));
+    assert.match(first.output, /not accounted for/);
+    assert.equal((await finish(cases)).status, "COMPLETED", JSON.stringify(cases));
+  }
+});
+
+test("a case's test is found by the words of its name, in any language's file", async (t) => {
+  for (const [name, text] of [
+    ["CanonicalReaderTest.rejectsBlankId", "class CanonicalReaderTest {\n  @Test void rejectsBlankId() {}\n}\n"],
+    ["Größe > berechne", "describe('Größe', () => it('berechne', f));\n"],
+    ["TestAdd/negative", "func TestAdd(t *testing.T) { t.Run(\"negative\", f) }\n"],
+  ]) {
+    const { finish } = withCases(t, [{ text: "a" }], text);
+    assert.equal((await finish([{ case: 1, test: name, file: "tests/added.test.js" }])).status, "COMPLETED", name);
+  }
+});
+
+// x3 of 2026-12-23, c05a2b2d: the plan's example was wrong, and the agent gave up its right fix over it.
+test("what the agent says is wrong with a plan's example reaches the reviewer beside the test it names", async (t) => {
+  const { ctx, finish } = withCases(t, [{ text: 'Truncate("Renée", 4) gives "Ren…"' }]);
+  assert.equal((await finish([{ case: 1, test: "sum of two", file: "tests/added.test.js", reason: "The ticket counts characters: 4 are René." }])).status, "COMPLETED");
+  assert.match(ctx.cases.report, /-> test "sum of two" in tests\/added\.test\.js; the agent adds: The ticket counts characters: 4 are René\./);
+});
+
+// The canonical-files run, 77b769b0: refused for MappingPlan.validate, which its test of read() already reached, it wrote a needless copy.
+test("code the last review named and no added test names is a note for the reviewer, not a refusal", async (t) => {
+  const { ctx, finish } = withCases(t, [{ text: "blank id", mustReach: ["CanonicalReader.read()", "MappingPlan.validate"] }], "@Test void rejectsBlankId() { new CanonicalReader(dir).read(); }\n");
+  assert.equal((await finish([{ case: 1, test: "rejectsBlankId", file: "tests/added.test.js" }])).status, "COMPLETED");
+  assert.match(ctx.cases.report, /no added test names MappingPlan\.validate: check whether one reaches it/);
+});
+
+// Limitation 65's own case: the review asked for CommandLineRunner and the agent tested the easier MappingPlan.
+test("a test of an easier class than the review asked for is pointed out to the reviewer", async (t) => {
+  const { ctx, finish } = withCases(t, [{ text: "CLI log", mustReach: ["CommandLineRunner"] }], "@Test void hidesIds() { new MappingPlan(); }\n");
+  assert.equal((await finish([{ case: 1, test: "hidesIds", file: "tests/added.test.js" }])).status, "COMPLETED");
+  assert.match(ctx.cases.report, /no added test names CommandLineRunner/);
+});
+
+test("a refused edit of an existing test names the line it drops, and that line only", async (t) => {
+  const { ctx, root } = workspace(t);
+  const text = "class T {\n  void a() {\n  }\n}\n";
+  fs.writeFileSync(path.join(root, "tests/math.test.js"), text);
+  ctx.baseContent = async () => text;
+  const edit = (oldText, newText) => run(ctx, "edit_file", { path: "tests/math.test.js", oldText, newText });
+  // 77b769b0: the new test took the place of the class's last brace, and the agent made a new file instead.
+  const brace = await edit("  }\n}\n", "  }\n  void b() {\n  }\n");
+  assert.equal(brace.status, "DENIED");
+  assert.match(brace.output, /changes or removes line 4, "}": keep that line/);
+  assert.match((await edit("  void a() {", "  void renamed() {")).output, /line 2, "  void a\(\) \{"/);
+  assert.match((await edit("  void a() {\n  }\n", "  void a() {\n")).output, /line 3, "  }"/);
+  assert.equal((await edit("  }\n}\n", "  }\n  void b() {\n  }\n}\n")).status, "COMPLETED");
 });
 
 test("a rejecting verdict carries the missing tests it names; an approving one carries none", async (t) => {
@@ -1055,16 +1075,19 @@ test("a failing run on the unchanged code says to use a new file when the tests 
   assert.match((await command("node tests/math.test.js")).output, /tests that were in that file before fail too, or cannot run here, put yours in a new test file/);
 });
 
-test("a case the reviewer asked for is not covered by what an existing test file already said", async (t) => {
+test("the reviewer is told when only an existing test file's old lines name what the last review asked for", async (t) => {
   const { ctx, root } = workspace(t, {
-    requestedTests: { tests: [{ case: "negative", mustReach: ["add"] }], refusals: 0 },
+    cases: { list: [{ text: "negative", mustReach: ["add"] }] },
     changedTestFiles: async () => [EXISTING],
     baseContent: async () => "add(1, 2)\n",
   });
+  const cases = [{ case: 1, test: "other", file: EXISTING }];
   fs.writeFileSync(path.join(root, EXISTING), "add(1, 2)\nother(1)\n");
-  assert.equal((await run(ctx, "finish", { status: "done", summary: "s" })).status, "FAILED");
+  assert.equal((await run(ctx, "finish", { status: "done", summary: "s", cases })).status, "COMPLETED");
+  assert.match(ctx.cases.report, /no added test names add/);
   fs.writeFileSync(path.join(root, EXISTING), "add(1, 2)\nother(1)\nadd(-1, 2)\n");
-  assert.equal((await run(ctx, "finish", { status: "done", summary: "s" })).status, "COMPLETED");
+  await run(ctx, "finish", { status: "done", summary: "s", cases });
+  assert.doesNotMatch(ctx.cases.report, /no added test names/);
 });
 
 test("a changed test line is judged without the tests added around it, which could hide that it was weakened", (t) => {

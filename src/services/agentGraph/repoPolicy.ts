@@ -177,6 +177,30 @@ export const onlyAddsLines = (base: string, next: string) => {
   return true;
 };
 
+/**
+ * The line of `base` that one edit, from `before` to `next`, changes or removes, with its number in `before`; a line with
+ * text before a blank one. For the refusal to name: an agent that dropped the last "}" was not told so and made a new
+ * test file (77b769b0). Only what the edit replaced is searched, or a "}" further down would pass for the lost one.
+ */
+export const droppedLine = (base: string, before: string, next: string) => {
+  const from = before.split(/\r?\n/);
+  const to = next.split(/\r?\n/);
+  const shorter = Math.min(from.length, to.length);
+  let start = 0;
+  while (start < shorter && from[start] === to[start]) start += 1;
+  let end = 0;
+  while (end < shorter - start && from[from.length - 1 - end] === to[to.length - 1 - end]) end += 1;
+  const kept = to.slice(start, to.length - end);
+  const locked = new Set(base.split(/\r?\n/));
+  let at = 0;
+  const lost = from.slice(start, from.length - end).flatMap((text, index) => {
+    const found = kept.indexOf(text, at);
+    if (found >= 0) at = found + 1;
+    return found < 0 && locked.has(text) ? [{ line: start + index + 1, text }] : [];
+  });
+  return lost.find((entry) => entry.text.trim()) ?? lost[0];
+};
+
 /** The lines `next` has that `base` does not, blank ones left out: what was added to an existing file. */
 export const addedLines = (base: string, next: string) => {
   const left = new Map<string, number>();

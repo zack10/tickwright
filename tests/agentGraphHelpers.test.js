@@ -331,3 +331,15 @@ test("the final diff of tests or docs work is held to the planned files, whateve
   assert.equal(checkPlannedFiles(["tests/a", "docs/x/y", "README.md"], ["docs/", ".\\README.md"], isTest), undefined);
   assert.match(checkPlannedFiles(["src/a", "docs-old/x"], ["docs"], isTest), /not src\/a, docs-old\/x\./);
 });
+
+test("the cases to account for are the plan's examples, then what the last review asked for; a round has only the latter", () => {
+  const { casesOf } = require("../dist/services/agentGraph/executionGraph");
+  const { describeCases } = require("../dist/services/sandbox/tools");
+  const asked = [{ case: "CLI log", mustReach: ["CommandLineRunner"] }];
+  const first = casesOf(JSON.stringify({ expectedBehaviour: ["adds", " ", 3, "subtracts"] }), asked);
+  assert.deepEqual(first.list, [{ text: "adds" }, { text: "subtracts" }, { text: "CLI log", mustReach: ["CommandLineRunner"] }]);
+  assert.match(describeCases(first), /^1\. adds\n2\. subtracts\n3\. CLI log \(the last review found no test for this; a test of it uses CommandLineRunner\)$/);
+  assert.deepEqual(casesOf(JSON.stringify({ firstChange: { expectedBehaviour: ["adds"] } }), asked).list.length, 1);
+  for (const plan of ["", "not json", "null"]) assert.deepEqual(casesOf(plan).list, [], plan);
+  assert.match(describeCases(casesOf("")), /^None/);
+});

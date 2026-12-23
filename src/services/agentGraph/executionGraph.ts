@@ -26,9 +26,10 @@ import {
   resolveAgentCalls,
 } from "./agentCalls";
 import type { CallModel, ReasoningEffortConfig } from "./agentCalls";
-import { ANSWER_FINDING_TOOL, RequestedTest, ReviewVerdict, SANDBOX_TOOLS, agentTestCheck, describeLocation, describeReproduction, otherTestCommands, touchesFinding } from "../sandbox/tools";
+import { ANSWER_FINDING_TOOL, RecordedTests, RequestedTest, ReviewVerdict, SANDBOX_TOOLS, agentTestCheck, describeBehaviour, describeLocation, describeReproduction, otherTestCommands, touchesFinding } from "../sandbox/tools";
 import { REVIEW_MAX_TOKENS, reviewOutcome, runReviewer } from "./reviewer";
 import { describeFailedCheck, keepFailedCheck } from "./failedCheck";
+import { proveRecordedTests, recordedChecks } from "./recordedTests";
 import {
   executionToolContext,
   lockedTestsCommit,
@@ -45,6 +46,7 @@ import {
   runDocker,
   cloneWorkspace,
   gitDiff,
+  describeRecordedTests,
   ProgressReporter,
   SetupFailedError,
   checkoutCommit,
@@ -88,7 +90,7 @@ import { secretValuesOfExecution, setupSecretsOf, testSecretsOf } from "../setup
 import { ensureDiskSpace } from "../environmentSweep";
 import { fileActionsError } from "./outputFormat";
 import { RepoContext, collectRepoContext, instructionsOf } from "./repoContext";
-import { describeApprovedPlan, storedPlan } from "./planning";
+import { describeApprovedPlan, storedPlan, untestedFiles } from "./planning";
 import { answerUnchangedRound, describeKeptAnswers, followUpTicket, onlyAnswers, replyToFindings, roundFeedback, roundFindings, saveFindingAnswers } from "../followUps";
 import { DEFAULT_SETUP_ANCESTORS, RepositoryPolicy, TestLineChange, checkExistingTests, checkPlannedFiles, checkRepositoryPolicy, onlyAddsLines, withoutApprovedLines } from "./repoPolicy";
 import { taskTypeRules } from "../taskTypes";
@@ -200,6 +202,8 @@ const ExecutionGraphState = Annotation.Root({
   reproductionCommand: Annotation<string>({ reducer: (_current, update) => update, default: () => "" }),
   /** The agent's passing commands for its other test files; verification replays them too (row 113). */
   testCommands: Annotation<string[]>({ reducer: (_current, update) => update, default: () => [] }),
+  /** Tests of today's behaviour that passed before the code changed; verification runs them on the old code (limitation 19). */
+  recordedTests: Annotation<RecordedTests | null>({ reducer: (_old, value) => value, default: () => null }),
   // Attempts that finished "done" without changing a file, and the last one's summary: when every attempt did, a round answers instead of blocking (row 106).
   unchangedFinishes: Annotation<number>({ reducer: (_current, update) => update, default: () => 0 }),
   unchangedSummary: Annotation<string>({ reducer: (_current, update) => update, default: () => "" }),
@@ -739,10 +743,15 @@ const agentLoop = async (state: GraphState): Promise<typeof ExecutionGraphState.
   });
   const toolchain = requireToolchain(state);
   const ctx = await executionToolContext(state.executionId, execution.repository, toolchain, state.failingBefore, state.requestedTests);
-  const { notRequiredFor, needsNewTest, plannedFiles } = taskTypeGates(state.taskType, state.internalPlan);
+  const { notRequiredFor, needsNewTest, plannedFiles, recordsBehaviour } = taskTypeGates(state.taskType, state.internalPlan);
   ctx.reproduction.notRequiredFor = notRequiredFor;
   ctx.needsNewTest = needsNewTest;
   ctx.plannedFiles = plannedFiles;
+  // A kept change already altered the code: what it recorded before that stays, and nothing more can be.
+  if (recordsBehaviour)
+    ctx.behaviour = state.keepChanges
+      ? { recorded: state.recordedTests ?? undefined, open: (await changedFiles(state.executionId)).some((file) => !isTestFile(toolchain, file) && ctx.isBaseFile(file)) }
+      : {};
   // A follow-up round with review bots' findings answers each one (roadmap Phase 7, step 10).
   if (execution.parentExecutionId) ctx.findings = await roundFindings(state.executionId, state.keepChanges);
   const tools = ctx.findings?.length ? [...SANDBOX_TOOLS, ANSWER_FINDING_TOOL] : SANDBOX_TOOLS;
@@ -750,6 +759,7 @@ const agentLoop = async (state: GraphState): Promise<typeof ExecutionGraphState.
   const prompt = renderExecutionPrompt("agent", {
     ticket,
     ...taskTypeVariables(state.taskType),
+    behaviourFirst: recordsBehaviour ? BEHAVIOUR_FIRST : "Not asked for on this ticket.",
     internalPlan: state.internalPlan || "No internal plan was produced.",
     // File list only: the agent reads what it needs, instead of every step
     // re-sending the selected files' contents.
@@ -853,6 +863,7 @@ const agentLoop = async (state: GraphState): Promise<typeof ExecutionGraphState.
   let failure: string;
   let keepChanges = false;
   let unchanged = {};
+  const recordedTests = ctx.behaviour?.recorded ?? null;
   if (outcome.stopReason === "done") {
     // Every finding answered and none needed a change: the answers are the round's result.
     if (!changed.length && onlyAnswers(ctx.findings)) {
@@ -864,6 +875,7 @@ const agentLoop = async (state: GraphState): Promise<typeof ExecutionGraphState.
       const unmet = ctx.requestedTests?.unmet;
       const reproduction =
         describeReproduction(ctx.reproduction, codeChanged) +
+        describeBehaviour(ctx, codeChanged) +
         (unmet ? `\nThe last review asked for tests the agent's test files still do not reach:\n${unmet.join("\n")}` : "");
       // Continuing from kept changes, the command that showed the problem may be the last attempt's.
       const reproductionCommand = ctx.reproduction.command ?? (state.keepChanges ? state.reproductionCommand : "");
@@ -874,7 +886,7 @@ const agentLoop = async (state: GraphState): Promise<typeof ExecutionGraphState.
           ...otherTestCommands(ctx.reproduction.passed, testFiles, reproductionCommand, changed.filter((file) => !testFiles.includes(file))),
         ]),
       ].filter((command) => command !== reproductionCommand);
-      return { attemptNumber, attemptId: attempt.id, attemptLog, keepChanges, reproduction, reproductionCommand, testCommands, route: "implemented" as GraphRoute };
+      return { attemptNumber, attemptId: attempt.id, attemptLog, keepChanges, reproduction, reproductionCommand, testCommands, recordedTests, route: "implemented" as GraphRoute };
     }
     failure = `The agent called finish without changing any files: ${outcome.summary}`;
     unchanged = { unchangedFinishes: state.unchangedFinishes + 1, unchangedSummary: outcome.summary };
@@ -897,6 +909,7 @@ const agentLoop = async (state: GraphState): Promise<typeof ExecutionGraphState.
     attemptNumber,
     attemptId: attempt.id,
     lastFailure: failure,
+    recordedTests: keepChanges ? recordedTests : null,
     attemptLog,
     keepChanges,
     ...unchanged,
@@ -1078,6 +1091,9 @@ const contradictedAnswers = async (executionId: string) => {
   }
 };
 
+export const describeUnprovenRecord = (proof: { files: string[]; why?: string }) =>
+  `The tests you wrote before the change do not show that results stay the same: ${proof.files.join(", ")}; ${proof.why}. Each must pass on the unchanged code with one command that builds what it needs itself (only the repository's files are there), and its file must stay in the change under the same name.`;
+
 export const describeUnprovenFindings = (unproven: Pick<UnprovenFinding, "number" | "test" | "why">[]) =>
   [
     'Your answer "fixed" to these findings is not shown by its test:',
@@ -1104,7 +1120,11 @@ const verifyChange = async (state: typeof ExecutionGraphState.State) => {
   // The first command must pass, as before; the others are evidence for the reviewer, as a command the agent
   // ran by hand may need what its sandbox had (CLAUDE.md mistake 11), and failing one must not block a correct fix.
   const first = agentTestCheck({ command: state.reproductionCommand });
-  const agentTests = [...(first ? [first] : []), ...state.testCommands.map((command) => ({ ...agentTestCheck({ command })!, optional: true }))];
+  const others = [...state.testCommands.map((command) => agentTestCheck({ command })!), ...recordedChecks(state.recordedTests)];
+  const agentTests = [
+    ...(first ? [first] : []),
+    ...others.filter((test, index) => test.name !== first?.name && others.findIndex((other) => other.name === test.name) === index).map((test) => ({ ...test, optional: true })),
+  ];
   const runsAlready = (command: string[]) => checks.run.some((check) => check.command.join(" ") === command.join(" ") || check.command.join(" ") === command[2]);
   // The failed check's whole output goes to the attempt's artifacts, never into the graph's state.
   const { failure, ...verification } = await verifyWorkspace(
@@ -1135,6 +1155,37 @@ const verifyChange = async (state: typeof ExecutionGraphState.State) => {
       verification,
       route: state.attemptNumber < MAX_ATTEMPTS ? "retry" : "blocked",
     };
+  }
+
+  const recorded = await proveRecordedTests(
+    state.executionId,
+    toolchain,
+    state.recordedTests,
+    verification.results,
+    checks.run,
+    state.setupOutputs,
+    execution.repository.executionPolicy as RepositoryPolicy | null,
+    await testSecretsOf(execution.repository.id),
+    reportProgress(state.executionId),
+  );
+  if (recorded.proof && !recorded.proof.proven) {
+    // Tests that show nothing go to the person on the last attempt; a result the change altered blocks, as a failed check does.
+    const retry = state.attemptNumber < MAX_ATTEMPTS;
+    await graphEvent(state.executionId, "GRAPH_RECORDED_TESTS_UNPROVEN", {
+      attemptId: state.attemptId,
+      attemptNumber: state.attemptNumber,
+      files: recorded.proof.files,
+      why: recorded.proof.why,
+      retry,
+    });
+    if (retry || recorded.broken) {
+      const lastFailure = recorded.broken ?? describeUnprovenRecord(recorded.proof);
+      await prisma.taskAttempt.update({
+        where: { id: state.attemptId },
+        data: { status: "FAILED", error: lastFailure, completedAt: new Date() },
+      });
+      return { lastFailure, verification: { ...verification, passed: false }, route: (retry ? "retry" : "blocked") as GraphRoute };
+    }
   }
 
   const unproven = await unprovenFindingTests(
@@ -1209,9 +1260,14 @@ const verifyChange = async (state: typeof ExecutionGraphState.State) => {
     unavailable: verification.results.filter((result) => result.unavailable).map((result) => result.script),
     failingBefore: verification.results.filter((result) => result.failingBefore).map((result) => result.script),
     unverified: verification.checksRun === 0,
+    ...(recorded.proof ? { recordedTests: recorded.proof } : {}),
   });
   return {
-    verification: tests.changed.length ? { ...verification, changedTests: tests.changed, unprovenTests: tests.unproven } : verification,
+    verification: {
+      ...verification,
+      ...(tests.changed.length ? { changedTests: tests.changed, unprovenTests: tests.unproven } : {}),
+      ...(recorded.proof ? { recordedTests: recorded.proof } : {}),
+    },
     route: "review",
   };
 };
@@ -1281,6 +1337,14 @@ const filesOfPlan = (internalPlan: string): string[] => {
   }
 };
 
+/** What the agent is told when the kind of task asks for it; the tools enforce it. */
+const BEHAVIOUR_FIRST = [
+  'Asked for on this ticket. Before you change any code, write tests, in a new test file, of results that must stay the same: the plan\'s "after the change still" examples, odd inputs included. Run them on the unchanged code and see them pass; until then edit_file refuses to change code. The old code decides what they expect: where it gives another result than the plan says, expect what the code gives, and say in your summary which plan example was wrong.',
+  "Never record a result the ticket asks to change. Call the code through names and places that are still there after your change: when the ticket renames or moves something, test it through the code that uses it. If nothing that stays can show it, call skip_reproduction with that reason.",
+  "Run them with run_check when a check runs them. A run_command command that lists source files stops working once code moves to another file.",
+  "They are run again on the old code and on your change, and must pass on both, so keep their file under the same name. If one fails after your change, the change is wrong, not the test. Write tests of code that does not exist yet after these, once they have passed.",
+].join(" ");
+
 /** What the kind of task changes in the tools' gates. A plan that names no file (a round's, an API plan's) limits none. */
 export const taskTypeGates = (taskType: string | undefined, internalPlan: string) => {
   const rules = taskTypeRules(taskType);
@@ -1289,6 +1353,8 @@ export const taskTypeGates = (taskType: string | undefined, internalPlan: string
     notRequiredFor: rules.failingTestFirst ? undefined : taskType,
     needsNewTest: rules.needsNewTest,
     plannedFiles: planned.length ? planned : undefined,
+    // A round's plan is under `firstChange` and an API plan names no files: neither records.
+    recordsBehaviour: rules.recordsBehaviour && filesOfPlan(internalPlan).length > 0,
   };
 };
 
@@ -1345,9 +1411,12 @@ export const describeChecksRun = (verification: unknown) => {
   const { results } = (verification ?? {}) as { results?: Array<{ script: string; passed: boolean; unavailable?: true; failingBefore?: true }> };
   const ran = (results ?? []).filter((result) => !result.unavailable);
   if (!ran.length) return "No checks ran: nothing about this change was tested.";
-  return ran
-    .map((result) => `- ${result.script}: ${result.passed ? "passed" : result.failingBefore ? "failed, as it already did on the unmodified code" : "failed"}`)
-    .join("\n");
+  const recorded = describeRecordedTests(verification);
+  return [
+    ...ran
+      .map((result) => `- ${result.script}: ${result.passed ? "passed" : result.failingBefore ? "failed, as it already did on the unmodified code" : "failed"}`),
+    ...(recorded ? [recorded] : []),
+  ].join("\n");
 };
 
 const reviewDiff = async (state: typeof ExecutionGraphState.State) => {
@@ -1494,11 +1563,13 @@ const createDiffArtifact = async (state: typeof ExecutionGraphState.State) => {
   const changed = await changes(state.executionId);
   const deleted = new Set(changed.filter((change) => change.status === "D").map((change) => change.file));
   const present = changed.filter((change) => !deleted.has(change.file)).map((change) => change.file);
+  const { plan } = await prisma.planTask.findUniqueOrThrow({ where: { id: state.planTaskId }, include: { plan: { include: { tasks: true, execution: { select: { parentExecutionId: true } } } } } });
+  // What the plan said no test reaches, unless this change's own tests were shown on it. A round's plan is the first change's: the PR's tests came after it.
+  const recorded = (state.verification as { recordedTests?: { proven: boolean } }).recordedTests?.proven;
   const coverage = testCoverage(
     requireToolchain(state),
     [...new Set([...(await trackedFiles(state.executionId)), ...present])].filter((file) => !deleted.has(file)),
-    fsRepoFiles(workspacePath(state.executionId)),
-    present,
+    recorded || plan.execution.parentExecutionId ? [] : untestedFiles(storedPlan(plan)).filter((file) => present.includes(file)),
   );
 
   await prisma.$transaction([

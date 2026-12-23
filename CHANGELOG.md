@@ -19,13 +19,17 @@ Prompt files keep their own versions (`src/prompts/execution/*.vN.md`).
 - **Ticket labels can say what kind of task a ticket is.** On the setup page, a ticket source can name the labels that mark a bug fix, a feature, a refactor, a dependency upgrade, or tests or docs work. A ticket with one of them is recorded as that kind of task, and the run's plan, the plan comment on the ticket and the pull request say so. A ticket without such a label, or with labels of two kinds, gets its kind from the plan (below).
 - **The agent works to the kind of task a ticket is.** When no label says it, the plan proposes the kind with one line of why, and you approve or correct it with the plan. The kind decides what counts as done: only a bug fix must first show the problem with a failing test; a feature must come with a test of the new behaviour, or say why none can show it; a refactor must keep every result as it was; tests or docs work may change only tests and the files the approved plan names. When the plan is not sure, the ticket is a plain change and works as before.
 
+- **A refactor writes tests of today's behaviour before it changes code.** The agent first writes tests of the results that must stay the same and sees them pass on the unchanged code; until then it cannot change code. Those tests then run on both the old code and the change, and the plan's page, the pull request and the approval say whether they passed on both. When no test can show it, the agent says why instead. Other kinds of task work as before.
+
 ### Changed
 
+- **Plans say which existing tests reach the code they change.** This replaces the "No test names this file" warning, which was wrong for code tested through its callers and for documentation. You can correct the answer with the plan.
 - **Each kind of task has its own colour.** The Task chip on a run's plan is coloured by kind (bug fix, feature, refactor, upgrade, tests or docs), so you can tell them apart at a glance; a plain change stays grey.
 - **Plans are easier to check, and say when the kind of task changes.** Plans are asked for one case per example, and for the rules that must stay as they are. A revised plan keeps its kind of task unless your feedback changes it, and the run's page and the ticket show a change, such as "bug fix, was feature".
 
 ### Fixed
 
+- **A leftover cache file no longer ends a run during verification.** When a command of the agent's left files such as `__pycache__` in the repository, checking its tests against the old code could fail to put the change back, and the run stopped.
 - **A run's page says which attempt is running.** The status beside the title now reads, for example, "Agent working, attempt 2 of 3". It used to say "Verifying" for as long as the agent worked on a second or third attempt.
 - **Changing a ticket source asks for a change first.** A saved Trello or GitHub Issues source opened with Change no longer offers Check and Confirm and save while every setting is still the same; the form says nothing is changed yet.
 - **A review that asks only for test changes is accepted at the first try.** A follow-up round that changed only tests, as the review asked, was sent back up to three times for not changing the program too. A round for a failed check or a review bot's finding is still sent back when it changes only tests.

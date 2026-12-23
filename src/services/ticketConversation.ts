@@ -33,6 +33,16 @@ const VERIFICATION_NOTES: Record<PlanVerification, string> = {
   none: "**Unverified:** this repository has no checks, so nothing will test the change; you will have to check it yourself.",
 };
 
+/** The tests the planner found for the code it changes, for the person to correct; code no test reaches has its own note. */
+const describeTestedBy = (testedBy: AgentPlan["testedBy"] = []) => {
+  const shown = testedBy.filter((entry) => entry.answer === "tests" || entry.answer === "not said");
+  if (!shown.length) return "";
+  return [
+    "**Existing tests of the code I'll change:**",
+    ...shown.map((entry) => `- ${entry.file}: ${entry.tests.join(", ") || "I could not tell"}`),
+  ].join("\n");
+};
+
 export const formatPlanComment = (
   plan: AgentPlan,
   version: number,
@@ -58,6 +68,7 @@ export const formatPlanComment = (
           ...plan.testsToChange.map((change) => `- ${change.file} line ${change.line}: \`${change.text.trim()}\` → ${change.expect}`),
         ].join("\n")
       : "",
+    describeTestedBy(plan.testedBy),
     VERIFICATION_NOTES[verification],
     // With no checks at all the note above already says nothing will test it.
     verification === "none" ? "" : describeTestCoverage(coverage),

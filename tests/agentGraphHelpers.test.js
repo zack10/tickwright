@@ -315,11 +315,12 @@ test("a follow-up round counts as tests-only when only people asked for changes 
 test("the kind of task sets the run's gates, and no type keeps the ones every run had", () => {
   const { taskTypeGates } = require("../dist/services/agentGraph/executionGraph");
   const plan = JSON.stringify({ filesToEdit: ["README.md"] });
-  const today = { notRequiredFor: undefined, needsNewTest: false, plannedFiles: undefined };
+  const today = { notRequiredFor: undefined, needsNewTest: false, plannedFiles: undefined, recordsBehaviour: false };
   assert.deepEqual(taskTypeGates(undefined, plan), today);
   assert.deepEqual(taskTypeGates("bug fix", plan), today);
-  assert.deepEqual(taskTypeGates("feature", plan), { notRequiredFor: "feature", needsNewTest: true, plannedFiles: undefined });
-  assert.deepEqual(taskTypeGates("refactor", plan), { notRequiredFor: "refactor", needsNewTest: false, plannedFiles: undefined });
+  assert.deepEqual(taskTypeGates("feature", plan), { notRequiredFor: "feature", needsNewTest: true, plannedFiles: undefined, recordsBehaviour: false });
+  assert.deepEqual(taskTypeGates("refactor", plan), { notRequiredFor: "refactor", needsNewTest: false, plannedFiles: undefined, recordsBehaviour: true });
+  assert.equal(taskTypeGates("refactor", JSON.stringify({ firstChange: { filesToEdit: ["a"] } })).recordsBehaviour, false, "a follow-up round records nothing");
   assert.deepEqual(taskTypeGates("tests or docs", plan).plannedFiles, ["README.md"]);
   assert.equal(taskTypeGates("tests or docs", JSON.stringify({ firstChange: { filesToEdit: ["README.md"] } })).plannedFiles, undefined, "a round follows its feedback, not the first plan's files");
 });

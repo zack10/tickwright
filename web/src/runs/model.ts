@@ -386,6 +386,11 @@ export const planParts = (plan: Run["plans"][number]) => {
     examples: criteriaOf(plan),
     files: strings(stored.filesToEdit),
     tests: strings(stored.testStrategy),
+    // Plans from before 2026-12-22 have none.
+    testedBy: (Array.isArray(stored.testedBy) ? stored.testedBy : []).map((entry: { file?: string; answer?: string; tests?: unknown }) => {
+      const found = strings(entry.tests).join(", ");
+      return `${entry.file}: ${found || ({ "no test": "no test reaches it", "nothing to test": "nothing to test" }[entry.answer ?? ""] ?? "the plan could not tell")}`;
+    }),
     // Shown as a diff; `note` is the one-line form a comment on it quotes.
     testsToChange: (Array.isArray(stored.testsToChange) ? stored.testsToChange : []).map((change: { file?: string; line?: number; text?: string; expect?: string }) => {
       const [where, before, after] = [`${change.file} line ${change.line}`, String(change.text).trim(), String(change.expect).trim()];
@@ -402,7 +407,7 @@ export const planParts = (plan: Run["plans"][number]) => {
 const TASK_HELP: Record<string, string> = {
   "bug fix": "The code gives a wrong result. A new test must fail because of the bug before the code changes, and pass after.",
   feature: "The ticket asks for something new. The change must come with a test of the new behaviour, or say why no test can show it.",
-  refactor: "The code gets a different structure, and every result must stay exactly as it was.",
+  refactor: "The code gets a different structure, and every result must stay exactly as it was. Tests of what the code does today must pass before it changes, and again after.",
   upgrade: "A dependency or tool moves to another version, and the build and every check must stay green.",
   "tests or docs": "Only tests and the files this plan names may change. The program itself stays as it is.",
 };

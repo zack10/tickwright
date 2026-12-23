@@ -129,6 +129,7 @@ export const PlanView = ({ plans, taskType, canComment, notes, onNote }: { plans
       <Section title="Questions for you"part="question" numbered items={parts.questions} {...common} />
       <Section title="What it should do" part="example" numbered items={parts.examples} {...common} />
       <Section title="Files it expects to change" part="file" numbered={false} items={parts.files} mono {...common} />
+      <Section title="Existing tests of that code" part="existing tests" numbered={false} items={parts.testedBy} {...common} />
       <Section title="How it will be tested" part="test strategy" numbered items={parts.tests} {...common} />
       <TestChanges changes={parts.testsToChange} {...common} />
       {open && <p className="muted">Comments are sent together when you choose Request changes.</p>}

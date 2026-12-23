@@ -5,7 +5,7 @@ import { sourceControlFor } from "../../integrations/sourceControl";
 import { renderExecutionPrompt } from "../../prompts";
 import { NonRetryableError } from "../../utils/safeError";
 import { submitPlan, ticketOf } from "../executionService";
-import { ToolContext } from "../sandbox/tools";
+import { FileTests, ToolContext } from "../sandbox/tools";
 import { TaskType, isTaskType, taskTypeForPlanner } from "../taskTypes";
 import {
   PlanVerification,
@@ -38,6 +38,8 @@ export interface AgentPlan {
   requirements: string[];
   /** Existing test lines the change makes wrong; approving the plan lets the run change these and no others (limitation 31). */
   testsToChange: TestLineChange[];
+  /** Which existing tests reach each file the plan changes, as the planner found; the person corrects it (row 127). */
+  testedBy: FileTests[];
   /**
    * The kind of task the planner proposes, approved with the plan; null when a label set it
    * (Execution.taskType, which wins) or the planner was not sure. Kept here and not copied to the
@@ -54,6 +56,19 @@ const strings = (value: unknown) =>
   Array.isArray(value)
     ? value.filter((item): item is string => typeof item === "string" && item.trim() !== "").map((item) => item.trim())
     : [];
+
+const ANSWERS: ReadonlyArray<FileTests["answer"]> = ["tests", "no test", "nothing to test", "not said"];
+const testedByOf = (value: unknown): FileTests[] =>
+  Array.isArray(value)
+    ? value.flatMap((entry: Partial<FileTests> | null) =>
+        typeof entry?.file === "string" && ANSWERS.includes(entry.answer as FileTests["answer"])
+          ? [{ file: entry.file, answer: entry.answer as FileTests["answer"], tests: strings(entry.tests) }]
+          : [],
+      )
+    : [];
+
+/** The files of a plan whose code no existing test reaches. */
+export const untestedFiles = (plan: Pick<AgentPlan, "testedBy">) => plan.testedBy.filter((entry) => entry.answer === "no test").map((entry) => entry.file);
 
 const proposedType = (value: { taskType?: unknown; taskTypeReason?: unknown } | null | undefined): Pick<AgentPlan, "taskType" | "taskTypeReason"> =>
   isTaskType(value?.taskType)
@@ -74,6 +89,7 @@ export const planFromReply = (parsed: Record<string, unknown>, title: string): A
   testStrategy: strings(parsed.testStrategy),
   requirements: [],
   testsToChange: testChangesOf(parsed.testsToChange),
+  testedBy: testedByOf(parsed.testedBy),
   ...proposedType(parsed),
 });
 
@@ -95,6 +111,7 @@ export const storedPlan = (plan: Plan & { tasks: PlanTask[] }): AgentPlan => {
     testStrategy: strings(written?.testStrategy),
     requirements: strings(written?.requirements),
     testsToChange: testChangesOf(written?.testsToChange),
+    testedBy: testedByOf(written?.testedBy),
     ...proposedType(written),
   };
 };
@@ -250,7 +267,7 @@ export const planExecution = async (executionId: string): Promise<PlanningOutcom
     const written = { ...requireExamples(planFromReply(reply, workItem.title)), requirements };
     // A label wins over whatever the planner proposed.
     const plan = execution.taskType ? { ...written, ...proposedType(null) } : written;
-    const coverage = testCoverage(toolchain, await trackedFiles(executionId), fsRepoFiles(root), plan.filesToEdit);
+    const coverage = testCoverage(toolchain, await trackedFiles(executionId), untestedFiles(plan));
     const submitted = await submitPlan(executionId, {
       summary: plan.summary,
       acceptanceCriteria: plan.expectedBehaviour.length ? plan.expectedBehaviour : [workItem.description || workItem.title],

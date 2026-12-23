@@ -887,7 +887,13 @@ export const withPartialChange = async <T>(id: string, keep: (file: string) => b
   const saved = { full: path.join(workspacePath(id), ".git", "tickwright-full.diff"), partial: path.join(workspacePath(id), ".git", "tickwright-partial.diff") };
   await fs.writeFile(saved.full, full, "utf8");
   await fs.writeFile(saved.partial, partial, "utf8");
+  // A check run in between hides what it writes from diffs (keepOutputOutOfDiffs). Were a file of the change among
+  // them (a cache the agent's own command left), it could be neither cleaned nor put back.
+  const excludeFile = path.join(workspacePath(id), ".git", "info", "exclude");
+  const excluded = await fs.readFile(excludeFile, "utf8").catch(() => "");
   const restore = async () => {
+    await fs.mkdir(path.dirname(excludeFile), { recursive: true });
+    await fs.writeFile(excludeFile, excluded, "utf8");
     await resetWorkspace(id);
     if (full) await runDocker(id, [...SAFE_GIT_ARGS, "apply", "--binary", ".git/tickwright-full.diff"]);
     if ((await gitDiff(id)) !== full) throw new Error("The change did not come back exactly after running tests without it; nothing from this workspace may be published");
@@ -1119,6 +1125,28 @@ export const describeFlaky = (verification: unknown) => {
   return `**Failed once, then passed:** ${names.join(", ")}. ${names.length > 1 ? "These checks" : "This check"} passed on the unmodified code and passed again on a second run, so the failure looks random. Check it isn't something this change made intermittent (timing, order, shared state) before approving.`;
 };
 
+/** What verification found about the tests of today's behaviour: shown on the old code and the new, or why not. */
+export interface RecordedProof {
+  files: string[];
+  commands: string[];
+  proven: boolean;
+  why?: string;
+  /** Files that lost lines since they were recorded; the recorded copy was run, and the person compares. */
+  altered?: string[];
+}
+
+/** For the reviewer and the person: what the tests of today's behaviour showed. */
+export const describeRecordedTests = (verification: unknown) => {
+  const { recordedTests: proof } = (verification ?? {}) as { recordedTests?: RecordedProof };
+  if (!proof) return "";
+  const note = proof.altered?.length
+    ? ` Lines of ${proof.altered.join(", ")} were changed after it first passed (a formatter does this too), so this extra run used the copy from then; the checks ran the file as it is in this change. Compare the two if the test may have become weaker.`
+    : "";
+  return (proof.proven
+    ? `**Tests of what must stay the same:** ${proof.files.join(", ")}, written before the change, passed on the old code and pass with the change. This was an extra run: the checks ran on the whole change, with every test file in it, the ones added later too.`
+    : `**Not shown that results stay the same:** ${proof.files.join(", ")} was written to show it, but ${proof.why}. Check by hand what must not change.`) + note;
+};
+
 /** What a verification proved, for the PR body: which checks passed, which already failed, and which did not exist. */
 export const describeVerification = (verification: unknown) => {
   const { checksRun, results } = (verification ?? {}) as {
@@ -1147,6 +1175,8 @@ export const describeVerification = (verification: unknown) => {
   // Unverified already says nothing was run.
   const coverageNote = checksRun ?? ran.length ? describeTestCoverage(coverage) : "";
   if (coverageNote) lines.push(coverageNote);
+  const recordedNote = describeRecordedTests(verification);
+  if (recordedNote) lines.push(recordedNote);
   if (unavailable.length) lines.push(`Not available in this repository: ${unavailable.join(", ")}.`);
   const { changedTests = [], unprovenTests = [] } = (verification ?? {}) as { changedTests?: { file: string; line: number }[]; unprovenTests?: string[] };
   if (changedTests.length) {

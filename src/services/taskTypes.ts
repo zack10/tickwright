@@ -17,6 +17,12 @@ export interface TaskTypeRules {
   needsNewTest: boolean;
   /** Files other than tests may change only when the approved plan names them. */
   plannedFilesOnly: boolean;
+  /**
+   * Tests of what the code does today pass on it before it may change (limitation 19): of 61 benchmark refactors 56 wrote
+   * a test first and none had passed on the old code. Only where every result must stay: a feature recorded as "today's
+   * behaviour" the error its ticket asks to remove, and the right change then failed it (go/07, 3 attempts instead of 1.7).
+   */
+  recordsBehaviour: boolean;
 }
 
 const RULES: Record<TaskType, TaskTypeRules> = {
@@ -26,6 +32,7 @@ const RULES: Record<TaskType, TaskTypeRules> = {
     failingTestFirst: true,
     needsNewTest: false,
     plannedFilesOnly: false,
+    recordsBehaviour: false,
   },
   feature: {
     meaning: "the ticket asks for behaviour the code was never meant to have",
@@ -34,6 +41,7 @@ const RULES: Record<TaskType, TaskTypeRules> = {
     failingTestFirst: false,
     needsNewTest: true,
     plannedFilesOnly: false,
+    recordsBehaviour: false,
   },
   refactor: {
     meaning: "the ticket asks for a different structure and says or implies that no result changes",
@@ -42,6 +50,7 @@ const RULES: Record<TaskType, TaskTypeRules> = {
     failingTestFirst: false,
     needsNewTest: false,
     plannedFilesOnly: false,
+    recordsBehaviour: true,
   },
   upgrade: {
     meaning: "the ticket asks to move a dependency, tool or language to another version",
@@ -49,6 +58,7 @@ const RULES: Record<TaskType, TaskTypeRules> = {
     failingTestFirst: false,
     needsNewTest: false,
     plannedFilesOnly: false,
+    recordsBehaviour: false,
   },
   "tests or docs": {
     meaning: "the ticket asks only for tests, documentation or comments, and the program itself stays as it is",
@@ -57,6 +67,7 @@ const RULES: Record<TaskType, TaskTypeRules> = {
     failingTestFirst: false,
     needsNewTest: false,
     plannedFilesOnly: true,
+    recordsBehaviour: false,
   },
 };
 
@@ -67,6 +78,7 @@ const CHANGE: TaskTypeRules = {
   failingTestFirst: true,
   needsNewTest: false,
   plannedFilesOnly: false,
+  recordsBehaviour: false,
 };
 
 export const taskTypeRules = (taskType: string | null | undefined) => (isTaskType(taskType) ? RULES[taskType] : CHANGE);

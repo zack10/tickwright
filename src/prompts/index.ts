@@ -12,10 +12,10 @@ export const EXECUTION_PROMPTS = {
   planner: "planner.v9",
   requirements: "requirements.v1",
   implement: "implement.v2",
-  agent: "agent.v11",
+  agent: "agent.v12",
   analyze: "analyze.v4",
   review: "review.v6",
-  reviewer: "reviewer.v16",
+  reviewer: "reviewer.v17",
   discover: "discover.v4",
   fileFormat: "file-format.v1",
   // Added to the ticket of a follow-up round, so every prompt of the run reads the feedback.

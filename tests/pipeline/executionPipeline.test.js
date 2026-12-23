@@ -118,7 +118,9 @@ const scriptedReply = (body) => {
         () => call("run_check", { check: "test" }),
         // Refused once in the first attempt, whose recorded test is gone.
         () => call("finish", { status: "done", summary: "Done." }),
-        () => call("finish", { status: "done", summary: "add() uses combine(). The plan said add(5, 3) is 8; the code gives 2, so the test expects 2." }),
+        () => call("finish", { status: "done", summary: "add() uses combine(). The plan said add(5, 3) is 8; the code gives 2, so the test expects 2.", cases: [{ case: 1, test: "five and three", file: "test/keep.test.js", reason: "The plan's 8 is wrong: the code gives 2." }] }),
+        // Refused once more in that attempt: the test it names for the plan's example is not there (row 65).
+        () => call("finish", { status: "done", summary: "add() uses combine(). The plan said add(5, 3) is 8; the code gives 2, so the test expects 2.", cases: [{ case: 1, test: "five and three", file: "test/keep.test.js", reason: "The plan's 8 is wrong: the code gives 2." }] }),
       ];
       if (steps[done]) return steps[done]();
     }
@@ -277,7 +279,7 @@ const scriptedReply = (body) => {
           ? call("edit_file", { path: "test/same.test.js", oldText: "add(0, 0), 0)", newText: "add(0, 0), 0.0)" })
           : call("read_file", { path: "test/same.test.js" }),
       () => call("run_check", { check: "test" }),
-      () => call("finish", { status: "done", summary: "add() returns the sum; test/sum.test.js shows it." }),
+      () => call("finish", { status: "done", summary: "add() returns the sum; test/sum.test.js shows it.", cases: [{ case: 1, test: "two plus three is five", file: "test/sum.test.js" }] }),
     ];
     if (steps[done]) return steps[done]();
   }
@@ -807,6 +809,7 @@ test("a ticket goes from the tracker to a completed draft PR through every stage
   assert.match(JSON.stringify(edits[2].output), /Fix the change, not the test/);
   const review = model.prompts.findLast((text) => text.includes(REFACTOR_TITLE) && text.includes("What verification ran on this change"));
   assert.match(review, /the tests in test\/keep\.test\.js, as they were just before the code changed, passed on the old code and pass with the change\.[^\n]* Lines of test\/keep\.test\.js were changed after it first passed/);
+  assert.match(review, /-> test "five and three" in test\/keep\.test\.js; the agent adds: The plan's 8 is wrong/);
   const refactorDiff = fs.readFileSync((await prisma.artifact.findFirstOrThrow({ where: { executionId: refactor.id, type: "DIFF" } })).storagePath, "utf8");
   assert.match(refactorDiff, /\+exports\.add = combine;/, "the change came back whole after the run on the old code");
   assert.match(refactorDiff, /\+test\("five and three", \(\) => assert\.ok\(add\(5, 3\)\)\);/, "with the agent's own version of the test, not the copy that was run");

@@ -24,6 +24,9 @@ Prompt files keep their own versions (`src/prompts/execution/*.vN.md`).
 
 ### Changed
 
+- **The agent accounts for every case before it finishes.** For each example in the plan, and each case a review found untested, it names the test that checks it or says why there is none. The reviewer checks that list case by case, so fewer changes should be sent back only for a missing test, and the agent is no longer made to write needless tests of code a review happened to name.
+- **A mistake in a plan's example no longer decides against the ticket.** When an example in the approved plan contradicts what the ticket says, the agent follows the ticket and says so, and the reviewer tells you instead of sending a right change back.
+- **A refused edit of an existing test says which line it would drop,** so the agent can correct the edit instead of starting a new test file.
 - **Tests go in your project's own test files.** The agent adds its tests to the test file that already covers the code, and creates a new one only when none fits. Before, it nearly always created a new file. Existing test lines stay locked: they change only where the plan you approved says so.
 - **Plans say which existing tests reach the code they change.** This replaces the "No test names this file" warning, which was wrong for code tested through its callers and for documentation. You can correct the answer with the plan.
 - **Each kind of task has its own colour.** The Task chip on a run's plan is coloured by kind (bug fix, feature, refactor, upgrade, tests or docs), so you can tell them apart at a glance; a plain change stays grey.

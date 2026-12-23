@@ -3,7 +3,7 @@ import path from "node:path";
 import { z } from "zod";
 import { config } from "../../config";
 import { findSymlink, isGitPath, resolveInsideRoot } from "../../utils/safePath";
-import { DEFAULT_MAX_TEST_CHANGE_LINES, TestLineChange, checkPlannedFiles, isLine, isProtectedPath, addedLines, onlyAddsLines, withoutApprovedLines } from "../agentGraph/repoPolicy";
+import { DEFAULT_MAX_TEST_CHANGE_LINES, TestLineChange, checkPlannedFiles, isLine, isProtectedPath, addedLines, droppedLine, onlyAddsLines, withoutApprovedLines } from "../agentGraph/repoPolicy";
 import { ToolDefinition } from "../llm/types";
 import { TASK_TYPES } from "../taskTypes";
 import { SandboxResult } from "../workspaceService";
@@ -41,8 +41,8 @@ export interface ToolContext {
   limits?: Partial<ToolOutputLimits> & { checkTimeoutSeconds?: number; maxFileBytes?: number; maxTestChangeLines?: number };
   /** Checks that failed on the unmodified code, with the end of that output. */
   failingBefore?: Record<string, string>;
-  /** Tests the last review asked for; finish(done) waits until the test files use their names. */
-  requestedTests?: RequestedTests;
+  /** What must be shown to hold; finish(done) names the test of each, or why there is none. */
+  cases?: Cases;
   /** The run's new and changed test files, repository-relative. */
   changedTestFiles?: () => Promise<string[]>;
   /** Every file the run changed so far, repository-relative. */
@@ -89,16 +89,24 @@ export interface RequestedTest {
 }
 
 /**
- * The reviewer named the missing tests and the agent's next attempt rewrote
- * the same ones (csv cards 2 and 4, limitation 65), so finish checks for them.
+ * The cases finish(done) accounts for (limitation 65): the approved plan's
+ * examples, then the tests the last review asked for, numbered from 1.
  */
-export interface RequestedTests {
-  tests: RequestedTest[];
-  /** How often finish was refused for them; after MAX_TEST_REQUEST_REFUSALS it lets the run go on. */
-  refusals: number;
-  /** What was still missing when finish let the run go on, for the reviewer. */
-  unmet?: string[];
+export interface Cases {
+  list: Array<{ text: string; /** Names the last review said a test for it must use. */ mustReach?: string[] }>;
+  /** finish was refused for them once; it is not refused again. */
+  refused?: boolean;
+  /** The agent's answers when finish was accepted, for the reviewer. */
+  report?: string;
 }
+
+/** The numbered cases as the agent's prompt gives them. */
+export const describeCases = (cases: Cases | undefined) =>
+  cases?.list.length
+    ? cases.list
+        .map((item, index) => `${index + 1}. ${item.text.slice(0, MAX_CASE_CHARS)}${item.mustReach ? ` (the last review found no test for this; a test of it uses ${item.mustReach.join(", ")})` : ""}`)
+        .join("\n")
+    : "None: leave cases out when you call finish.";
 
 /**
  * The ticket's stated requirements, in its own words (limitation 64): 5 of 5
@@ -377,6 +385,20 @@ export const SANDBOX_TOOLS: ToolDefinition[] = [
       properties: {
         status: { type: "string", enum: ["done", "blocked"] },
         summary: { type: "string", description: "What was changed, or why the ticket is blocked" },
+        cases: {
+          type: "array",
+          description: 'With status "done": one entry for each of the numbered "Cases to account for", with test and file, or with reason. Leave it out when there are none',
+          items: {
+            type: "object",
+            properties: {
+              case: { type: "integer", description: "The case's number" },
+              test: { type: "string", description: "The name of the test that checks this case, as written in its file; a test the project already had counts" },
+              file: { type: "string", description: "The file that test is in" },
+              reason: { type: "string", description: "Why no test checks this case, when none does; or, beside a test, how the plan's example contradicts the ticket" },
+            },
+            required: ["case"],
+          },
+        },
       },
       required: ["status", "summary"],
     },
@@ -433,6 +455,10 @@ const reviewCheck = (other: string[]) =>
 // 0 or null means "none": `"question": 0` refused a whole plan twice (row 83, e7c759ab and 9ffdfc72).
 const noneOrNumber = z.number().int().nonnegative().nullish().transform((n) => n || undefined);
 
+const caseText = z.string().trim().transform((text) => text.slice(0, 500)).nullish().catch(undefined);
+const CASE_ANSWER = z.object({ case: z.coerce.number().int().positive(), test: caseText, file: caseText, reason: caseText });
+const MAX_CASE_CHARS = 300;
+
 const ARGS = {
   list_files: z.object({ path: z.string().optional() }),
   read_file: z.object({
@@ -455,7 +481,8 @@ const ARGS = {
     test: z.string().trim().min(1).max(300).optional(),
     command: z.string().trim().min(1).max(1000).optional(),
   }),
-  finish: z.object({ status: z.enum(["done", "blocked"]), summary: z.string().min(1) }),
+  // cases is read entry by entry (CASE_ANSWER): a badly filled list must not cost the finish itself.
+  finish: z.object({ status: z.enum(["done", "blocked"]), summary: z.string().min(1), cases: z.array(z.unknown()).default([]).catch([]) }),
   submit_plan: z.object({
     summary: z.string().trim().min(1),
     // Anything else, "change" included, is no type: a guess must never cost the plan (row 83).
@@ -847,10 +874,13 @@ const editFile = async (ctx: ToolContext, args: z.infer<typeof ARGS.edit_file>) 
   }
   if (exists && testFile && ctx.isBaseFile(file)) {
     const base = ctx.baseContent ? await ctx.baseContent(file) : fs.readFileSync(target.fullPath, "utf8");
-    if (!onlyAddsLines(withoutApprovedLines(base, file, ctx.approvedTestLines ?? []), content))
+    const locked = withoutApprovedLines(base, file, ctx.approvedTestLines ?? []);
+    if (!onlyAddsLines(locked, content)) {
+      const lost = droppedLine(locked, fs.readFileSync(target.fullPath, "utf8"), content);
       return denied(
-        `"${file}" is an existing test file: you may add lines to it (for example to add your new test to the project's list of tests), but the lines it had before your change cannot be changed or removed, except those the approved plan lists under testsToChange. Add whole new tests on new lines, and an import on its own line; do not extend a line, list or table row that is already there. If that cannot work in this file, use a new test file.`,
+        `"${file}" is an existing test file: you may add lines to it (for example to add your new test to the project's list of tests), but the lines it had before your change cannot be changed or removed, except those the approved plan lists under testsToChange.${lost ? ` This edit changes or removes line ${lost.line}, ${lost.text.trim() ? `"${lost.text.slice(0, 200)}"` : "a blank line"}: keep that line exactly as it is and make the edit in this file again.` : ""} Add whole new tests on new lines, and an import on its own line; do not extend a line, list or table row that is already there. Only if that cannot work in this file, use a new test file.`,
       );
+    }
   }
   const recorded = ctx.behaviour?.recorded;
   if (recorded && recorded.files[file] !== undefined) {
@@ -1001,8 +1031,6 @@ const missingNewTest = async (ctx: ToolContext) => {
   return "Not finished: this ticket adds behaviour and no test checks it. Add tests for the cases the ticket and the plan name, on new lines of the test file that covers that code or in a new one when none does, run them, then call finish again. If no test can show this change, call skip_reproduction with the reason first.";
 };
 
-export const MAX_TEST_REQUEST_REFUSALS = 2;
-
 /** The run's new and changed test files' text, joined. */
 const changedTestText = async (ctx: ToolContext) => {
   const contents: string[] = [];
@@ -1051,36 +1079,52 @@ const usesName = (text: string, words: Set<string>, name: string) => {
 };
 const WORD = /[\p{L}\p{N}_]+/gu;
 
+/** What is wrong with the agent's answer for one case; "" when it names a test that is there, or gives a reason. */
+const caseProblem = (ctx: ToolContext, answer: z.infer<typeof CASE_ANSWER> | undefined) => {
+  if (!answer?.test) return answer?.reason ? "" : "name the test that checks it, or give the reason there is none";
+  if (!answer.file) return `say which file "${answer.test}" is in`;
+  const target = checkPath(ctx, answer.file);
+  if (typeof target === "string") return target;
+  if (!fs.existsSync(target.fullPath) || !fs.statSync(target.fullPath).isFile()) return `there is no file "${answer.file}"`;
+  const text = fs.readFileSync(target.fullPath, "utf8");
+  // Any file, not only test files: some languages keep tests beside the code.
+  return usesName(text, new Set(text.match(WORD)), answer.test) ? "" : `"${answer.file}" has no test "${answer.test}"`;
+};
+
 /**
- * finish(done) waits until the added tests use every name the last review
- * said a missing test must reach. A name match, not coverage: the reviewer
- * still judges the tests. After MAX_TEST_REQUEST_REFUSALS the run goes on, so
- * a name the reviewer got wrong cannot hold it, and the reviewer is told.
- * One refusal is enough when every case has a test using one of its names:
- * the others may be code that test reaches without naming it.
+ * finish(done) accounts for every case: the test that checks it, or why there is none. In 226 of the 341 reviews that
+ * rejected a change in December 2026 an untested case was the only main code check that failed. Refused once, with
+ * every gap together; then the run goes on and the reviewer reads the list, so a model that cannot fill it in never gets stuck.
  */
-const missingRequestedTests = async (ctx: ToolContext) => {
-  const request = ctx.requestedTests;
-  if (!request?.tests.length || !ctx.changedTestFiles) return "";
-  const text = await addedTestText(ctx);
-  const words = new Set(text.match(WORD));
-  const missing = request.tests
-    .map((test) => {
-      const names = test.mustReach.filter((name) => !usesName(text, words, name));
-      return { case: test.case, names, partly: names.length < test.mustReach.length };
-    })
-    .filter((test) => test.names.length > 0);
-  if (!missing.length) {
-    request.unmet = undefined;
-    return "";
+const accountForCases = async (ctx: ToolContext, given: unknown[]) => {
+  const cases = ctx.cases;
+  // A finish that changed nothing has no tests to name.
+  if (!cases?.list.length || (ctx.changedFiles && !(await ctx.changedFiles()).length)) return "";
+  const answers = new Map(given.flatMap((entry) => {
+    const { data } = CASE_ANSWER.safeParse(entry);
+    return data ? [[data.case, data] as const] : [];
+  }));
+  const added = await addedTestText(ctx);
+  const words = new Set(added.match(WORD));
+  const gaps: string[] = [];
+  const report = cases.list.map((item, index) => {
+    const answer = answers.get(index + 1);
+    const problem = caseProblem(ctx, answer);
+    const line = `${index + 1}. ${item.text.slice(0, MAX_CASE_CHARS)}`;
+    if (problem) gaps.push(`${line}\n   -> ${problem}`);
+    // Names, not coverage, so a note and no refusal: good tests reach code without naming it (8fd85149).
+    const unnamed = (item.mustReach ?? []).filter((name) => !usesName(added, words, name));
+    return [
+      `${line}\n   -> ${problem ? `not accounted for: ${problem}` : answer?.test ? `test "${answer.test}" in ${answer.file}${answer.reason ? `; the agent adds: ${answer.reason}` : ""}` : `no test: ${answer?.reason}`}`,
+      ...(unnamed.length ? [`   Asked for by the last review, and no added test names ${unnamed.join(", ")}: check whether one reaches it through other code.`] : []),
+    ].join("\n");
+  });
+  if (gaps.length && !cases.refused) {
+    cases.refused = true;
+    return `Not finished: these cases are not accounted for:\n${gaps.join("\n")}\nCall finish again with one entry in cases for every numbered case, the ones not listed here too. Where a test already checks a case, one the project had before included, name it: do not write a copy. Where none does, write it and see it pass first. Where no test can show a case, give the reason.`;
   }
-  const lines = missing.map((test) => `- ${test.case}: no test you added uses ${test.names.join(", ")}`);
-  if (request.refusals >= (missing.every((test) => test.partly) ? 1 : MAX_TEST_REQUEST_REFUSALS)) {
-    request.unmet = lines;
-    return "";
-  }
-  request.refusals += 1;
-  return `Not finished: the last review rejected the change because these cases have no test, and the tests you added do not use all the code it named:\n${lines.join("\n")}\nWrite tests that call that code for each case (on new lines of the test file that covers it, or in a new one when none does), run them and see them pass, then call finish again. If a test you added already runs that code through other code, do not write another copy of it: call finish again and name that test in the summary. If a case cannot be tested, call finish with status blocked and say why.`;
+  cases.report = `The agent's list of cases (its claim, not proof):\n${report.join("\n")}`;
+  return "";
 };
 
 const runCheck = async (ctx: ToolContext, args: z.infer<typeof ARGS.run_check>) => {
@@ -1263,9 +1307,9 @@ export const executeTool = async (
         return submitPlan(ctx, parsed.data as z.infer<typeof ARGS.submit_plan>);
       default: {
         const args = parsed.data as z.infer<typeof ARGS.finish>;
-        const refusal = args.status === "done" ? unconfirmedTest(ctx) || missingRecordedFile(ctx) || (await missingNewTest(ctx)) || (await missingRequestedTests(ctx)) : "";
+        const refusal = args.status === "done" ? unconfirmedTest(ctx) || missingRecordedFile(ctx) || (await missingNewTest(ctx)) || (await accountForCases(ctx, args.cases)) : "";
         if (refusal) return failed(refusal);
-        return { ...completed(`Finished (${args.status}).`), finish: args };
+        return { ...completed(`Finished (${args.status}).`), finish: { status: args.status, summary: args.summary } };
       }
     }
   } catch (error) {

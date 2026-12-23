@@ -365,7 +365,7 @@ test("code can change only after a new test has failed, or with a reason to skip
 
   const first = await run(ctx, "edit_file", fix);
   assert.equal(first.status, "DENIED");
-  assert.match(first.output, /add a test in a new test file.*see it fail/);
+  assert.match(first.output, /add a test, in the project's test file for that code or in a new one when there is none.*see it fail/);
   // A failing check without a new test proves nothing.
   await run(ctx, "run_check", { check: "test" });
   assert.equal((await run(ctx, "edit_file", fix)).status, "DENIED");
@@ -748,7 +748,7 @@ test("after a review names missing tests, finish waits until the test files use 
 
   const first = await run(ctx, "finish", { status: "done", summary: "s" });
   assert.equal(first.status, "FAILED");
-  assert.match(first.output, /report\.json errors: no test file uses RunReporter, render/);
+  assert.match(first.output, /report\.json errors: no test you added uses RunReporter, render/);
   assert.equal((await run(ctx, "finish", { status: "blocked", summary: "cannot test it" })).status, "COMPLETED", "blocked is never held");
 
   fs.writeFileSync(path.join(root, "tests/report.test.js"), "new RunReporter().render(failure);\n");
@@ -766,7 +766,7 @@ test("a requested name no test uses stops holding finish after two refusals, and
   assert.equal((await run(ctx, "finish", { status: "done", summary: "s" })).status, "FAILED");
   assert.equal((await run(ctx, "finish", { status: "done", summary: "s" })).status, "FAILED");
   assert.equal((await run(ctx, "finish", { status: "done", summary: "s" })).status, "COMPLETED");
-  assert.deepEqual(ctx.requestedTests.unmet, ["- CLI log: no test file uses CommandLineRunner"]);
+  assert.deepEqual(ctx.requestedTests.unmet, ["- CLI log: no test you added uses CommandLineRunner"]);
 });
 
 test("a rejecting verdict carries the missing tests it names; an approving one carries none", async (t) => {
@@ -862,7 +862,7 @@ test("code waits until a new test of today's behaviour has passed on it, and the
   assert.match((await command("node tests/keep.test.js")).output, /expect what the code gives/);
   assert.equal((await edit(...CODE)).status, "DENIED", "a failing test records nothing");
   answer.exitCode = 0;
-  assert.match((await command("node --version")).output, /does not name your new test file/);
+  assert.match((await command("node --version")).output, /does not name the test file you added to/);
   assert.equal((await edit(...CODE)).status, "DENIED");
   assert.match((await command("node tests/keep.test.js")).output, /Recorded: tests\/keep\.test\.js passes/);
 
@@ -882,12 +882,23 @@ test("code waits until a new test of today's behaviour has passed on it, and the
   assert.equal(ctx.behaviour.recorded.files["tests/keep.test.js"], "keeps(3)\n", "what passed on the old code is what is kept");
 });
 
-test("a check records every new test file, and the test files it also needs are kept beside them", async (t) => {
-  const { ctx, edit } = recording(t);
-  await edit("tests/keep.test.js", "", "keeps(2)\n");
-  await edit("tests/math.test.js", "// existing test\n", "// existing test\n// keep\n");
-  await run(ctx, "run_check", { check: "test" });
-  assert.deepEqual(ctx.behaviour.recorded, { files: { "tests/keep.test.js": "keeps(2)\n" }, beside: { "tests/math.test.js": "// existing test\n// keep\n" }, commands: [], checks: ["test"] });
+// Row 132: tests go in the project's own test file. "// existing test" is what tests/math.test.js holds at the base.
+const EXISTING = "tests/math.test.js";
+const inExisting = (t, over) => recording(t, { baseContent: async () => "// existing test\n", ...over });
+
+test("a check records every test file added to; a command records those it names and keeps the others beside them", async (t) => {
+  const start = async () => {
+    const made = inExisting(t);
+    await made.edit("tests/keep.test.js", "", "keeps(2)\n");
+    await made.edit(EXISTING, "// existing test\n", "// existing test\n// keep\n");
+    return made;
+  };
+  const checked = await start();
+  await run(checked.ctx, "run_check", { check: "test" });
+  assert.deepEqual(checked.ctx.behaviour.recorded, { files: { "tests/keep.test.js": "keeps(2)\n", [EXISTING]: "// existing test\n// keep\n" }, beside: {}, commands: [], checks: ["test"] });
+  const named = await start();
+  await named.command("node tests/keep.test.js");
+  assert.deepEqual(named.ctx.behaviour.recorded, { files: { "tests/keep.test.js": "keeps(2)\n" }, beside: { [EXISTING]: "// existing test\n// keep\n" }, commands: ["node tests/keep.test.js"], checks: [] });
 });
 
 test("nothing is recorded once a command has changed the code", async (t) => {
@@ -958,6 +969,89 @@ test("a refused change to a recorded test's import says to add a line beside it,
   assert.match(refused.output, /needs another import, add it as a new line next to the others/);
   assert.equal((await edit("tests/keep.test.js", "use old\n", "use old\nuse added\n")).status, "COMPLETED");
   assert.equal(fs.readFileSync(path.join(root, "tests/keep.test.js"), "utf8"), "use old\nuse added\n\nkeeps(2)\n");
+});
+
+test("tests added to an existing test file are recorded, and its old lines and the new ones only gain lines", async (t) => {
+  const { ctx, edit, command } = inExisting(t);
+  assert.equal((await edit(EXISTING, "// existing test\n", "// existing test\nkeeps(2)\n")).status, "COMPLETED");
+  assert.match((await command("node tests/math.test.js")).output, /\[Recorded: tests\/math\.test\.js passes/);
+  assert.equal(ctx.behaviour.recorded.files[EXISTING], "// existing test\nkeeps(2)\n");
+  assert.equal((await edit(...CODE)).status, "COMPLETED");
+  assert.equal((await edit(EXISTING, "keeps(2)", "keeps(3)")).status, "DENIED");
+  assert.equal((await edit(EXISTING, "// existing test\n", "// existing test\nuse added\n")).status, "COMPLETED");
+});
+
+test("an existing test file with nothing added but blank lines records nothing", async (t) => {
+  const { ctx, edit, command } = inExisting(t);
+  await edit(EXISTING, "// existing test\n", "// existing test\n\n  \n");
+  assert.doesNotMatch((await command("node tests/math.test.js")).output, /Recorded: /);
+  assert.equal(ctx.behaviour.recorded, undefined);
+  assert.equal((await edit(...CODE)).status, "DENIED");
+});
+
+test("a test file whose lines the plan changes is not recorded, as its copy would fail the right change; another file is", async (t) => {
+  const { ctx, edit, command } = inExisting(t, { approvedTestLines: [{ file: EXISTING, line: 1, text: "// existing test", expect: "x" }] });
+  await edit(EXISTING, "// existing test\n", "// existing test\nkeeps(2)\n");
+  assert.match((await command("node tests/math.test.js")).output, /the approved plan changes lines of tests\/math\.test\.js.*in another test file/);
+  assert.equal((await edit(...CODE)).status, "DENIED");
+  await edit("tests/keep.test.js", "", "keeps(2)\n");
+  assert.match((await run(ctx, "run_check", { check: "test" })).output, /\[Recorded: tests\/keep\.test\.js passes/);
+  assert.deepEqual(Object.keys(ctx.behaviour.recorded.files), ["tests/keep.test.js"]);
+  assert.equal((await edit(EXISTING, "// existing test\n", "// changed as approved\n")).status, "COMPLETED");
+});
+
+test("a failing run on the unchanged code says to use a new file when the tests already there fail too", async (t) => {
+  const { answer, edit, command } = inExisting(t);
+  await edit(EXISTING, "// existing test\n", "// existing test\nkeeps(2)\n");
+  answer.exitCode = 1;
+  assert.match((await command("node tests/math.test.js")).output, /tests that were in that file before fail too, or cannot run here, put yours in a new test file/);
+});
+
+test("a case the reviewer asked for is not covered by what an existing test file already said", async (t) => {
+  const { ctx, root } = workspace(t, {
+    requestedTests: { tests: [{ case: "negative", mustReach: ["add"] }], refusals: 0 },
+    changedTestFiles: async () => [EXISTING],
+    baseContent: async () => "add(1, 2)\n",
+  });
+  fs.writeFileSync(path.join(root, EXISTING), "add(1, 2)\nother(1)\n");
+  assert.equal((await run(ctx, "finish", { status: "done", summary: "s" })).status, "FAILED");
+  fs.writeFileSync(path.join(root, EXISTING), "add(1, 2)\nother(1)\nadd(-1, 2)\n");
+  assert.equal((await run(ctx, "finish", { status: "done", summary: "s" })).status, "COMPLETED");
+});
+
+test("a changed test line is judged without the tests added around it, which could hide that it was weakened", (t) => {
+  const { withoutAddedHunks } = require("../dist/services/workspaceService");
+  const { execFileSync } = require("node:child_process");
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "hunks-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const judged = (base, next) => {
+    fs.writeFileSync(path.join(dir, "a"), base);
+    fs.writeFileSync(path.join(dir, "b"), next);
+    let diff = "";
+    try {
+      execFileSync("git", ["-c", "core.autocrlf=false", "diff", "--no-index", "-U0", "a", "b"], { cwd: dir, stdio: ["ignore", "pipe", "ignore"] });
+    } catch (error) {
+      diff = error.stdout.toString();
+    }
+    return withoutAddedHunks(base, diff);
+  };
+  assert.equal(judged("use\none(1)\ntwo(2)\n", "use\nuse more\none(1)\nweak()\nadded(3)\n"), "use\none(1)\nweak()\n");
+  assert.equal(judged("a\nb\nc\n", "a\nc\nd\n"), "a\nc\n", "a removed line stays removed");
+  assert.equal(judged("a\r\nb\r\n", "a\r\nB\r\nc\r\n"), "a\r\nB\r\n");
+  assert.equal(judged("a\nb", "a\nB\nc"), "a\nB");
+});
+
+// go/06, 2026-12-23: both runs were refused lining up a table of their own new test, and shipped it unformatted.
+test("a test added after recording may be tidied or corrected; the recorded lines beside it may not", async (t) => {
+  const { edit, command } = inExisting(t);
+  await edit(EXISTING, "// existing test\n", "// existing test\nkeeps(2)\n");
+  await command("node tests/math.test.js");
+  await edit(...CODE);
+  await edit(EXISTING, "keeps(2)\n", "keeps(2)\nadded( 3)\n");
+  assert.equal((await edit(EXISTING, "added( 3)", "added(3)")).status, "COMPLETED");
+  assert.equal((await edit(EXISTING, "keeps(2)", "keeps( 2)")).status, "DENIED");
+  assert.equal((await edit(EXISTING, "added(3)\n", "")).status, "COMPLETED");
+  assert.equal((await edit(EXISTING, "// existing test\n", "")).status, "DENIED", "the project's own line");
 });
 
 test("the reviewer is not told the rule was broken on a retry that keeps an earlier attempt's change", () => {

@@ -3,7 +3,7 @@ import path from "node:path";
 import { z } from "zod";
 import { config } from "../../config";
 import { findSymlink, isGitPath, resolveInsideRoot } from "../../utils/safePath";
-import { DEFAULT_MAX_TEST_CHANGE_LINES, TestLineChange, checkPlannedFiles, isLine, isProtectedPath, onlyAddsLines, withoutApprovedLines } from "../agentGraph/repoPolicy";
+import { DEFAULT_MAX_TEST_CHANGE_LINES, TestLineChange, checkPlannedFiles, isLine, isProtectedPath, addedLines, onlyAddsLines, withoutApprovedLines } from "../agentGraph/repoPolicy";
 import { ToolDefinition } from "../llm/types";
 import { TASK_TYPES } from "../taskTypes";
 import { SandboxResult } from "../workspaceService";
@@ -222,7 +222,7 @@ export const describeBehaviour = ({ behaviour, reproduction }: Pick<ToolContext,
   !behaviour || !codeChanged || reproduction.skipped
     ? ""
     : behaviour.recorded
-      ? `\nTests of what must stay the same, written and passed before the code changed: ${Object.keys(behaviour.recorded.files).join(", ")}.`
+      ? `\nTests of what must stay the same, passed before the code changed, in: ${Object.keys(behaviour.recorded.files).join(", ")}.`
       : // A retry on a kept change: an earlier attempt settled it, perhaps by a reason to skip that is not known here.
         behaviour.open
         ? ""
@@ -320,7 +320,7 @@ export const SANDBOX_TOOLS: ToolDefinition[] = [
   {
     name: "edit_file",
     description:
-      "Replace one exact piece of text in a file. oldText must appear exactly once; include enough surrounding lines to make it unique. To create a new file, pass an empty oldText. Protected paths cannot be changed. An existing test file can only gain lines (for example to add a new test to the project's list of tests); the lines it has cannot be changed or removed, so put new tests in new test files or new lines. Files other than tests can be changed only after a new test you wrote has failed in run_check or run_command (or, where the task says to record today's behaviour first, has passed on the unchanged code), or after skip_reproduction.",
+      "Replace one exact piece of text in a file. oldText must appear exactly once; include enough surrounding lines to make it unique. To create a new file, pass an empty oldText. Protected paths cannot be changed. An existing test file can only gain lines (for example to add a new test to the project's list of tests); the lines it has cannot be changed or removed, so put new tests on new lines of the file that tests that code, or in a new file when none does. Files other than tests can be changed only after a new test you wrote has failed in run_check or run_command (or, where the task says to record today's behaviour first, has passed on the unchanged code), or after skip_reproduction.",
     parameters: {
       type: "object",
       properties: {
@@ -820,7 +820,7 @@ const editFile = async (ctx: ToolContext, args: z.infer<typeof ARGS.edit_file>) 
   if (unplanned) return denied(unplanned);
   if (!testFile && !ctx.reproduction.shown && !ctx.reproduction.skipped && !ctx.reproduction.notRequiredFor)
     return denied(
-      "Show the problem before changing code: add a test in a new test file that calls the existing code the ticket is about and expects what the ticket asks for, then run it with run_check or run_command and see it fail. If no test can show this change (for example documentation or configuration only), call skip_reproduction with the reason. If the ticket should not be done at all, call finish with status blocked and the reason.",
+      "Show the problem before changing code: add a test, in the project's test file for that code or in a new one when there is none, that calls the existing code the ticket is about and expects what the ticket asks for, then run it with run_check or run_command and see it fail. If no test can show this change (for example documentation or configuration only), call skip_reproduction with the reason. If the ticket should not be done at all, call finish with status blocked and the reason.",
     );
 
   if (!testFile && ctx.behaviour && !ctx.behaviour.recorded && !ctx.behaviour.open && !ctx.reproduction.skipped)
@@ -849,18 +849,18 @@ const editFile = async (ctx: ToolContext, args: z.infer<typeof ARGS.edit_file>) 
     const base = ctx.baseContent ? await ctx.baseContent(file) : fs.readFileSync(target.fullPath, "utf8");
     if (!onlyAddsLines(withoutApprovedLines(base, file, ctx.approvedTestLines ?? []), content))
       return denied(
-        `"${file}" is an existing test file: you may add lines to it (for example to add your new test to the project's list of tests), but the lines it had before your change cannot be changed or removed, except those the approved plan lists under testsToChange. Put new tests in new lines or in a new file.`,
+        `"${file}" is an existing test file: you may add lines to it (for example to add your new test to the project's list of tests), but the lines it had before your change cannot be changed or removed, except those the approved plan lists under testsToChange. Add whole new tests on new lines, and an import on its own line; do not extend a line, list or table row that is already there. If that cannot work in this file, use a new test file.`,
       );
   }
   const recorded = ctx.behaviour?.recorded;
   if (recorded && recorded.files[file] !== undefined) {
     const locked = await codeChanged(ctx);
-    // Once locked, against the file as it is: a formatter may have re-spaced it since it was recorded.
-    const before = locked ? (exists ? fs.readFileSync(target.fullPath, "utf8") : "") : recorded.files[file];
-    const loses = !onlyAddsLines(before, content);
+    // Only what was recorded is locked: tests added since are the agent's to tidy (go/06: refused lining up its own new
+    // table). Or against the file as it is, as a formatter may have re-spaced it since it was recorded.
+    const loses = !onlyAddsLines(recorded.files[file], content) && !(locked && exists && onlyAddsLines(fs.readFileSync(target.fullPath, "utf8"), content));
     if (locked && loses)
       return denied(
-        `"${file}" holds tests that passed on the code before your change, so it can only gain lines. If a test you add needs another import, add it as a new line next to the others. If one of the recorded tests fails now, your change altered a result that must stay as it was. Fix the change, not the test. If the ticket asks for that result to change, or the test uses a name your change removes, put the code back, correct the test and see it pass again first.`,
+        `"${file}" holds tests that passed on the code before your change: their lines cannot be changed or removed, only the tests you added since. If a test you add needs another import, add it as a new line next to the others. If one of the recorded tests fails now, your change altered a result that must stay as it was. Fix the change, not the test. If the ticket asks for that result to change, or the test uses a name your change removes, put the code back, correct the test and see it pass again first.`,
       );
     // The code is still as it was: the test may be corrected, and must be seen to pass again. All of it, as a
     // command kept from the old version would be run by verification and fail there.
@@ -890,11 +890,17 @@ const editFile = async (ctx: ToolContext, args: z.infer<typeof ARGS.edit_file>) 
 };
 
 const RECORD_FIRST =
-  'in a new test file, write tests of the results that must stay the same (the plan\'s "after the change still" examples), calling the code as it is now, then see them pass with run_check, or with a run_command command that names the test file. Expect what the code gives now, even where the plan says something else.';
+  'in the project\'s test file for that code, or in a new one when there is none, write tests of the results that must stay the same (the plan\'s "after the change still" examples), calling the code as it is now, then see them pass with run_check, or with a run_command command that names the test file. Expect what the code gives now, even where the plan says something else.';
 
 /** Code that was there before and is not as it was. A new file is not: a test command can leave one (a cache folder), and verification's run on the old code has none of them. */
 const changedCode = async (ctx: ToolContext) => ((await ctx.changedFiles?.()) ?? []).filter((file) => !ctx.isTestFile(file) && ctx.isBaseFile(file));
 const codeChanged = async (ctx: ToolContext) => (await changedCode(ctx)).length > 0;
+
+/** What the change added to an existing test file; a file the project already had is no evidence by itself. */
+const linesAdded = async (ctx: ToolContext, file: string) => {
+  const target = path.join(ctx.root, file);
+  return fs.existsSync(target) && fs.statSync(target).isFile() ? addedLines((await ctx.baseContent?.(file)) ?? "", fs.readFileSync(target, "utf8")) : [];
+};
 
 /**
  * Keeps new tests that pass while no code has changed, and says so in the output. A command counts for the
@@ -906,8 +912,19 @@ const noteBehaviour = async (ctx: ToolContext, result: SandboxResult, ran: { com
   const { behaviour } = ctx;
   if (!behaviour || behaviour.open || ctx.reproduction.skipped || result.timedOut) return "";
   const testFiles = (await ctx.changedTestFiles?.()) ?? [];
-  const added = testFiles.filter((file) => !ctx.isBaseFile(file));
-  if (!added.length) return "";
+  const added: string[] = [];
+  const planned: string[] = [];
+  for (const file of testFiles) {
+    if (!ctx.isBaseFile(file)) added.push(file);
+    else if (!(await linesAdded(ctx, file)).length) continue;
+    // Its recorded copy would hold the line the plan replaces, and fail the right change.
+    else if (ctx.approvedTestLines?.some((change) => change.file === file)) planned.push(file);
+    else added.push(file);
+  }
+  if (!added.length)
+    return !planned.length || behaviour.recorded || (await changedCode(ctx)).length
+      ? ""
+      : `\n[Not recorded as today's behaviour: the approved plan changes lines of ${planned.join(", ")}, so it cannot run the same on both codes. Put the tests of what must stay the same in another test file.]`;
   const code = await changedCode(ctx);
   if (code.length)
     return behaviour.recorded
@@ -917,10 +934,10 @@ const noteBehaviour = async (ctx: ToolContext, result: SandboxResult, ran: { com
   if (result.exitCode !== 0 && ran.check !== undefined && ctx.failingBefore?.[ran.check] !== undefined)
     return behaviour.recorded ? "" : "\n[Not recorded as today's behaviour: this check failed before you wrote anything, so it says nothing about your test. Run only your new test, with a run_command command that names its file.]";
   if (result.exitCode !== 0)
-    return "\n[This ran on the code as it is now. A test of a result that must stay the same has to pass here: if it fails, its expected value is wrong, so expect what the code gives. A test of code that does not exist yet comes after the change.]";
+    return "\n[This ran on the code as it is now. A test of a result that must stay the same has to pass here: if it fails, its expected value is wrong, so expect what the code gives. If tests that were in that file before fail too, or cannot run here, put yours in a new test file. A test of code that does not exist yet comes after the change.]";
   const files = ran.command === undefined ? added : added.filter((file) => namesFile(file, ran.command as string));
   if (!files.length)
-    return behaviour.recorded ? "" : "\n[Not recorded as today's behaviour: this command does not name your new test file. Use one that does, or run_check.]";
+    return behaviour.recorded ? "" : "\n[Not recorded as today's behaviour: this command does not name the test file you added to. Use one that does, or run_check.]";
   const kept = behaviour.recorded ?? { files: {}, beside: {}, commands: [], checks: [] };
   // A deleted test file is in the change too, and has no text.
   const text = (file: string) => (fs.existsSync(path.join(ctx.root, file)) ? fs.readFileSync(path.join(ctx.root, file), "utf8") : undefined);
@@ -981,7 +998,7 @@ const missingNewTest = async (ctx: ToolContext) => {
   if (!ctx.needsNewTest || ctx.reproduction.skipped) return "";
   const changed = (await ctx.changedFiles?.()) ?? [];
   if (!changed.length || changed.some((file) => ctx.isTestFile(file))) return "";
-  return "Not finished: this ticket adds behaviour and no test checks it. Add tests for the cases the ticket and the plan name, in a new test file or in new lines of an existing one, run them, then call finish again. If no test can show this change, call skip_reproduction with the reason first.";
+  return "Not finished: this ticket adds behaviour and no test checks it. Add tests for the cases the ticket and the plan name, on new lines of the test file that covers that code or in a new one when none does, run them, then call finish again. If no test can show this change, call skip_reproduction with the reason first.";
 };
 
 export const MAX_TEST_REQUEST_REFUSALS = 2;
@@ -1026,10 +1043,17 @@ const answerFinding = async (ctx: ToolContext, args: z.infer<typeof ARGS.answer_
   return completed(`Recorded: Feedback ${args.feedback} ${args.verdict.replace("_", " ")}.`);
 };
 
+/** The changed test files' text, of a file the project already had only what was added: its old tests may name the case already. */
+const addedTestText = async (ctx: ToolContext) => {
+  const files = ((await ctx.changedTestFiles?.()) ?? []).filter((file) => typeof checkPath(ctx, file) !== "string");
+  const texts = await Promise.all(files.map((file) => (ctx.isBaseFile(file) || !fs.existsSync(path.join(ctx.root, file)) ? linesAdded(ctx, file) : [fs.readFileSync(path.join(ctx.root, file), "utf8")])));
+  return texts.flat().join("\n");
+};
+
 const missingRequestedTests = async (ctx: ToolContext) => {
   const request = ctx.requestedTests;
   if (!request?.tests.length || !ctx.changedTestFiles) return "";
-  const text = await changedTestText(ctx);
+  const text = await addedTestText(ctx);
   const missing = request.tests
     .map((test) => ({ case: test.case, names: test.mustReach.filter((name) => !text.includes(name)) }))
     .filter((test) => test.names.length > 0);
@@ -1037,13 +1061,13 @@ const missingRequestedTests = async (ctx: ToolContext) => {
     request.unmet = undefined;
     return "";
   }
-  const lines = missing.map((test) => `- ${test.case}: no test file uses ${test.names.join(", ")}`);
+  const lines = missing.map((test) => `- ${test.case}: no test you added uses ${test.names.join(", ")}`);
   if (request.refusals >= MAX_TEST_REQUEST_REFUSALS) {
     request.unmet = lines;
     return "";
   }
   request.refusals += 1;
-  return `Not finished: the last review rejected the change because these cases have no test, and your test files still do not reach them:\n${lines.join("\n")}\nWrite tests that call that code for each case (in a new test file, or by adding lines to one), run them and see them pass, then call finish again. If a case cannot be tested, call finish with status blocked and say why.`;
+  return `Not finished: the last review rejected the change because these cases have no test, and the tests you added still do not reach them:\n${lines.join("\n")}\nWrite tests that call that code for each case (on new lines of the test file that covers it, or in a new one when none does), run them and see them pass, then call finish again. If a case cannot be tested, call finish with status blocked and say why.`;
 };
 
 const runCheck = async (ctx: ToolContext, args: z.infer<typeof ARGS.run_check>) => {

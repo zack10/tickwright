@@ -1,6 +1,6 @@
 import { FormEvent, useRef, useState } from "react";
 import { send, useRead } from "../shared/api";
-import { snapshot } from "./answers";
+import { canContinue, snapshot } from "./answers";
 import { posted } from "./connect";
 import { Needed } from "./Needed";
 import { People, Person } from "./People";
@@ -50,8 +50,10 @@ export const TicketsScreen = ({ only }: { only?: string }) => {
   const [editing, setEditing] = useState("");
   // The checked change keeps the saved board and label: its tickets are already being picked up.
   const [same, setSame] = useState(false);
-  // A secret typed since the form was asked: the tracker may offer more with it (Connect needs the key), so ask again first.
-  const [retyped, setRetyped] = useState(false);
+  // The answers the form on screen was asked with.
+  const [asked, setAsked] = useState<Values>({});
+  // A secret typed since then: the tracker may offer more with it (Connect needs the key), so ask again first.
+  const retyped = form?.fields.some((field) => field.kind === "secret" && (values[field.key] ?? "") !== (asked[field.key] ?? ""));
   const more = Boolean(form?.more || retyped);
   // What Change loaded: saving the same answers again would change nothing.
   const [loaded, setLoaded] = useState("");
@@ -81,7 +83,7 @@ export const TicketsScreen = ({ only }: { only?: string }) => {
   const ask = (answers: Values, to = { source, repositoryId, replaces: editing }) =>
     attempt(async () => {
       setForm(await send<Form>("/api/setup/tickets/fields", { source: to.source, repositoryId: to.repositoryId, values: answers, ...(to.replaces ? { replaces: to.replaces } : {}) }));
-      setRetyped(false);
+      setAsked(answers);
     });
 
   /** A fresh form for this tracker and repository; no source and the form closes. */
@@ -95,7 +97,7 @@ export const TicketsScreen = ({ only }: { only?: string }) => {
     setFound(undefined);
     setEditing("");
     setSaved(false);
-    setRetyped(false);
+    setAsked({});
     if (next && nextRepository) ask({}, { source: next, repositoryId: nextRepository, replaces: "" });
   };
 
@@ -110,7 +112,7 @@ export const TicketsScreen = ({ only }: { only?: string }) => {
       setTaskTypes(current.taskTypes);
       setLoaded(snapshot(current.values, current.approvers, current.taskTypes));
       setForm(current.form);
-      setRetyped(false);
+      setAsked(current.values);
       setFound(undefined);
       setSaved(false);
       setEditing(id);
@@ -120,7 +122,6 @@ export const TicketsScreen = ({ only }: { only?: string }) => {
   const answer = (field: Field, value: string | string[]) => {
     const next = { ...values, [field.key]: value };
     setFound(undefined);
-    if (field.kind === "secret") setRetyped(true);
     // What came after a changed choice belonged to the old one.
     if (field.reload) for (const later of form?.fields.slice(form.fields.indexOf(field) + 1) ?? []) delete next[later.key];
     setValues(next);
@@ -174,6 +175,7 @@ export const TicketsScreen = ({ only }: { only?: string }) => {
   // A saved secret is kept when left empty.
   const empty = form?.fields.filter((field) => !values[field.key]?.length && !(editing && field.kind === "secret")) ?? [];
   const filled = !empty.length;
+  const waits = Boolean(form && more && !canContinue(form.fields, empty, values, asked));
 
   return (
     <main className="narrow">
@@ -275,7 +277,7 @@ export const TicketsScreen = ({ only }: { only?: string }) => {
           {(form || editing) && (
             <div className="choices">
               {form && (
-                <button type="submit" className="action primary" disabled={busy || (!more && (!filled || !selected?.hasModel || unchanged))}>
+                <button type="submit" className="action primary" disabled={busy || waits || (!more && (!filled || !selected?.hasModel || unchanged))}>
                   {more ? "Continue" : found === undefined ? "Check" : "Confirm and save"}
                 </button>
               )}
@@ -283,6 +285,7 @@ export const TicketsScreen = ({ only }: { only?: string }) => {
             </div>
           )}
           {form && !more && unchanged && <p className="muted">Nothing is changed yet. Change a setting above, or Cancel.</p>}
+          {waits && <Needed missing={empty.slice(0, 1).map((field) => field.label)} />}
           {form && !more && <Needed missing={[...empty.map((field) => field.label), ...(selected?.hasModel ? [] : ["a model for this repository"])]} />}
         </form>
       )}

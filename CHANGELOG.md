@@ -30,6 +30,7 @@ Prompt files keep their own versions (`src/prompts/execution/*.vN.md`).
 
 ### Fixed
 
+- **Adding a ticket source no longer lets you continue with nothing filled in.** The Continue button stays off until there is something new to send, and the page says which field it still needs.
 - **A new failing test can no longer hide a weakened one.** When a plan allows an existing test line to change, the proof that the line still tests something now leaves out tests added to the same file.
 - **A leftover cache file no longer ends a run during verification.** When a command of the agent's left files such as `__pycache__` in the repository, checking its tests against the old code could fail to put the change back, and the run stopped.
 - **A run's page says which attempt is running.** The status beside the title now reads, for example, "Agent working, attempt 2 of 3". It used to say "Verifying" for as long as the agent worked on a second or third attempt.

@@ -361,7 +361,6 @@ p.change { padding: 11px 0; }
 .lastsection { min-height: calc(100vh - 110px); }
 .form .saved { align-self: stretch; display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding-bottom: 14px; border-bottom: 1px solid var(--border); }
 .form .saved:last-child { padding-bottom: 0; border-bottom: 0; }
-.form .saved .stats { align-self: stretch; margin: 0; }
 .form .saved dl { margin: 0; display: flex; flex-direction: column; gap: 4px; font-size: 13px; }
 .form .saved dl div { display: flex; flex-wrap: wrap; gap: 6px; }
 .form .saved dt { color: var(--muted); }

@@ -70,6 +70,14 @@ export interface RepositoryRow {
   tokensPerMergedChange: number | null;
 }
 
+/** A tracker's runs in one repository. */
+export interface SourceRow extends Omit<RepositoryRow, "tokensPerMergedChange"> {
+  source: string;
+  open: number;
+  inProgress: number;
+  cost: number | null;
+}
+
 export interface Efficiency {
   tokensPerMergedAsWritten: number | null;
   tokensPerMerged: number | null;
@@ -95,6 +103,7 @@ export interface UsageSummary {
   perModel: ModelRow[];
   perPurpose: PurposeRow[];
   perRepository: RepositoryRow[];
+  perSource: SourceRow[];
   perRun: CostRun[];
   runsTotal: number;
   runsPage: PageView;

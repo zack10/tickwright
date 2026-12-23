@@ -2,6 +2,7 @@
 // Read-only. `summarize` is pure so its arithmetic is tested without a database; `usageSummary` only fetches rows for it.
 import prisma from "../db";
 import { getProviderRegistry, ModelPrice } from "./llm/registry";
+import { getTrackerAdapterForSystem } from "../integrations/trackerRegistry";
 import { withOutcomes } from "./runView";
 import { pageOf } from "./paging";
 import { keeper } from "../utils/keep";
@@ -40,6 +41,8 @@ export interface RunInfo {
   parentExecutionId: string | null;
   repositoryId: string;
   repository: string;
+  /** The tracker its ticket came from, by the name people know it by. */
+  source: string;
   title: string;
   status: string;
   createdAt: Date;
@@ -129,7 +132,7 @@ const tally = (rows: UsageRow[], priceOf: PriceOf) => {
   return { ...sums, tokens: sums.inputTokens + sums.outputTokens, cost, unpricedTokens };
 };
 
-export const outcomeOf = (run: Pick<RunInfo, "status" | "outcome">): RunOutcome => {
+const outcomeOf = (run: RunInfo): RunOutcome => {
   const state = run.outcome?.state;
   if (state === "MERGED") return run.outcome?.mergedAsWritten === true ? "merged_as_written" : "merged_changed";
   if (state === "OPEN") return "pr_open";
@@ -249,6 +252,7 @@ export const summarize = ({ rows, runs, events, priceOf, outcome, runsPage }: Su
         title: run.title,
         repositoryId: run.repositoryId,
         repository: run.repository,
+        source: run.source,
         createdAt: run.createdAt,
         status: run.status,
         outcome: outcomes.get(rootId) as RunOutcome,
@@ -289,12 +293,34 @@ export const summarize = ({ rows, runs, events, priceOf, outcome, runsPage }: Su
     })
     .sort((a, b) => b.tokens - a.tokens);
 
+  // By tracker and repository: a run does not record its connection, so two sources of one tracker in a repository share a row.
+  const perSource = [...groupBy(perRun, (run) => `${run.source}\u0000${run.repositoryId}`).values()]
+    .map((list) => {
+      const count = (outcome: RunOutcome) => list.filter((run) => run.outcome === outcome).length;
+      const costs = list.flatMap((run) => (run.cost === null ? [] : [run.cost]));
+      return {
+        source: list[0].source,
+        repositoryId: list[0].repositoryId,
+        repository: list[0].repository,
+        runs: list.length,
+        mergedAsWritten: count("merged_as_written"),
+        mergedChanged: count("merged_changed"),
+        open: count("pr_open"),
+        inProgress: count("in_progress"),
+        noMergedChange: count("no_merged_change"),
+        tokens: sumTokens(list),
+        cost: costs.length ? costs.reduce((sum, cost) => sum + cost, 0) : null,
+      };
+    })
+    .sort((a, b) => b.tokens - a.tokens);
+
   return {
     totals: { ...total, unattributedTokens: unattributed.reduce((sum, row) => sum + tokensOf(row), 0) },
     perDay,
     perModel,
     perPurpose,
     perRepository,
+    perSource,
     // One page of the runs: a period holds thousands on a database that also ran benchmarks. Every figure above and below counts all of them.
     perRun: listed,
     runsPage: runsView,
@@ -338,7 +364,7 @@ const computeSummary = async (query: SummaryQuery) => {
     select: { provider: true, model: true, purpose: true, executionId: true, inputTokens: true, outputTokens: true, cachedInputTokens: true, reasoningTokens: true, createdAt: true },
   });
 
-  const select = { id: true, parentExecutionId: true, repositoryId: true, status: true, createdAt: true, ticketTitle: true, workItem: { select: { title: true } }, repository: { select: { owner: true, name: true } } } as const;
+  const select = { id: true, parentExecutionId: true, repositoryId: true, status: true, createdAt: true, ticketTitle: true, workItem: { select: { title: true, externalSystem: true } }, repository: { select: { owner: true, name: true } }, artifacts: { where: { type: "PULL_REQUEST" }, select: { id: true }, take: 1 } } as const;
   const ids = [...new Set(rows.flatMap((row) => (row.executionId ? [row.executionId] : [])))];
   const found = await prisma.execution.findMany({ where: { id: { in: ids } }, select });
   // A round's root may have no calls in the range; its outcome and ticket are still needed.
@@ -349,10 +375,12 @@ const computeSummary = async (query: SummaryQuery) => {
     parentExecutionId: run.parentExecutionId,
     repositoryId: run.repositoryId,
     repository: `${run.repository.owner}/${run.repository.name}`,
+    source: getTrackerAdapterForSystem(run.workItem.externalSystem)?.setup.name ?? run.workItem.externalSystem,
     title: run.ticketTitle ?? run.workItem.title,
     status: run.status,
     createdAt: run.createdAt,
-    outcome: run.outcome,
+    // An outcome is recorded only once the pull request is merged or closed: until then it is open.
+    outcome: run.outcome ?? (run.artifacts.length ? { state: "OPEN", mergedAsWritten: null } : null),
   }));
 
   const events = await prisma.executionEvent.findMany({

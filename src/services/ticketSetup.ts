@@ -6,8 +6,6 @@ import { getTrackerAdapter, trackerIntegrationTypes } from "../integrations/trac
 import { IssueTrackerAdapter, SetupValues } from "../integrations/types";
 import { describeError } from "../utils/safeError";
 import { openIntegrationConfig, sealIntegrationConfig } from "./integrationConfigService";
-import { OUTCOME_EVENT } from "./pullRequestOutcomes";
-import { outcomeOf, RunInfo } from "./usageSummary";
 import { parseTaskTypeLabels, repeatedLabel, TASK_TYPES, TaskType, taskTypeLabelsSchema, typedLabels } from "./taskTypes";
 
 interface Answers {
@@ -44,34 +42,12 @@ const chosen = async (repositoryId: string) => {
   };
 };
 
-/**
- * How many tickets each tracker brought to each repository, and where each ticket's newest run stands, by the Cost tab's rule.
- * shortcut: a run does not record its connection, so two sources of one tracker and repository share their numbers; store it on the execution if they must be told apart.
- */
-const ticketCounts = async (repositoryIds: string[]) => {
-  const newest = await prisma.execution.findMany({
-    where: { parentExecutionId: null, repositoryId: { in: repositoryIds } },
-    distinct: ["workItemId", "repositoryId"],
-    orderBy: { createdAt: "desc" },
-    select: { repositoryId: true, status: true, workItem: { select: { externalSystem: true } }, events: { where: { type: OUTCOME_EVENT }, select: { payload: true }, take: 1 }, artifacts: { where: { type: "PULL_REQUEST" }, select: { id: true }, take: 1 } },
-  });
-  return (externalSystem: string, repositoryId: string) => {
-    const outcomes = newest
-      .filter((run) => run.repositoryId === repositoryId && run.workItem.externalSystem === externalSystem)
-      // An outcome is recorded only once the pull request is merged or closed: until then it is open.
-      .map((run) => outcomeOf({ status: run.status, outcome: (run.events[0]?.payload as RunInfo["outcome"] | undefined) ?? (run.artifacts.length ? { state: "OPEN", mergedAsWritten: null } : null) }));
-    const count = (...of: string[]) => outcomes.filter((outcome) => of.includes(outcome)).length;
-    return { tickets: outcomes.length, merged: count("merged_as_written", "merged_changed"), open: count("pr_open"), inProgress: count("in_progress"), notMerged: count("no_merged_change") };
-  };
-};
-
 export const ticketSetup = async () => {
   const [found, connections] = await Promise.all([
     prisma.repository.findMany({ where: { active: true }, include: { project: { include: { agents: { select: { id: true } } } } }, orderBy: [{ owner: "asc" }, { name: "asc" }], take: 200 }),
     prisma.integrationConnection.findMany({ where: { enabled: true, type: { in: trackerIntegrationTypes() } } }),
   ]);
   const repositories = found.map((item) => ({ id: item.id, name: `${item.owner}/${item.name}`, hasModel: item.project.agents.length > 0 }));
-  const countsOf = await ticketCounts(repositories.map((item) => item.id));
   const connected = await Promise.all(
     connections.map(async (connection) => {
       const adapter = adapterFor(connection.type);
@@ -89,7 +65,6 @@ export const ticketSetup = async () => {
             { label: "Can approve on the ticket", value: approvers || "No one (approve on this page)" },
             { label: "Task types from labels", value: describeTaskTypes(config) || "None" },
           ],
-          counts: countsOf(adapter.externalSystem, String(config.repositoryId)),
           error: connection.lastError,
         };
       } catch (error) {

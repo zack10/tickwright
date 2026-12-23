@@ -251,6 +251,7 @@ export const CostScreen = () => {
       { id: "cost-efficiency", label: "Efficiency" },
       { id: "cost-models", label: "Models", count: data && String(data.perModel.length) },
       { id: "cost-purposes", label: "Purposes", count: data && String(data.perPurpose.length) },
+      { id: "cost-sources", label: "Ticket sources", count: data && String(data.perSource.length) },
       { id: "cost-repositories", label: "Repositories", count: data && String(data.perRepository.length) },
     ],
     [data],

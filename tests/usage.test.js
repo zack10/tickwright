@@ -7,7 +7,7 @@ const { createModelPriceSchema, modelPriceIdSchema, usageSummarySchema } = requi
 
 const at = (n) => new Date(Date.UTC(2026, 11, 11, 10, 0, n));
 const row = (over) => ({ provider: "openai", model: "luna", purpose: "agent.v7", executionId: "root", inputTokens: 0, outputTokens: 0, cachedInputTokens: 0, reasoningTokens: 0, createdAt: at(0), ...over });
-const run = (over) => ({ id: "root", parentExecutionId: null, repositoryId: "repo-1", repository: "zack10/csv", title: "Add a transformation", status: "COMPLETED", createdAt: at(0), outcome: null, ...over });
+const run = (over) => ({ id: "root", parentExecutionId: null, repositoryId: "repo-1", repository: "zack10/csv", source: "Trello", title: "Add a transformation", status: "COMPLETED", createdAt: at(0), outcome: null, ...over });
 const none = () => undefined;
 
 test("cached input is part of the input and reasoning part of the output, so tokens are input plus output only", () => {
@@ -188,6 +188,26 @@ test("by repository, runs are counted by how they ended and tokens per merged ch
   assert.deepEqual([two.noMergedChange, two.tokensPerMergedChange], [1, null]);
 });
 
+test("by ticket source, each tracker's runs in a repository are counted by how they ended, a round with its root", () => {
+  const ids = ["a", "b", "c", "d", "round", "e", "f"];
+  const rows = ids.map((id) => row({ executionId: id, inputTokens: 1_000_000 }));
+  const runs = [
+    run({ id: "a", outcome: { state: "MERGED", mergedAsWritten: true } }),
+    run({ id: "b", outcome: { state: "MERGED", mergedAsWritten: false } }),
+    run({ id: "c", outcome: { state: "OPEN", mergedAsWritten: null } }),
+    run({ id: "d", status: "RUNNING" }),
+    run({ id: "round", parentExecutionId: "a" }),
+    run({ id: "e", source: "GitHub Issues", status: "FAILED" }),
+    run({ id: "f", repositoryId: "repo-2", repository: "zack10/other", status: "BLOCKED" }),
+  ];
+  const { perSource } = summarize({ rows, runs, events: [], priceOf: () => ({ inputPer1M: 1, outputPer1M: 1 }) });
+  assert.deepEqual(
+    perSource.map((s) => [s.source, s.repository, s.runs, s.mergedAsWritten, s.mergedChanged, s.open, s.inProgress, s.noMergedChange, s.cost]),
+    [["Trello", "zack10/csv", 4, 1, 1, 1, 1, 0, 5], ["GitHub Issues", "zack10/csv", 1, 0, 0, 0, 0, 1, 1], ["Trello", "zack10/other", 1, 0, 0, 0, 0, 1, 1]],
+  );
+  assert.equal(summarize({ rows, runs, events: [], priceOf: none }).perSource[0].cost, null, "no price is not free");
+});
+
 test("a filter on how a run ended keeps only those runs' calls, and drops calls with no execution", () => {
   const rows = [row({ executionId: "a", inputTokens: 100 }), row({ executionId: "b", inputTokens: 200 }), row({ executionId: null, inputTokens: 40 })];
   const runs = [run({ id: "a", outcome: { state: "MERGED", mergedAsWritten: true } }), run({ id: "b", status: "FAILED" })];
@@ -206,9 +226,9 @@ test("the summary is read for the period, with a repository's runs and a model a
   stub("execution", "findMany", async (args) => {
     if (args.where.repositoryId) return [{ id: "round" }];
     if (args.where.id.in.includes("round"))
-      return [{ id: "round", parentExecutionId: "root", repositoryId: "r1", status: "COMPLETED", createdAt: at(0), ticketTitle: null, workItem: { title: "From the work item" }, repository: { owner: "zack10", name: "csv" } }];
+      return [{ id: "round", parentExecutionId: "root", repositoryId: "r1", status: "COMPLETED", createdAt: at(0), ticketTitle: null, workItem: { title: "From the work item", externalSystem: "TRELLO" }, repository: { owner: "zack10", name: "csv" }, artifacts: [] }];
     asked.roots = args.where.id.in;
-    return [{ id: "root", parentExecutionId: null, repositoryId: "r1", status: "COMPLETED", createdAt: at(0), ticketTitle: "Strip prefix", workItem: { title: "x" }, repository: { owner: "zack10", name: "csv" } }];
+    return [{ id: "root", parentExecutionId: null, repositoryId: "r1", status: "COMPLETED", createdAt: at(0), ticketTitle: "Strip prefix", workItem: { title: "x", externalSystem: "TRELLO" }, repository: { owner: "zack10", name: "csv" }, artifacts: [{ id: "pr" }] }];
   });
   stub("modelPrice", "findMany", async () => []);
   stub("llmUsage", "findMany", async (args) => {
@@ -231,6 +251,22 @@ test("the summary is read for the period, with a repository's runs and a model a
   assert.equal(s.perRun[0].roundTokens, 70);
   assert.equal(s.perRun[0].outcome, "merged_as_written");
   assert.equal(s.perRun[0].repository, "zack10/csv");
+});
+
+test("a run that opened a pull request with no outcome recorded yet counts as open, under its tracker's name", async (t) => {
+  const prisma = require("../dist/db").default;
+  const stub = (model, method, replacement) => {
+    const original = prisma[model][method];
+    prisma[model][method] = replacement;
+    t.after(() => (prisma[model][method] = original));
+  };
+  const stored = (id, artifacts) => ({ id, parentExecutionId: null, repositoryId: "r1", status: "COMPLETED", createdAt: at(0), ticketTitle: id, workItem: { title: id, externalSystem: "GITHUB_ISSUES" }, repository: { owner: "zack10", name: "csv" }, artifacts });
+  stub("execution", "findMany", async () => [stored("waiting", [{ id: "pr" }]), stored("answered", [])]);
+  stub("modelPrice", "findMany", async () => []);
+  stub("llmUsage", "findMany", async () => [row({ executionId: "waiting", inputTokens: 5 }), row({ executionId: "answered", inputTokens: 5 })]);
+  stub("executionEvent", "findMany", async () => []);
+  const { perSource } = await usageSummary({ from: at(0), to: at(100) }, "open pull requests");
+  assert.deepEqual(perSource.map((s) => [s.source, s.runs, s.open, s.noMergedChange]), [["GitHub Issues", 2, 1, 1]]);
 });
 
 test("the summary's query takes only a period, a repository, a model and an outcome", () => {

@@ -15,7 +15,7 @@ Prompt files keep their own versions (`src/prompts/execution/*.vN.md`).
 
 ### Added
 
-- **Each ticket source shows what became of its tickets.** On the ticket sources page, every connected Trello board or GitHub Issues source shows how many tickets were worked on, merged, have an open pull request, are in progress, or ended with no merged change.
+- **The Cost page shows each ticket source.** A new table lists the runs that came from Trello and from GitHub Issues, per repository: how many were merged, have an open pull request, are still running or ended with no merged change, and what they cost.
 - **Feature and refactor tasks in the coding benchmark.** Eight benchmark tickets, features and refactors in Node, Python and Go, two of them on code that no test reaches, each graded by hidden tests; a refactor must keep every behaviour, quirks included. They run only when asked (`--type feature,refactor` or `--type all`), so the usual benchmark run stays comparable with earlier ones, and reports now add a table by task type.
 - **Ticket labels can say what kind of task a ticket is.** On the setup page, a ticket source can name the labels that mark a bug fix, a feature, a refactor, a dependency upgrade, or tests or docs work. A ticket with one of them is recorded as that kind of task, and the run's plan, the plan comment on the ticket and the pull request say so. A ticket without such a label, or with labels of two kinds, gets its kind from the plan (below).
 - **The agent works to the kind of task a ticket is.** When no label says it, the plan proposes the kind with one line of why, and you approve or correct it with the plan. The kind decides what counts as done: only a bug fix must first show the problem with a failing test; a feature must come with a test of the new behaviour, or say why none can show it; a refactor must keep every result as it was; tests or docs work may change only tests and the files the approved plan names. When the plan is not sure, the ticket is a plain change and works as before.
@@ -31,6 +31,7 @@ Prompt files keep their own versions (`src/prompts/execution/*.vN.md`).
 
 ### Fixed
 
+- **The Cost page counts open pull requests as open.** A run whose pull request was not merged or closed yet was counted as "no merged change".
 - **Adding a ticket source no longer lets you continue with nothing filled in.** The Continue button stays off until there is something new to send, and the page says which field it still needs.
 - **A new failing test can no longer hide a weakened one.** When a plan allows an existing test line to change, the proof that the line still tests something now leaves out tests added to the same file.
 - **A leftover cache file no longer ends a run during verification.** When a command of the agent's left files such as `__pycache__` in the repository, checking its tests against the old code could fail to put the change back, and the run stopped.

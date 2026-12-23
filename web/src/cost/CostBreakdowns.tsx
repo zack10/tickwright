@@ -12,7 +12,7 @@ const rate = (value: number | null | undefined) => (value === null || value === 
 const times = (value: number | null) => (value === null ? "–" : `${+value.toFixed(1)}`);
 
 export const CostBreakdowns = ({ summary }: { summary: UsageSummary }) => {
-  const { efficiency: e, perModel, perPurpose, perRepository, totals } = summary;
+  const { efficiency: e, perModel, perPurpose, perRepository, perSource, totals } = summary;
   return (
     <>
       <h2 id="cost-efficiency">How the tokens were used</h2>
@@ -95,6 +95,46 @@ export const CostBreakdowns = ({ summary }: { summary: UsageSummary }) => {
             </tbody>
           </table>
         </div>
+      </div>
+
+      <h2 id="cost-sources">By ticket source</h2>
+      <div className="card runs">
+        <div className="tablewrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Source</th>
+                <th className="n">Runs</th>
+                <th className="n">Merged as written</th>
+                <th className="n">Merged after changes</th>
+                <th className="n">Pull request open</th>
+                <th className="n">Still running</th>
+                <th className="n">No merged change</th>
+                <th className="n">Tokens</th>
+                <th className="n">Cost</th>
+              </tr>
+            </thead>
+            <tbody>
+              {perSource.map((s) => (
+                <tr key={`${s.source}/${s.repositoryId}`}>
+                  <td>
+                    {s.source}
+                    <span className="sub">{s.repository}</span>
+                  </td>
+                  <td className="n">{tokenText(s.runs)}</td>
+                  <td className="n">{s.mergedAsWritten}</td>
+                  <td className="n">{s.mergedChanged}</td>
+                  <td className="n">{s.open}</td>
+                  <td className="n">{s.inProgress}</td>
+                  <td className="n">{tokenText(s.noMergedChange)}</td>
+                  <td className="n">{tokenText(s.tokens)}</td>
+                  <td className="n">{dollars(s.cost)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        <p className="sub pad">A repository's sources of the same tracker are counted together.</p>
       </div>
 
       {/* Tall enough that the last section can reach the top, so the bar can mark it. */}

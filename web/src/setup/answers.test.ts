@@ -1,5 +1,21 @@
 import { describe, expect, it } from "vitest";
-import { snapshot } from "./answers";
+import { canContinue, snapshot } from "./answers";
+
+describe("whether Continue can be clicked", () => {
+  const [key, token] = [{ key: "apiKey" }, { key: "token" }];
+  it("is not while the first question is empty, or nothing is new since the form was asked", () => {
+    expect(canContinue([key, token], [key, token], {}, {})).toBe(false);
+    expect(canContinue([key, token], [key], { token: "t" }, {})).toBe(false);
+    expect(canContinue([key, token], [token], { apiKey: "k", token: "" }, { apiKey: "k" })).toBe(false);
+  });
+  it("is with the first answer alone, with a later one, and again after a refused one", () => {
+    expect(canContinue([key, token], [token], { apiKey: "k" }, {})).toBe(true);
+    expect(canContinue([key, token], [], { apiKey: "k", token: "t" }, { apiKey: "k" })).toBe(true);
+  });
+  it("is when a saved source gets a new token, its key left empty because it is kept", () => {
+    expect(canContinue([key, token], [], { token: "new" }, {})).toBe(true);
+  });
+});
 
 describe("whether a saved ticket source was changed", () => {
   const saved = snapshot({ boardId: "b1", eligibleLists: ["Ready", "Todo"] }, "sam,kim");

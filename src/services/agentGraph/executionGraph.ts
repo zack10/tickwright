@@ -61,8 +61,11 @@ import {
   startSandbox,
   stopSandbox,
   verifyWorkspace,
+  reclaimPaths,
   withPartialChange,
+  withoutAddedHunks,
   workspacePath,
+  zeroContextDiff,
 } from "../workspaceService";
 import {
   Toolchain,
@@ -1032,8 +1035,9 @@ const unprovenFindingTests = async (
  * out; `rejected` the files whose new version passes on the old code, tried
  * again while attempts last; `unproven` those no check can judge, which the
  * person is told about, as for a rejected one on the last attempt.
- * shortcut: the whole file is applied, so a new failing test added to the same
- * file hides a weakened line; the person reads the diff. A follow-up round is
+ * Lines only added to the file are left out, or a new failing test beside a weakened line would hide it.
+ * shortcut: a line changed into several is cut to one, which mostly fails to build and so counts as shown; the
+ * person reads the diff. A follow-up round is
  * not proven, since its base already holds the new behaviour.
  */
 const proveTestChanges = async (
@@ -1056,10 +1060,14 @@ const proveTestChanges = async (
   for (const file of new Set(approved.map((change) => change.file))) {
     if (!modified.has(file)) continue;
     const now = (await runDocker(executionId, ["cat", "--", file])).stdout;
-    if (onlyAddsLines(await baseFileContent(executionId, file, lockedAt), now)) continue;
+    const base = await baseFileContent(executionId, file, lockedAt);
+    if (onlyAddsLines(base, now)) continue;
     changed.push(...approved.filter((change) => change.file === file));
     if (round) continue;
+    const replaced = withoutAddedHunks(base, await zeroContextDiff(executionId, file));
     const { results } = await withPartialChange(executionId, (candidate) => candidate === file, async () => {
+      await reclaimPaths(executionId, [file]);
+      await fs.writeFile(path.join(workspacePath(executionId), file), replaced, "utf8");
       // Build output from the changed code must not stand in for the old sources.
       await prepareVerification(executionId, toolchain.image, state.setupOutputs);
       return verifyWorkspace(executionId, toolchain, checks, Object.keys(state.failingBefore), report, policy, secrets);
@@ -1339,10 +1347,11 @@ const filesOfPlan = (internalPlan: string): string[] => {
 
 /** What the agent is told when the kind of task asks for it; the tools enforce it. */
 const BEHAVIOUR_FIRST = [
-  'Asked for on this ticket. Before you change any code, write tests, in a new test file, of results that must stay the same: the plan\'s "after the change still" examples, odd inputs included. Run them on the unchanged code and see them pass; until then edit_file refuses to change code. The old code decides what they expect: where it gives another result than the plan says, expect what the code gives, and say in your summary which plan example was wrong.',
+  'Asked for on this ticket. Before you change any code, write tests of results that must stay the same: the plan\'s "after the change still" examples, odd inputs included. Run them on the unchanged code and see them pass; until then edit_file refuses to change code. The old code decides what they expect: where it gives another result than the plan says, expect what the code gives, and say in your summary which plan example was wrong.',
   "Never record a result the ticket asks to change. Call the code through names and places that are still there after your change: when the ticket renames or moves something, test it through the code that uses it. If nothing that stays can show it, call skip_reproduction with that reason.",
+  "They go where the project keeps the tests of that code, as for any test. Only when the approved plan lists lines of that file under testsToChange do they go in another test file.",
   "Run them with run_check when a check runs them. A run_command command that lists source files stops working once code moves to another file.",
-  "They are run again on the old code and on your change, and must pass on both, so keep their file under the same name. If one fails after your change, the change is wrong, not the test. Write tests of code that does not exist yet after these, once they have passed.",
+  "They are run again on the old code and on your change, and must pass on both, so keep their file under the same name and leave their lines as they are. If one fails after your change, the change is wrong, not the test. Write tests of code that does not exist yet after these, once they have passed.",
 ].join(" ");
 
 /** What the kind of task changes in the tools' gates. A plan that names no file (a round's, an API plan's) limits none. */

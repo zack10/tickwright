@@ -107,8 +107,9 @@ export const executionToolContext = async (
   const baseFiles = new Set(await trackedFiles(executionId));
   const lockedAt = await lockedTestsCommit(executionId);
   const lockedFiles = lockedAt === "HEAD" ? baseFiles : new Set(await trackedFiles(executionId, lockedAt));
-  // An attempt that continues from kept changes already passed the gate.
-  const newTest = (await changedFiles(executionId)).some((file) => isTestFile(toolchain, file) && !baseFiles.has(file));
+  // An attempt that continues from kept changes already passed the gate, whichever test file it used: counting only
+  // new files would close the code to a retry whose test is in the project's own test file.
+  const newTest = (await changedFiles(executionId)).some((file) => isTestFile(toolchain, file));
   return {
     root: workspacePath(executionId),
     protectedPaths: policy?.protectedPaths ?? toolchain.protectedPaths,

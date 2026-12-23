@@ -299,7 +299,7 @@ test("the prompts in use name no language, package manager or file type", () => 
   }
   assert.deepEqual(
     rendered.map((prompt) => prompt.version),
-    ["plan.v5", "implement.v2", "analyze.v3", "review.v6", "agent.v10", "discover.v4", "triage.v1", "reviewer.v16", "planner.v8", "requirements.v1"],
+    ["plan.v5", "implement.v2", "analyze.v4", "review.v6", "agent.v11", "discover.v4", "triage.v1", "reviewer.v16", "planner.v9", "requirements.v1"],
   );
 });
 
@@ -475,4 +475,13 @@ test("reviewer.v12 only adds that a follow-up round is judged by what its feedba
   assert.equal(added.length, 1);
   assert.match(added[0], /^When the ticket is a follow-up round on a pull request/);
   assert.match(added[0], /not a reason to answer no or to list an issue: name it in suggestions/);
+});
+
+// Row 132: 48 of 50 refactors made a new test file where the project had one, as three prompts asked for it.
+test("tests go where the project keeps them, and no step of a run says otherwise", () => {
+  const system = (name) => require("node:fs").readFileSync(require("node:path").join(__dirname, "../src/prompts/execution", `${EXECUTION_PROMPTS[name]}.md`), "utf8");
+  assert.match(system("planner"), /use the existing test file for that code when there is one/);
+  assert.match(system("agent"), /When an existing test file covers it, add your tests to that file/);
+  assert.match(system("analyze"), /may add tests on new lines of an existing test file/);
+  for (const name of ["planner", "agent", "analyze"]) assert.doesNotMatch(system(name), /instead of an existing one|must not change or delete existing test files|Do not change unrelated files, existing test files/);
 });

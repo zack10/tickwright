@@ -5,6 +5,10 @@ const names = (text: string) =>
     .filter(Boolean)
     .sort();
 
+/** Continue asks the tracker again: only once the first question is answered, and an answer is new since `asked`. Later ones may stay empty (Trello's key alone brings its Connect button). */
+export const canContinue = (fields: Array<{ key: string }>, empty: Array<{ key: string }>, values: Record<string, string | string[]>, asked: Record<string, string | string[]>) =>
+  empty[0] !== fields[0] && snapshot(values, "") !== snapshot(asked, "");
+
 /** A form's answers as one string that ignores order, so the same choices made again compare equal. */
 export const snapshot = (values: Record<string, string | string[]>, approvers: string, taskTypes: Record<string, string> = {}) =>
   JSON.stringify([

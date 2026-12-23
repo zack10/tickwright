@@ -67,7 +67,8 @@ const SUBTRACT_TEST = 'const test = require("node:test");\nconst assert = requir
 const MULTIPLY_TEST = 'const test = require("node:test");\nconst assert = require("node:assert");\nconst { multiply } = require("../src/math");\ntest("two times three is six", () => assert.equal(multiply(2, 3), 6));\n';
 const WEAK_TEST = 'const test = require("node:test");\nconst assert = require("node:assert");\nconst { add } = require("../src/math");\ntest("weak zero", () => assert.equal(add(0, 0), 0));\n';
 // The fifth round replays round 3 on PR #38 (row 101): a fix answered "fixed", a review asking only for a test, a retry on the kept change.
-const DIVIDE_TEST = 'const test = require("node:test");\nconst assert = require("node:assert");\nconst { divide } = require("../src/math");\ntest("six divided by three is two", () => assert.equal(divide(6, 3), 2));\n';
+// Its test goes in a test file the project already had (row 132).
+const DIVIDE_TEST = 'test("six divided by three is two", () => assert.equal(require("../src/math").divide(6, 3), 2));\n';
 const DIVIDE_ZERO_TEST = 'const test = require("node:test");\nconst assert = require("node:assert");\nconst { divide } = require("../src/math");\ntest("one divided by zero is Infinity", () => assert.equal(divide(1, 0), Infinity));\n';
 
 /**
@@ -138,17 +139,19 @@ const scriptedReply = (body) => {
   }
   if (tools.includes("answer_finding") && /follow-up round 5 /.test(user)) {
     const number = Number(/^Feedback (\d+) \(finding\)/m.exec(user)?.[1]);
-    const command = 'node --test --test-name-pattern "six divided by three is two" test/divide.test.js';
+    const command = 'node --test --test-name-pattern "six divided by three is two" test/zero.test.js';
     const steps = /changes the previous attempt made are kept in the repository/.test(user)
       ? [
           () => call("edit_file", { path: "test/divide-zero.test.js", oldText: "", newText: DIVIDE_ZERO_TEST }),
+          // Refused before row 132: the kept test is not in a new file.
+          () => call("edit_file", { path: "src/math.js", oldText: "exports.multiply", newText: "// The product.\nexports.multiply" }),
           () => call("run_check", { check: "test" }),
           // What round 3's second attempt did: its tests pass on its own kept fix.
           () => call("answer_finding", { feedback: number, verdict: "not_changed", reason: "The divide test passes on this checkout, so the finding is not reproducible." }),
           () => call("finish", { status: "done", summary: "Added the zero test." }),
         ]
       : [
-          () => call("edit_file", { path: "test/divide.test.js", oldText: "", newText: DIVIDE_TEST }),
+          () => call("edit_file", { path: "test/zero.test.js", oldText: 'test("zero plus zero"', newText: `${DIVIDE_TEST}test("zero plus zero"` }),
           () => call("run_check", { check: "test" }),
           () => call("edit_file", { path: "src/math.js", oldText: "exports.multiply", newText: "exports.divide = (a, b) => a / b;\nexports.multiply" }),
           () => call("answer_finding", { feedback: number, verdict: "fixed", reason: "divide() is exported now.", test: "six divided by three is two", command }),
@@ -216,8 +219,8 @@ const scriptedReply = (body) => {
     if (/follow-up round 5 /.test(user) && !/divide-zero/.test(user))
       return call("verdict", {
         sourceChanged: yes("src/math.js:1"),
-        newCodeCalled: yes("test/divide.test.js calls divide"),
-        testsCallExistingCode: yes("test/divide.test.js calls divide"),
+        newCodeCalled: yes("test/zero.test.js calls divide"),
+        testsCallExistingCode: yes("test/zero.test.js calls divide"),
         exampleWorks: yes("divide(6, 3) is 2"),
         casesCovered: { answer: "no", evidence: "no test divides by zero" },
         issues: ["No test divides by zero."],
@@ -263,9 +266,10 @@ const scriptedReply = (body) => {
       () => call("edit_file", { path: "src/math.js", oldText: "a - b", newText: "a + b" }),
       // The first try loosens the old test, which passes on the old code too; verification must not take it.
       () => {
-        const newText = weakened ? "assert.equal(add(2, 3), 5)" : "assert.ok(add(2, 3))";
+        // With a new failing test right beside it, which must not hide that (row 132).
+        const line = weakened ? "assert.equal(add(2, 3), 5)" : "assert.ok(add(2, 3))";
         weakened = true;
-        return call("edit_file", { path: "test/old.test.js", oldText: "assert.equal(add(2, 3), -1)", newText });
+        return call("edit_file", { path: "test/old.test.js", oldText: OLD_LINE, newText: `test("two and three", () => ${line});\ntest("four and three", () => assert.equal(add(4, 3), 7));` });
       },
       // A harmless edit, three times: refused twice, then handed to the person instead of blocking.
       () =>
@@ -731,6 +735,7 @@ test("a ticket goes from the tracker to a completed draft PR through every stage
   roundFive = await waitFor(["COMPLETED"], 3, keptRound);
   assert.equal(published.length, 5);
   assert.match(published[4].diff, /test\/divide-zero\.test\.js/);
+  assert.match(published[4].diff, /\+\/\/ The product\./, "a retry on a kept change may still change code when its test is in an existing file");
   assert.match(prComments.find((comment) => comment.commentId === "503")?.body ?? "", /^\*\*Fixed in the commit pushed for this round\.\*\* divide\(\) is exported now\. \(test: six divided by three is two\)/);
 
   // Row 106: a person's question that needs no change. Every attempt changes nothing, so the round answers instead of blocking.
@@ -801,7 +806,7 @@ test("a ticket goes from the tracker to a completed draft PR through every stage
   assert.match(JSON.stringify(edits[0].output), /Record what the code does today/);
   assert.match(JSON.stringify(edits[2].output), /Fix the change, not the test/);
   const review = model.prompts.findLast((text) => text.includes(REFACTOR_TITLE) && text.includes("What verification ran on this change"));
-  assert.match(review, /test\/keep\.test\.js, written before the change, passed on the old code and pass with the change\.[^\n]* Lines of test\/keep\.test\.js were changed after it first passed/);
+  assert.match(review, /the tests in test\/keep\.test\.js, as they were just before the code changed, passed on the old code and pass with the change\.[^\n]* Lines of test\/keep\.test\.js were changed after it first passed/);
   const refactorDiff = fs.readFileSync((await prisma.artifact.findFirstOrThrow({ where: { executionId: refactor.id, type: "DIFF" } })).storagePath, "utf8");
   assert.match(refactorDiff, /\+exports\.add = combine;/, "the change came back whole after the run on the old code");
   assert.match(refactorDiff, /\+test\("five and three", \(\) => assert\.ok\(add\(5, 3\)\)\);/, "with the agent's own version of the test, not the copy that was run");

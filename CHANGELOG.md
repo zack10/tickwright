@@ -31,6 +31,7 @@ Prompt files keep their own versions (`src/prompts/execution/*.vN.md`).
 
 ### Fixed
 
+- **The agent no longer adds copies of a test that is already right.** After a review asked for a missing test, a good one could be refused because it did not repeat the reviewer's exact text (`reader.read()` instead of `SourceCommandReader.read()`).
 - **The Cost page counts open pull requests as open.** A run whose pull request was not merged or closed yet was counted as "no merged change".
 - **Adding a ticket source no longer lets you continue with nothing filled in.** The Continue button stays off until there is something new to send, and the page says which field it still needs.
 - **A new failing test can no longer hide a weakened one.** When a plan allows an existing test line to change, the proof that the line still tests something now leaves out tests added to the same file.

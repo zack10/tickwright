@@ -13,6 +13,11 @@ Prompt files keep their own versions (`src/prompts/execution/*.vN.md`).
 
 ## [Unreleased]
 
+### Added
+
+- **A repository can name its dependency files, and the agent may not change them.** The environment you approve for a new repository now proposes them, and `toolchain.dependencyFiles` sets them for one you already have. When nothing names them, the change says so before you approve it.
+- **New copyright or licence text is pointed out before you approve a change.** Lines the project already uses are left out. It appears on the run page, on the ticket and in the pull request, and blocks nothing.
+
 ### Fixed
 
 - **The risk in the "Plan written" step explains itself.** Pointing at it, or tapping it on a phone, shows the same explanation as in the Plan tab.

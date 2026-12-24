@@ -81,6 +81,7 @@ export const verificationConfigSchema = z
         env: env.optional(),
         testFilePatterns: z.array(z.string().min(1).max(200).refine(isRegExp, "invalid regular expression")).optional(),
         protectedPaths: z.array(z.string().min(1).max(500)).optional(),
+        dependencyFiles: z.array(z.string().min(1).max(500)).max(200).optional(),
         services: z
           .array(service)
           .max(5)
@@ -158,6 +159,7 @@ export const resolveToolchain = (read: ReadRepoFile, rawConfig: unknown): Toolch
     env: { ...(devcontainer?.env ?? {}), ...(configured.env ?? {}) },
     testFilePatterns: configured.testFilePatterns ?? DEFAULT_TEST_FILE_PATTERNS,
     protectedPaths: configured.protectedPaths ?? DEFAULT_PROTECTED_PATHS,
+    ...(configured.dependencyFiles ? { dependencyFiles: configured.dependencyFiles } : {}),
     ...(services.length ? { services } : {}),
   };
   if (!Object.keys(toolchain.checks).length)

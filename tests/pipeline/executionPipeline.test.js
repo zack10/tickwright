@@ -563,6 +563,7 @@ test("a ticket goes from the tracker to a completed draft PR through every stage
   const attempt = [...run.slice(2, 4), "GRAPH_TEST_CHANGE_UNPROVEN"];
   const refused = [...run.slice(0, 2), ...attempt, ...attempt, ...attempt, ...run.slice(4)];
   assert.match(ticketComments.join("\n"), /Not shown to test the new behaviour:\*\* test\/same\.test\.js\./);
+  assert.match(ticketComments.join("\n"), /Check before approving:\*\*\n- This repository's settings do not name its dependency files/);
   const stages = ["GRAPH_TICKET_TRIAGED", ...refused, "CHANGE_REVISION_REQUESTED", ...run];
   assert.deepEqual(events.filter((type) => stages.includes(type)), stages, `events: ${events.join(", ")}`);
   // The new test failed before the fix and passed after it, in the sandbox.

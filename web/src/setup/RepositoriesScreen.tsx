@@ -14,6 +14,7 @@ const Proposal = ({ environment }: { environment: NonNullable<Repository["enviro
     {Object.entries(environment.env).map(([name, value]) => (
       <div key={name}><dt>Variable</dt><dd><pre>{name}={value}</pre></dd></div>
     ))}
+    <div><dt>Dependency files the agent may not change</dt><dd>{environment.dependencyFiles?.join(", ") || "none named"}</dd></div>
     <div><dt>Why</dt><dd>{environment.rationale}</dd></div>
   </dl>
 );

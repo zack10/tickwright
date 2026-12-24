@@ -299,7 +299,7 @@ test("the prompts in use name no language, package manager or file type", () => 
   }
   assert.deepEqual(
     rendered.map((prompt) => prompt.version),
-    ["plan.v5", "implement.v2", "analyze.v4", "review.v6", "agent.v12", "discover.v4", "triage.v1", "reviewer.v17", "planner.v9", "requirements.v1"],
+    ["plan.v5", "implement.v2", "analyze.v4", "review.v6", "agent.v12", "discover.v5", "triage.v1", "reviewer.v17", "planner.v9", "requirements.v1"],
   );
 });
 
@@ -507,4 +507,15 @@ test("tests go where the project keeps them, and no step of a run says otherwise
   assert.match(system("agent"), /When an existing test file covers it, add your tests to that file/);
   assert.match(system("analyze"), /may add tests on new lines of an existing test file/);
   for (const name of ["planner", "agent", "analyze"]) assert.doesNotMatch(system(name), /instead of an existing one|must not change or delete existing test files|Do not change unrelated files, existing test files/);
+});
+
+test("discover.v5 adds only the list of dependency files to what discover.v4 asks", () => {
+  const vars = { fixed: "f", files: "x", lastAttempt: "l" };
+  const old = renderPromptVersion("discover.v4", vars);
+  const next = renderPromptVersion("discover.v5", vars);
+  assert.equal(next.user, old.user);
+  assert.deepEqual(lines(old.system).filter((line) => !next.system.includes(line)), []);
+  const added = lines(next.system).filter((line) => !old.system.includes(line));
+  assert.equal(added.length, 2);
+  assert.ok(added.every((line) => line.includes("dependencyFiles")));
 });

@@ -413,6 +413,8 @@ export const verdictOf = (events: RunEvent[]) => {
   return {
     checks,
     summary: typeof review.summary === "string" ? review.summary : "",
+    // Only the change on the table has one: an earlier attempt never got this far.
+    notes: list(current.find((event) => event.type === "GRAPH_DIFF_ARTIFACT_CREATED")?.payload.approverNotes),
     objections: list(review.issues),
     suggestions: list(review.suggestions),
   };

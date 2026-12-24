@@ -178,6 +178,12 @@ describe("the verdict beside a run", () => {
       suggestions: ["Rename"],
     });
   });
+  it("gives the approver's notes of the change on the table only", () => {
+    const ready = event(6, "GRAPH_DIFF_ARTIFACT_CREATED", { approverNotes: ["New legal text in a.x"] });
+    expect(verdictOf([...events, ready]).notes).toEqual(["New legal text in a.x"]);
+    expect(verdictOf([...events, ready, event(7, "CHANGE_REVISION_REQUESTED")]).notes).toEqual([]);
+    expect(verdictOf(events).notes).toEqual([]);
+  });
   it("shows nothing of a change that was rejected", () => {
     expect(verdictOf([...events, event(6, "CHANGE_REVISION_REQUESTED")]).checks).toEqual([]);
   });

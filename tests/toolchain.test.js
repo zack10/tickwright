@@ -838,3 +838,25 @@ test("in a follow-up round a check that passed when the pull request started mus
   assert.deepEqual(Object.keys(oldFailures(baseline)), ["test", "lint"]);
   assert.deepEqual(oldFailures(baseline, [{ check: "test", passed: true }, { check: "lint", passed: false }]), { lint: "old warning" });
 });
+
+test("only legal lines the project does not already have count as new", { skip: require("node:child_process").spawnSync("docker", ["version"]).status === 0 ? false : "Docker is not available" }, async (t) => {
+  const fs = require("node:fs");
+  const path = require("node:path");
+  const { execFileSync } = require("node:child_process");
+  const { linesNotInBase, workspacePath } = require("../dist/services/workspaceService");
+  const id = `legal-test-${process.pid}`;
+  const dir = workspacePath(id);
+  fs.mkdirSync(dir, { recursive: true });
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const git = (...args) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...args], { cwd: dir });
+  git("init", "-q");
+  fs.writeFileSync(path.join(dir, "a.x"), "# Copyright (C) 2010 Us [x]\r\n");
+  git("add", ".");
+  git("commit", "-q", "-m", "base");
+  // In the working tree only: the agent's own copy is not the project's.
+  fs.writeFileSync(path.join(dir, "b.x"), "# Copyright (C) 2024 Google Inc.\n");
+  const odd = "-e $(touch pwned) `x` \"©\"";
+  assert.deepEqual(await linesNotInBase(id, ["# Copyright (C) 2010 Us [x]", "# Copyright (C) 2024 Google Inc.", odd]), ["# Copyright (C) 2024 Google Inc.", odd]);
+  assert.ok(!fs.existsSync(path.join(dir, "pwned")));
+  assert.deepEqual(await linesNotInBase(id, []), []);
+});

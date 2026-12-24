@@ -5,7 +5,7 @@ export interface Repository {
   reviewers: string[];
   reviewBots: string[];
   sources: Array<{ name: string; details: Array<{ label: string; value: string }>; error: string | null; checkedAt: string | null }>;
-  environment: { hash: string; image?: string; setup: string[]; checks: Record<string, string[]>; env: Record<string, string>; rationale: string; runId: string } | null;
+  environment: { hash: string; image?: string; setup: string[]; checks: Record<string, string[]>; env: Record<string, string>; dependencyFiles?: string[]; rationale: string; runId: string } | null;
 }
 
 /** What a person has to do about a repository, the most pressing first. */

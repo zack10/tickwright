@@ -343,3 +343,34 @@ test("the cases to account for are the plan's examples, then what the last revie
   for (const plan of ["", "not json", "null"]) assert.deepEqual(casesOf(plan).list, [], plan);
   assert.match(describeCases(casesOf("")), /^None/);
 });
+
+test("dependency files are locked on top of the protected paths, whichever setting names those", () => {
+  const { lockedPaths, dependencyFilesUnknown } = require("../dist/services/agentGraph/repoPolicy");
+  const toolchain = { protectedPaths: [".github"], dependencyFiles: ["deps.lock"] };
+  assert.deepEqual(lockedPaths(null, toolchain), [".github", "deps.lock"]);
+  const policy = { protectedPaths: ["ci"] };
+  assert.deepEqual(lockedPaths(policy, toolchain), ["ci", "deps.lock"], "the policy replaces the protected paths only");
+  assert.match(checkRepositoryPolicy(["deps.lock"], { ...policy, protectedPaths: lockedPaths(policy, toolchain) }) ?? "", /protected paths: deps\.lock/);
+
+  assert.equal(dependencyFilesUnknown(null, { protectedPaths: [".github"] }), true, "only the defaults are locked");
+  assert.equal(dependencyFilesUnknown(null, { protectedPaths: [".github"], dependencyFiles: [] }), false, "a project without any said so");
+  assert.equal(dependencyFilesUnknown(null, { protectedPaths: [".github", "deps.txt"] }), false, "set up before the setting existed");
+  assert.equal(dependencyFilesUnknown(policy, { protectedPaths: [".github"] }), false);
+});
+
+test("added legal notices are found with their file, and code that only says license is not", () => {
+  const { addedLegalLines, describeForApprover } = require("../dist/services/agentGraph/diffReview");
+  const diff = [
+    "diff --git a/src/A.x b/src/A.x", "--- /dev/null", "+++ b/src/A.x", "@@ -0,0 +1,4 @@",
+    "+/* Copyright (C) 2024 Google Inc. */", "+const licenseKey = 1;", "+++ all rights reserved", "+// SPDX-License-Identifier: MIT",
+    "diff --git a/b.x b/b.x", "--- a/b.x", "+++ b/b.x", "@@ -1,2 +1,1 @@", "-// Copyright 2010 Someone", " // Licensed under the Apache License",
+  ].join("\n");
+  assert.deepEqual(addedLegalLines(diff), [
+    { file: "src/A.x", text: "/* Copyright (C) 2024 Google Inc. */" },
+    { file: "src/A.x", text: "++ all rights reserved" },
+    { file: "src/A.x", text: "// SPDX-License-Identifier: MIT" },
+  ]);
+  assert.deepEqual(describeForApprover([], false), []);
+  assert.match(describeForApprover(addedLegalLines(diff), true).join("\n"), /New legal text in src\/A\.x.*2024 Google Inc[\s\S]*do not name its dependency files/);
+  assert.equal(describeForApprover(Array.from({ length: 12 }, (_, index) => ({ file: "a", text: `Copyright ${index}` })), false).at(-1), "2 more new lines of legal text");
+});

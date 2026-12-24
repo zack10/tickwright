@@ -22,7 +22,7 @@ import { cloneWorkspace, removeWorkspace, trackedFiles, workspacePath } from "..
 import { CallContext, askAgent, askAgentWithTools, executionTokensUsed, graphEvent, parseJsonRecord, resolveAgentCalls } from "./agentCalls";
 import { PLAN_MAX_TOKENS, PlanNotWrittenError, runPlanner } from "./planner";
 import { collectRepoContext, instructionsOf } from "./repoContext";
-import { RepositoryPolicy, TestLineChange, testChangesOf } from "./repoPolicy";
+import { RepositoryPolicy, TestLineChange, lockedPaths, testChangesOf } from "./repoPolicy";
 
 /** The agent's plan as the person approves it and the run follows it. */
 export interface AgentPlan {
@@ -236,7 +236,7 @@ export const planExecution = async (executionId: string): Promise<PlanningOutcom
     const tools: ToolContext = {
       root,
       // Nothing is edited here; submit_plan reads this so a protected file is never offered as a test to change.
-      protectedPaths: policy?.protectedPaths ?? toolchain.protectedPaths,
+      protectedPaths: lockedPaths(policy, toolchain),
       checkScripts: [],
       runCheck: noSandbox,
       runCommand: noSandbox,

@@ -43,6 +43,7 @@ import {
   changedFiles,
   changedLines,
   changes,
+  linesNotInBase,
   runDocker,
   cloneWorkspace,
   gitDiff,
@@ -89,14 +90,14 @@ import {
   hashProposal,
 } from "../toolchain/discovery";
 import { AgentStep, AgentStopReason, attemptAllowance, describeAttempt, runAgentLoop } from "./agentLoop";
-import { reviewDiffSafety } from "./diffReview";
+import { addedLegalLines, describeForApprover, reviewDiffSafety } from "./diffReview";
 import { secretValuesOfExecution, setupSecretsOf, testSecretsOf } from "../setupSecrets";
 import { ensureDiskSpace } from "../environmentSweep";
 import { fileActionsError } from "./outputFormat";
 import { RepoContext, collectRepoContext, instructionsOf } from "./repoContext";
 import { describeApprovedPlan, storedPlan, untestedFiles } from "./planning";
 import { answerUnchangedRound, describeKeptAnswers, followUpTicket, onlyAnswers, replyToFindings, roundFeedback, roundFindings, saveFindingAnswers } from "../followUps";
-import { DEFAULT_SETUP_ANCESTORS, RepositoryPolicy, TestLineChange, checkExistingTests, checkPlannedFiles, checkRepositoryPolicy, onlyAddsLines, withoutApprovedLines } from "./repoPolicy";
+import { DEFAULT_SETUP_ANCESTORS, RepositoryPolicy, TestLineChange, checkExistingTests, checkPlannedFiles, checkRepositoryPolicy, dependencyFilesUnknown, lockedPaths, onlyAddsLines, withoutApprovedLines } from "./repoPolicy";
 import { taskTypeRules } from "../taskTypes";
 
 const MAX_ATTEMPTS = 3;
@@ -376,6 +377,7 @@ const prepareEnvironment = async (
     ...(resolution.toolchain.setup !== null ? { setup: resolution.toolchain.setup } : {}),
     ...(Object.keys(resolution.toolchain.env).length ? { env: resolution.toolchain.env } : {}),
     ...(resolution.toolchain.services ? { services: resolution.toolchain.services } : {}),
+    ...(resolution.toolchain.dependencyFiles ? { dependencyFiles: resolution.toolchain.dependencyFiles } : {}),
   };
   const stored = repository.environmentProposal as unknown as StoredProposal | null;
   const files = discoveryFiles(fsRepoFiles(workspacePath(executionId)), await trackedFiles(executionId));
@@ -946,11 +948,11 @@ const enforceRepositoryPolicy = async (
       if (onlyAddsLines(withoutApprovedLines(base, change.file, approved), now)) extended.add(change.file);
     }
   const { plannedFiles } = taskTypeGates(state.taskType, state.internalPlan);
+  const policy = execution.repository.executionPolicy as RepositoryPolicy | null;
   const violation =
     checkRepositoryPolicy(
       files,
-      execution.repository.executionPolicy as RepositoryPolicy | null,
-      toolchain.protectedPaths,
+      { ...policy, protectedPaths: lockedPaths(policy, toolchain) },
     ) ??
     checkExistingTests(testChanges, (file) => isTestFile(toolchain, file), (file) => extended.has(file)) ??
     (plannedFiles && checkPlannedFiles(files, plannedFiles, (file) => isTestFile(toolchain, file)));
@@ -1597,13 +1599,19 @@ const createDiffArtifact = async (state: typeof ExecutionGraphState.State) => {
   const changed = await changes(state.executionId);
   const deleted = new Set(changed.filter((change) => change.status === "D").map((change) => change.file));
   const present = changed.filter((change) => !deleted.has(change.file)).map((change) => change.file);
-  const { plan } = await prisma.planTask.findUniqueOrThrow({ where: { id: state.planTaskId }, include: { plan: { include: { tasks: true, execution: { select: { parentExecutionId: true } } } } } });
+  const { plan } = await prisma.planTask.findUniqueOrThrow({ where: { id: state.planTaskId }, include: { plan: { include: { tasks: true, execution: { select: { parentExecutionId: true, repository: { select: { executionPolicy: true } } } } } } } });
   // What the plan said no test reaches, unless this change's own tests were shown on it. A round's plan is the first change's: the PR's tests came after it.
   const recorded = (state.verification as { recordedTests?: { proven: boolean } }).recordedTests?.proven;
   const coverage = testCoverage(
     requireToolchain(state),
     [...new Set([...(await trackedFiles(state.executionId)), ...present])].filter((file) => !deleted.has(file)),
     recorded || plan.execution.parentExecutionId ? [] : untestedFiles(storedPlan(plan)).filter((file) => present.includes(file)),
+  );
+  const legal = addedLegalLines(diff);
+  const unseen = new Set(await linesNotInBase(state.executionId, [...new Set(legal.map((line) => line.text))]));
+  const approverNotes = describeForApprover(
+    legal.filter((line) => unseen.has(line.text)),
+    dependencyFilesUnknown(plan.execution.repository.executionPolicy as RepositoryPolicy | null, requireToolchain(state)),
   );
 
   await prisma.$transaction([
@@ -1622,6 +1630,7 @@ const createDiffArtifact = async (state: typeof ExecutionGraphState.State) => {
         metadata: {
           ...state.verification,
           testCoverage: coverage,
+          ...(approverNotes.length ? { approverNotes } : {}),
           ...(state.environmentProposal ? { environmentProposal: state.environmentProposal } : {}),
           ...(state.reviewSuggestions.length ? { reviewSuggestions: state.reviewSuggestions } : {}),
           ...(state.reviewObjections.length ? { reviewObjections: state.reviewObjections } : {}),
@@ -1643,6 +1652,7 @@ const createDiffArtifact = async (state: typeof ExecutionGraphState.State) => {
   await graphEvent(state.executionId, "GRAPH_DIFF_ARTIFACT_CREATED", {
     attemptId: state.attemptId,
     sha256,
+    ...(approverNotes.length ? { approverNotes } : {}),
   });
   return {};
 };

@@ -1,4 +1,6 @@
 import path from "node:path";
+import { DEFAULT_PROTECTED_PATHS as TOOLCHAIN_PROTECTED_PATHS } from "../toolchain";
+import type { Toolchain } from "../toolchain/types";
 
 export interface RepositoryPolicy {
   maxChangedFiles?: number;
@@ -59,6 +61,15 @@ export type SandboxLimits = Pick<
 // protectedPaths (its manifests and lockfiles) are the default.
 export const DEFAULT_PROTECTED_PATHS = ["package.json", "package-lock.json", ".github"];
 const DEFAULT_MAX_CHANGED_FILES = 20;
+
+/** Every path a change may not touch: the protected ones, and the files that list the project's dependencies. */
+export const lockedPaths = (policy: RepositoryPolicy | null | undefined, toolchain: Pick<Toolchain, "protectedPaths" | "dependencyFiles">) => [
+  ...new Set([...(policy?.protectedPaths ?? toolchain.protectedPaths), ...(toolchain.dependencyFiles ?? [])]),
+];
+
+/** Nobody has said which files list the dependencies, and only the default paths are locked: a changed manifest passes unnoticed (row 68). */
+export const dependencyFilesUnknown = (policy: RepositoryPolicy | null | undefined, toolchain: Pick<Toolchain, "protectedPaths" | "dependencyFiles">) =>
+  !toolchain.dependencyFiles && !policy?.protectedPaths && toolchain.protectedPaths.every((file) => TOOLCHAIN_PROTECTED_PATHS.includes(file));
 
 /** True when `file` is a protected path or lies inside one. */
 export const isProtectedPath = (file: string, protectedPaths: string[]) =>

@@ -966,6 +966,15 @@ export const withoutAddedHunks = (base: string, diff: string) => {
 export const baseFileContent = async (id: string, file: string, commit = "HEAD") =>
   (await runDocker(id, [...SAFE_GIT_ARGS, "show", `${commit}:${file}`])).stdout;
 
+/** Those of `lines` that no file of the checked-out commit has. */
+export const linesNotInBase = async (id: string, lines: string[]) => {
+  if (!lines.length) return [];
+  const script = `for line in "$@"; do ${SAFE_GIT} grep -qF -e "$line" HEAD || printf '%s\\0' "$line"; done`;
+  // Past what one command line takes, a line counts as new: the approver is told too much, never too little.
+  const asked = lines.slice(0, 100);
+  return [...(await runDocker(id, ["sh", "-c", script, "sh", ...asked])).stdout.split("\0").filter(Boolean), ...lines.slice(100)];
+};
+
 /** Files the checked-out commit changed since `commit`, as committed (the working tree is not read). */
 export const committedChangesSince = async (id: string, commit: string): Promise<FileChange[]> => {
   const fields = (await runDocker(id, [...SAFE_GIT_ARGS, "diff", "--name-status", "--no-renames", "-z", "--no-ext-diff", commit, "HEAD"])).stdout
@@ -1195,6 +1204,8 @@ export const describeVerification = (verification: unknown) => {
   if (coverageNote) lines.push(coverageNote);
   const recordedNote = describeRecordedTests(verification);
   if (recordedNote) lines.push(recordedNote);
+  const { approverNotes = [] } = (verification ?? {}) as { approverNotes?: string[] };
+  if (approverNotes.length) lines.push(["**Check before approving:**", ...approverNotes.map((note) => `- ${note}`)].join("\n"));
   if (unavailable.length) lines.push(`Not available in this repository: ${unavailable.join(", ")}.`);
   const { changedTests = [], unprovenTests = [] } = (verification ?? {}) as { changedTests?: { file: string; line: number }[]; unprovenTests?: string[] };
   if (changedTests.length) {

@@ -221,6 +221,7 @@ export const RunScreen = ({ id }: { id: string }) => {
                 Answer on the ticket with /approve or /reject.
               </div>
             ))}
+          <Notes title="Check before approving" items={verdict.notes} />
           {requests.length > 0 && (
             <>
               <h2 className="label">Your earlier requests</h2>

@@ -1,6 +1,7 @@
 import crypto from "node:crypto";
 import { z } from "zod";
 import { ReadRepoFile, commandText, parseVerificationConfig } from "./index";
+import { repoPath } from "./compose";
 import { Toolchain } from "./types";
 
 /**
@@ -20,6 +21,8 @@ export interface EnvironmentProposal {
   /** Variables setup and every check run with: an `export` in setup is gone by the time a check runs. */
   env?: Record<string, string>;
   language?: string;
+  /** Files that list the project's dependencies; the agent may not change them. */
+  dependencyFiles?: string[];
 }
 
 /** A proved proposal as stored on the repository until a person approves it. */
@@ -61,6 +64,7 @@ export interface FixedEnvironment {
   setup?: string[] | null;
   env?: Record<string, string>;
   services?: Toolchain["services"];
+  dependencyFiles?: string[];
 }
 
 export const hashProposal = (proposal: EnvironmentProposal) =>
@@ -73,6 +77,7 @@ export const applyProposal = (base: Toolchain, proposal: EnvironmentProposal): T
   ...(proposal.image ? { image: proposal.image } : {}),
   ...(proposal.setup !== undefined ? { setup: proposal.setup } : {}),
   ...(proposal.env ? { env: { ...base.env, ...proposal.env } } : {}),
+  ...(proposal.dependencyFiles ? { dependencyFiles: proposal.dependencyFiles } : {}),
   checks: proposal.checks,
 });
 
@@ -85,6 +90,8 @@ const replySchema = z.object({
   checks: z.record(z.string(), z.string()).optional(),
   env: z.record(z.string(), z.string()).optional(),
   language: z.string().max(100).optional(),
+  // Nothing that runs depends on it, so a malformed list must not cost an attempt.
+  dependencyFiles: z.array(z.string()).optional().catch(undefined),
   rationale: z.string().optional(),
 });
 
@@ -114,6 +121,9 @@ export const parseDiscoveryReply = (raw: string, fixed: FixedEnvironment): Reply
     checks: Object.fromEntries(Object.entries(reply.checks ?? {}).map(([name, command]) => [name, shell(command)])),
     ...(reply.env && Object.keys(reply.env).length ? { env: reply.env } : {}),
     ...(reply.language ? { language: reply.language } : {}),
+    ...(reply.dependencyFiles && !fixed.dependencyFiles
+      ? { dependencyFiles: reply.dependencyFiles.map((file) => repoPath("", file)).filter((file): file is string => Boolean(file) && file !== ".") }
+      : {}),
   };
   try {
     parseVerificationConfig({ toolchain: proposal });
@@ -160,15 +170,16 @@ export const discoverEnvironment = async <P extends ProofResult>(
         ...input.stored,
         ...(input.fixed.image ? { image: undefined } : {}),
         ...(input.fixed.setup !== undefined ? { setup: undefined } : {}),
+        ...(input.fixed.dependencyFiles ? { dependencyFiles: undefined } : {}),
       }
     : null;
   let rationale = input.stored ? (input.storedRationale ?? "Proposed by an earlier run.") : "";
   let lastAttempt = "None.";
   const fromStored = Boolean(input.stored);
   // Proposals already proved and found wanting: proving one again would fail the same way.
-  // The language label changes nothing that runs (dayjs bd2a1554 re-proved its first proposal under a new label).
+  // The language label changes nothing that runs (dayjs bd2a1554 re-proved its first proposal under a new label); nor does the list of dependency files.
   const failed = new Set<string>();
-  const triedKey = (tried: EnvironmentProposal) => hashProposal({ ...tried, language: undefined });
+  const triedKey = (tried: EnvironmentProposal) => hashProposal({ ...tried, language: undefined, dependencyFiles: undefined });
   // No fallback when nothing is proven: "the checks ran" cannot tell a failed build from failed tests,
   // and catch2-2128 (2026-11-19) went on in the GCC 13 environment the model had rejected.
 

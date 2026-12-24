@@ -41,7 +41,7 @@ test("a model with no price has no cost, never a guess, and its tokens are count
 test("a purpose is grouped by its prompt's name, not by the model, and an unknown name is other", () => {
   assert.equal(promptName("agent.v7"), "agent");
   assert.equal(promptName("task"), "task");
-  for (const [purpose, group] of [["planner.v4", "plan"], ["triage.v1", "plan"], ["requirements.v1", "plan"], ["plan.v5", "plan"], ["agent.v7", "change"], ["reviewer.v12", "change"], ["analyze.v2", "change"], ["discover.v4", "other"], ["follow-up.v6", "other"], ["task", "other"], ["unheard-of.v1", "other"]])
+  for (const [purpose, group] of [["planner.v4", "plan"], ["triage.v1", "plan"], ["requirements.v1", "plan"], ["plan.v5", "plan"], ["agent.v7", "change"], ["reviewer.v12", "change"], ["analyze.v2", "change"], ["discover.v4", "setup"], ["follow-up.v6", "other"], ["task", "other"], ["unheard-of.v1", "other"]])
     assert.equal(purposeGroup(purpose), group, purpose);
 });
 

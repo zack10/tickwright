@@ -36,6 +36,17 @@ const SHAPES = {
   calendar: <path d="M5 5h14v15H5zM5 10h14M9 3v4M15 3v4" />,
   chip: <path d="M7 7h10v10H7zM10 4v3M14 4v3M10 17v3M14 17v3M4 10h3M4 14h3M17 10h3M17 14h3" />,
   flag: <path d="M6 21V4h11l-2 4 2 4H6" />,
+  file: <path d="M6 3h8l4 4v14H6zM14 3v4h4" />,
+  search: (
+    <>
+      <circle cx="11" cy="11" r="6.5" />
+      <path d="M16 16l5 5" />
+    </>
+  ),
+  edit: <path d="M4 20l1-5L16 4l4 4L9 19zM14 6l4 4" />,
+  terminal: <path d="M4 6l6 6-6 6M12 18h8" />,
+  panelLeft: <path d="M4 5h16v14H4zM10 5v14" />,
+  panelRight: <path d="M4 5h16v14H4zM14 5v14" />,
   dot: <circle cx="12" cy="12" r="4" fill="currentColor" />,
 };
 

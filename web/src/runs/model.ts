@@ -184,7 +184,8 @@ const SETUP = new Set(["GRAPH_TOOLCHAIN_RESOLVED", "GRAPH_ENVIRONMENT_DISCOVERED
 
 // Counted or folded into another step, not listed one by one.
 const FOLDED = new Set(["GRAPH_AGENT_STEP", "GRAPH_REVIEW_STEP", "PLAN_STEP", "GRAPH_STEP_PROGRESS", "GRAPH_ATTEMPT_STARTED"]);
-const HIDDEN_KEYS = new Set(["attemptId", "planId", "workItemId", "promptVersion", "promptVersions", "usage", "snapshotHash", "sha256", "attemptNumber", "attemptBudget"]);
+// Kept for whoever debugs a run, behind "Technical details": ids, hashes and what the run was started with.
+const TECHNICAL = /(Id|Ids|Sha|Hash|Version|Versions)$|^(usage|sha256|attemptNumber|attemptBudget|agentMode|environmentSnapshot)$/;
 
 const text = (value: unknown): string => {
   if (typeof value === "string") return value;
@@ -192,11 +193,33 @@ const text = (value: unknown): string => {
   return JSON.stringify(value, null, 1);
 };
 
-/** An event's own fields, so nothing is lost for an event this page does not know. */
-export const factsOf = (payload: Record<string, unknown> = {}) =>
+/** A stored field's name in words: "filesToEdit" is "files to edit". */
+export const wordsOf = (key: string) => key.replace(/([a-z])([A-Z])/g, "$1 $2").toLowerCase();
+
+export const isEmpty = (value: unknown) => value === null || value === undefined || value === "" || (Array.isArray(value) && !value.length);
+
+/** The value inside a field stored as JSON text (the internal plan, the guidance after a failure); anything else as it is. */
+export const unpacked = (value: unknown): unknown => {
+  if (typeof value !== "string" || !/^\s*[{[]/.test(value)) return value;
+  try {
+    return JSON.parse(value);
+  } catch {
+    return value;
+  }
+};
+
+export interface Fact {
+  name: string;
+  value: unknown;
+}
+
+const factsWhere = (payload: Record<string, unknown> = {}, technical: boolean): Fact[] =>
   Object.entries(payload)
-    .filter(([key, value]) => !HIDDEN_KEYS.has(key) && value !== null && value !== "" && !(Array.isArray(value) && !value.length))
-    .map(([key, value]) => ({ name: key.replace(/([a-z])([A-Z])/g, "$1 $2").toLowerCase(), value: text(value) }));
+    .filter(([key, value]) => TECHNICAL.test(key) === technical && !isEmpty(value))
+    .map(([key, value]) => ({ name: wordsOf(key), value: unpacked(value) }));
+
+/** An event's own fields, so nothing is lost for an event this page does not know. */
+export const factsOf = (payload?: Record<string, unknown>) => factsWhere(payload, false);
 
 export interface Step {
   id: string;
@@ -204,7 +227,12 @@ export interface Step {
   status: string;
   tone: Tone;
   at: string;
-  facts: Array<{ name: string; value: string }>;
+  facts: Fact[];
+  /** Ids, hashes and versions, shown only when asked for. */
+  technical: Fact[];
+  /** The plan this step wrote or handed to the agent. */
+  plan?: PlanVersion;
+  review?: Review;
   calls?: ToolCall[];
 }
 
@@ -226,8 +254,41 @@ const stepOf = (event: RunEvent): Step => {
     tone: failed || declined || event.type === "PUBLISH_REJECTED" || event.type === "PLAN_REJECTED" ? "danger" : passed ? "ok" : "muted",
     at: event.createdAt,
     facts: factsOf(event.payload),
+    technical: factsWhere(event.payload, true),
   };
 };
+
+const REVIEW_QUESTIONS: Record<string, string> = {
+  casesCovered: "Does a test reach every case the ticket or plan names?",
+  exampleWorks: "Do the ticket's own examples work?",
+  newCodeCalled: "Is the new code called?",
+  sourceChanged: "Did the source change?",
+  testsCallExistingCode: "Do the tests call the project's own code?",
+};
+
+/** What the reviewer said: its answer to each question, the cases without a test, and what it objected to beyond those answers. */
+export const reviewOf = (payload: Record<string, unknown>, calls: ToolCall[] = []) => {
+  const lines = (value: unknown) => (Array.isArray(value) ? value.map(text) : []);
+  const issues = lines(payload.issues);
+  const checks = Object.entries((payload.checks ?? {}) as Record<string, { answer?: unknown; evidence?: unknown } | null>).map(([key, check]) => {
+    const answer = String(check?.answer ?? "");
+    const evidence = String(check?.evidence ?? "");
+    // An objection made from an answer ends with that answer's evidence.
+    const objected = evidence !== "" && issues.some((issue) => issue.endsWith(evidence));
+    return { question: REVIEW_QUESTIONS[key] ?? wordsOf(key), answer, evidence, objected, tone: (objected ? "danger" : answer === "yes" ? "ok" : "muted") as Tone };
+  });
+  const verdict = calls.filter((call) => call.name === "verdict" && call.status === "COMPLETED").pop()?.input;
+  const missing = Array.isArray(verdict?.missingTests) ? verdict.missingTests : [];
+  return {
+    summary: typeof payload.summary === "string" ? payload.summary : "",
+    // What it objected to first.
+    checks: checks.sort((a, b) => Number(b.objected) - Number(a.objected)),
+    missing: missing.map((entry: unknown) => text((entry as { case?: unknown } | null)?.case ?? entry)),
+    issues: issues.filter((issue) => !checks.some((check) => check.objected && issue.endsWith(check.evidence))),
+    suggestions: lines(payload.suggestions),
+  };
+};
+export type Review = ReturnType<typeof reviewOf>;
 
 /** The run's steps in order: the plan, then one group per attempt, then what came after. */
 export const buildSteps = (run: Pick<Run, "events" | "plans" | "status">, calls: ToolCall[]): StepGroup[] => {
@@ -254,6 +315,7 @@ export const buildSteps = (run: Pick<Run, "events" | "plans" | "status">, calls:
       tone: "muted" as Tone,
       at: started.createdAt,
       facts: [],
+      technical: [],
       calls: worked,
     };
   };
@@ -278,7 +340,22 @@ export const buildSteps = (run: Pick<Run, "events" | "plans" | "status">, calls:
     if (event.type.startsWith("GRAPH_DIFF_REVIEW_") && group.attempt) step.calls = unclaimed(group, attempt).filter((call) => call.createdAt <= event.createdAt);
     if (event.type === "PLAN_WRITTEN") {
       const plan = run.plans.find((candidate) => candidate.version === event.payload.version);
-      if (plan) step.facts.unshift({ name: "summary", value: plan.summary }, { name: "must hold", value: text(plan.acceptanceCriteria) });
+      if (plan) step.plan = plan;
+    }
+    if (event.type === "GRAPH_INTERNAL_PLAN_CREATED") {
+      const stored = unpacked(event.payload.internalPlan) as Record<string, unknown> | null | undefined;
+      // One that cannot be read stays a plain field.
+      if (stored && typeof stored === "object" && typeof stored.summary === "string") {
+        step.plan = { version: Number(event.payload.planVersion), snapshotHash: "", summary: stored.summary, acceptanceCriteria: stored.expectedBehaviour, tasks: [{ expectedOutput: stored, attempts: [] }] };
+        step.facts = step.facts.filter((fact) => fact.name !== "internal plan");
+      }
+    }
+    if (event.type.startsWith("GRAPH_DIFF_REVIEW_")) {
+      step.review = reviewOf(event.payload, step.calls);
+      // The stored error says the same again in one block, and a change is only sometimes handed to the approver.
+      const repeated = (fact: Fact) => fact.name === "what failed" || fact.value === false;
+      step.technical.push(...step.facts.filter(repeated));
+      step.facts = step.facts.filter((fact) => !repeated(fact) && !["checks", "issues", "suggestions", "summary"].includes(fact.name));
     }
     groups[groups.length - 1].steps.push(step);
   }
@@ -287,7 +364,7 @@ export const buildSteps = (run: Pick<Run, "events" | "plans" | "status">, calls:
   for (const group of groups.filter((candidate) => candidate.attempt)) {
     const rest = unclaimed(group, group.id);
     if (rest.length)
-      group.steps.push({ id: `review-${group.id}`, label: "Review the diff", status: `${rest.length} tool calls`, tone: "muted", at: rest[0].createdAt, facts: [], calls: rest });
+      group.steps.push({ id: `review-${group.id}`, label: "Review the diff", status: `${rest.length} tool calls`, tone: "muted", at: rest[0].createdAt, facts: [], technical: [], calls: rest });
   }
 
   // A long setup or check reports progress; show the latest while the run is going.
@@ -322,10 +399,81 @@ export const verdictOf = (events: RunEvent[]) => {
   };
 };
 
-/** What a call did, for its one-line summary. */
-export const callSummary = (call: ToolCall) => {
+/** Each tool as a sentence starts: what it did, and the same for a call that was refused or has not ended. */
+const VERBS: Record<string, [string, string]> = {
+  read_file: ["Read", "read"],
+  list_files: ["Listed the files in", "list the files in"],
+  search_code: ["Searched for", "search for"],
+  edit_file: ["Edited", "edit"],
+  run_command: ["Ran", "run"],
+  run_check: ["Ran the check", "run the check"],
+  skip_reproduction: ["Said why no test can show it", "say why no test can show it"],
+  answer_finding: ["Answered the finding", "answer the finding"],
+  finish: ["Finished", "finish"],
+  verdict: ["Gave its verdict", "give its verdict"],
+};
+
+/** A call as one readable line: "Read" "Loader.java" "lines 1–400". A tool this page does not know keeps its name. */
+export const describeCall = (call: ToolCall) => {
   const input = call.input ?? {};
-  return String(input.command ?? input.path ?? input.check ?? input.query ?? input.status ?? input.reason ?? "");
+  const [did, does] = VERBS[call.name] ?? [call.name, call.name];
+  const verb = call.status === "COMPLETED" || !VERBS[call.name] ? did : call.status === "DENIED" || call.status === "FAILED" ? `Tried to ${does}` : does[0].toUpperCase() + does.slice(1);
+  const path = typeof input.path === "string" ? input.path : "";
+  const from = input.startLine ?? 1;
+  if (call.name === "read_file") return { verb, what: path.split("/").pop() || path, note: input.endLine ? `lines ${from}–${input.endLine}` : input.startLine ? `from line ${from}` : "" };
+  if (call.name === "edit_file") return { verb, what: path.split("/").pop() || path, note: "" };
+  if (call.name === "list_files") return { verb, what: path && path !== "." ? path : "the repository", note: "" };
+  if (call.name === "search_code")
+    return { verb, what: `“${input.query ?? ""}”${path && path !== "." ? ` in ${path}` : ""}`, note: /^No matches/.test(call.output ?? "") ? "no matches" : "" };
+  if (call.name === "verdict") return { verb, what: "", note: "" };
+  return { verb, what: String(input.command ?? input.check ?? input.path ?? input.query ?? input.feedback ?? (input.status === "done" ? "" : (input.status ?? ""))), note: "" };
+};
+
+const COUNTED: Array<[string, string, string]> = [
+  ["read_file", "read", "reads"],
+  ["search_code", "search", "searches"],
+  ["edit_file", "edit", "edits"],
+  ["run_command", "command", "commands"],
+  ["run_check", "check", "checks"],
+];
+
+/** The calls in one sentence, or "" when there is nothing to count. A refused edit changed nothing, so it is not one. */
+export const callsSummary = (calls: ToolCall[]) => {
+  const done = calls.filter((call) => call.status === "COMPLETED");
+  const parts = COUNTED.flatMap(([name, one, many]) => {
+    const count = done.filter((call) => call.name === name).length;
+    const files = name === "edit_file" ? new Set(done.filter((call) => call.name === name).map((call) => call.input?.path)).size : 0;
+    return count ? [`${count} ${count === 1 ? one : many}${files ? ` in ${files} ${files === 1 ? "file" : "files"}` : ""}`] : [];
+  });
+  const refused = calls.filter((call) => call.status === "DENIED" || call.status === "FAILED").length;
+  if (refused) parts.push(`${refused} refused or in error`);
+  return parts.length ? `${parts.join(", ")}.` : "";
+};
+
+/** The numbered lines a file read gave back, or null when the output is not one (a refusal). */
+export const readLines = (output: string): DiffLine[] | null => {
+  const rows = output.split("\n").slice(1).map((row) => /^\s*(\d+)\t(.*)$/s.exec(row));
+  const lines = rows.flatMap((row) => (row ? [{ type: "ctx" as const, new: Number(row[1]), text: row[2] }] : []));
+  return lines.length ? lines : null;
+};
+
+/** An edit as the lines it took out and put in. Null when the text is missing or was cut on the way here: half an edit would mislead. */
+export const editLines = (input: ToolCall["input"]): DiffLine[] | null => {
+  const { oldText, newText } = input ?? {};
+  if (typeof oldText !== "string" || typeof newText !== "string" || [oldText, newText].some((side) => /\n\[cut: \d+ characters\]$/.test(side))) return null;
+  const before = oldText ? oldText.split("\n") : [];
+  const after = newText ? newText.split("\n") : [];
+  // The longest run of lines both sides share, in order; at most 10,000 characters a side, so the table stays small.
+  const shared = Array.from({ length: before.length + 1 }, () => new Array<number>(after.length + 1).fill(0));
+  for (let i = before.length - 1; i >= 0; i--) for (let j = after.length - 1; j >= 0; j--) shared[i][j] = before[i] === after[j] ? shared[i + 1][j + 1] + 1 : Math.max(shared[i + 1][j], shared[i][j + 1]);
+  const lines: DiffLine[] = [];
+  for (let i = 0, j = 0; i < before.length || j < after.length; )
+    if (i < before.length && j < after.length && before[i] === after[j]) {
+      lines.push({ type: "ctx", text: before[i++] });
+      j++;
+    } else if (j >= after.length || (i < before.length && shared[i + 1][j] >= shared[i][j + 1])) lines.push({ type: "del", text: before[i++] });
+    else lines.push({ type: "add", text: after[j++] });
+  return lines;
 };
 
 /** The label of a call. A command that ran is COMPLETED whether its tests passed or not, so read its own verdict. */
@@ -341,6 +489,16 @@ export const callOutcome = (call: ToolCall): { label: string; tone: Tone } | nul
 };
 
 const WAITING_FOR: Record<string, "plan" | "publish"> = { AWAITING_PLAN_APPROVAL: "plan", AWAITING_PUBLISH_APPROVAL: "publish" };
+
+/** What the summary says while collapsed: a decision waiting for a person above all, else how the run stands. */
+export const summaryMark = (status: ReturnType<typeof runStatus>, checks: Array<{ passed: boolean }>): { label: string; tone: Tone } => {
+  if (status.group === "waiting") return { label: "Waiting for you", tone: "warn" };
+  if (status.group === "done" && checks.length && checks.every((check) => check.passed)) return { label: "All checks passed", tone: "ok" };
+  return { label: status.label, tone: status.tone };
+};
+
+/** Whether the summary is open. What waits for a person opens it whatever they chose before, until they close it on that very decision. */
+export const summaryOpen = (waitingFor: string | null, closedOn: string | null, kept: boolean) => (waitingFor ? closedOn !== waitingFor : kept);
 
 /** The approval a person can decide now: the newest still pending one of the kind the run waits for. */
 export const pendingApproval = (run: Pick<Run, "status" | "approvals">) => {
@@ -375,7 +533,26 @@ export const planRequests = (run: Pick<Run, "plans" | "approvals">) =>
     .sort((a, b) => a.requestedAt.localeCompare(b.requestedAt))
     .map((approval) => ({ version: run.plans.find((plan) => plan.snapshotHash === approval.snapshotHash)?.version, comment: approval.comment as string }));
 
+/**
+ * One example of a plan as what is given, what the code does now and what it will do, or null when it is not written that way:
+ * the model writes them as sentences, so a caller shows any other one whole.
+ */
+export const exampleOf = (line: string) => {
+  const parts = /^given (.+?), ((?:(?!, ).)*?\b(?:now|current)\b.*?);? (?:and |but )?after the change,? (.+?)\.?$/is.exec(line.trim());
+  if (!parts) return null;
+  const given = parts[1][0].toUpperCase() + parts[1].slice(1);
+  const now = parts[2].replace(/^the (?:current )?code (?:now )?(?:(?:gives|returns) )?/i, "");
+  const after = parts[3].replace(/^it (?:now )?(?:(?:gives|returns) )?/i, "");
+  // Only what was added, when the new result is the old one with more after it.
+  const quoted = (value: string) => /^`([^`]+)`$/.exec(value)?.[1];
+  const [before, result] = [quoted(now), quoted(after)];
+  const added = before && result && result !== before && result.startsWith(before) ? result.slice(before.length) : "";
+  return { given, now, after, added, same: now === after || /\bstill\b|\bthe same\b/i.test(after) };
+};
+
 const strings = (value: unknown): string[] => (Array.isArray(value) ? value.map(String) : []);
+
+export type PlanVersion = Run["plans"][number];
 
 /** The parts of a plan a person can read and comment on, from what the plan stored. */
 export const planParts = (plan: Run["plans"][number]) => {
@@ -400,6 +577,7 @@ export const planParts = (plan: Run["plans"][number]) => {
     taskType: typeof stored.taskType === "string" ? stored.taskType : null,
     taskTypeReason: typeof stored.taskTypeReason === "string" ? stored.taskTypeReason : "",
     risk: typeof stored.risk === "string" ? stored.risk : null,
+    requirements: strings(stored.requirements),
   };
 };
 

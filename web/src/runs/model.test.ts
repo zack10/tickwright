@@ -4,7 +4,7 @@ import { all, createLowlight } from "lowlight";
 import { describe, expect, it } from "vitest";
 import { decisionOf, refusal } from "../../relay";
 import { colour, languageOf } from "./highlight";
-import { buildLabels, buildSteps, byTicket, callOutcome, criteriaOf, joinFeedback, MAX_ATTEMPTS, outcomeInfo, parseDiff, pendingApproval, planParts, planRequests, pullRequestUrl, riskTone, RunEvent, RunRow, runStatus, shortBuild, statusInfo, taskHelp, taskOf, taskTone, ToolCall, verdictOf } from "./model";
+import { buildLabels, buildSteps, byTicket, callOutcome, callsSummary, criteriaOf, describeCall, editLines, exampleOf, joinFeedback, MAX_ATTEMPTS, outcomeInfo, parseDiff, pendingApproval, planParts, planRequests, pullRequestUrl, readLines, reviewOf, riskTone, RunEvent, RunRow, runStatus, shortBuild, statusInfo, summaryMark, summaryOpen, taskHelp, taskOf, taskTone, ToolCall, verdictOf } from "./model";
 
 const at = (second: number) => `2026-01-01T00:00:${String(second).padStart(2, "0")}.000Z`;
 const event = (sequence: number, type: string, payload: Record<string, unknown> = {}): RunEvent => ({ sequence, type, payload, createdAt: at(sequence) });
@@ -258,12 +258,12 @@ describe("the plan conversation", () => {
 
   it("reads the parts of a plan from what it stored, and leaves out what is missing", () => {
     const stored = { ...plan(1, "a"), summary: "S", acceptanceCriteria: ["one"], tasks: [{ attempts: [], expectedOutput: { questions: ["q"], filesToEdit: ["a.txt"], testStrategy: ["run it"], risk: "low", taskType: "feature", taskTypeReason: "Adds a line." } }] };
-    expect(planParts(stored)).toEqual({ summary: "S", questions: ["q"], examples: ["one"], files: ["a.txt"], tests: ["run it"], testedBy: [], testsToChange: [], taskType: "feature", taskTypeReason: "Adds a line.", risk: "low" });
+    expect(planParts(stored)).toEqual({ summary: "S", questions: ["q"], examples: ["one"], files: ["a.txt"], tests: ["run it"], testedBy: [], testsToChange: [], taskType: "feature", taskTypeReason: "Adds a line.", risk: "low", requirements: [] });
     const changing = { ...plan(1, "a"), tasks: [{ attempts: [], expectedOutput: { testsToChange: [{ file: "t/a", line: 3, text: "  old", expect: "new" }] } }] };
     expect(planParts(changing).testsToChange).toEqual([{ where: "t/a line 3", before: "old", after: "new", note: "t/a line 3: old → new" }]);
     const answers = [{ file: "a", answer: "tests", tests: ["t/a", "t/b"] }, { file: "b", answer: "no test", tests: [] }, { file: "c", answer: "nothing to test" }, { file: "d", answer: "not said", tests: [] }];
     expect(planParts({ ...plan(1, "a"), tasks: [{ attempts: [], expectedOutput: { testedBy: answers } }] }).testedBy).toEqual(["a: t/a, t/b", "b: no test reaches it", "c: nothing to test", "d: the plan could not tell"]);
-    expect(planParts(plan(1, "a"))).toEqual({ summary: "", questions: [], examples: [], files: [], tests: [], testedBy: [], testsToChange: [], taskType: null, taskTypeReason: "", risk: null });
+    expect(planParts(plan(1, "a"))).toEqual({ summary: "", questions: [], examples: [], files: [], tests: [], testedBy: [], testsToChange: [], taskType: null, taskTypeReason: "", risk: null, requirements: [] });
   });
 
   it("sends only the free text when there are no line comments, and nothing when both are empty", () => {
@@ -358,4 +358,93 @@ describe("a run's status", () => {
 it("links only to an https pull request and keeps an unknown status readable", () => {
   expect(pullRequestUrl({ artifacts: [{ type: "PULL_REQUEST", storagePath: "javascript:alert(1)" }] })).toBeUndefined();
   expect(statusInfo("SOMETHING").label).toBe("SOMETHING");
+});
+
+describe("what a step shows instead of JSON", () => {
+  const stepsOf = (events: RunEvent[], calls: ToolCall[] = []) => buildSteps({ events, plans: [], status: "RUNNING" }, calls).flatMap((group) => group.steps);
+
+  it("reads the internal plan, which is stored as JSON text, as a plan", () => {
+    const [step] = stepsOf([event(1, "GRAPH_INTERNAL_PLAN_CREATED", { planVersion: 2, internalPlan: JSON.stringify({ summary: "Do it", expectedBehaviour: ["works"], filesToEdit: ["a.txt"], requirements: ["1. It works"] }) })]);
+    expect(step.plan && planParts(step.plan)).toMatchObject({ summary: "Do it", examples: ["works"], files: ["a.txt"], requirements: ["1. It works"] });
+    expect(step.facts).toEqual([]);
+    expect(step.technical).toEqual([{ name: "plan version", value: 2 }]);
+  });
+  it("keeps an internal plan it cannot read as a field, so nothing is lost", () => {
+    for (const internalPlan of ["{ cut off", "[]", "plain words"]) {
+      const [step] = stepsOf([event(1, "GRAPH_INTERNAL_PLAN_CREATED", { internalPlan })]);
+      expect(step.plan).toBeUndefined();
+    }
+    expect(stepsOf([event(1, "GRAPH_INTERNAL_PLAN_CREATED", { internalPlan: "{ cut off" })])[0].facts).toEqual([{ name: "internal plan", value: "{ cut off" }]);
+  });
+  it("opens the guidance after a failure, and keeps ids apart from what a person reads", () => {
+    const [step] = stepsOf([event(1, "GRAPH_FAILURE_ANALYZED", { guidance: '{"summary":"Missed one","avoid":["x"]}', baseSha: "abc", promptVersion: "v1" })]);
+    expect(step.facts).toEqual([{ name: "guidance", value: { summary: "Missed one", avoid: ["x"] } }]);
+    expect(step.technical.map((fact) => fact.name)).toEqual(["base sha", "prompt version"]);
+  });
+  it("splits an example into given, now and after, and marks what was added", () => {
+    expect(exampleOf("Given `a: []`, the code now gives `Bad a`; after the change it gives `Bad a: empty`.")).toEqual({ given: "`a: []`", now: "`Bad a`", after: "`Bad a: empty`", added: ": empty", same: false });
+    expect(exampleOf('given `cut("a, b", 5)`, the current code returns an error; after the change it returns `5` with no error.')).toMatchObject({ given: '`cut("a, b", 5)`', now: "an error", after: "`5` with no error", added: "" });
+  });
+  it("knows an example of what must not change, and leaves one written another way whole", () => {
+    expect(exampleOf("Given a valid file, the code now accepts it; after the change it still accepts it.")?.same).toBe(true);
+    expect(exampleOf("Given `f(1)`, the code now gives `2`; after the change it gives `2`.")?.same).toBe(true);
+    for (const line of ["An empty name is refused.", "Given a list, it is sorted.", ""]) expect(exampleOf(line)).toBeNull();
+  });
+  it("puts what the reviewer objected to first, once, with the cases that have no test", () => {
+    const review = reviewOf(
+      {
+        checks: { exampleWorks: { answer: "yes", evidence: "seen in a test" }, casesCovered: { answer: "no", evidence: "no empty name" }, somethingNew: { answer: "none", evidence: "x y z" } },
+        issues: ["Is every case tested? No: no empty name", "The name is wrong"],
+        suggestions: ["Rename"],
+      },
+      [call({ name: "verdict", status: "FAILED", input: { missingTests: [{ case: "old" }] } }), call({ name: "verdict", input: { missingTests: [{ case: "an empty name" }, "a long name"] } })],
+    );
+    expect(review.checks.map((check) => [check.answer, check.tone])).toEqual([["no", "danger"], ["yes", "ok"], ["none", "muted"]]);
+    expect(review.checks[2].question).toBe("something new");
+    expect(review).toMatchObject({ issues: ["The name is wrong"], missing: ["an empty name", "a long name"], suggestions: ["Rename"] });
+    expect(reviewOf({})).toMatchObject({ checks: [], issues: [], missing: [], suggestions: [], summary: "" });
+  });
+});
+
+describe("the collapsed summary", () => {
+  it("opens for a decision whatever was chosen before, and stays closed only on the decision it was closed on", () => {
+    expect(summaryOpen("plan-1", null, false)).toBe(true);
+    expect(summaryOpen("plan-1", "plan-1", true)).toBe(false);
+    expect(summaryOpen("plan-2", "plan-1", false)).toBe(true);
+    expect(summaryOpen(null, "plan-1", false)).toBe(false);
+    expect(summaryOpen(null, "plan-1", true)).toBe(true);
+  });
+  it("says that something waits before anything else, and never that checks passed when one failed or none ran", () => {
+    const mark = (status: string, checks: boolean[] = []) => summaryMark(runStatus({ status, events: [] }), checks.map((passed) => ({ passed }))).label;
+    expect(mark("AWAITING_PUBLISH_APPROVAL", [true])).toBe("Waiting for you");
+    expect(mark("COMPLETED", [true, true])).toBe("All checks passed");
+    expect(mark("COMPLETED", [true, false])).toBe("Done");
+    expect(mark("COMPLETED")).toBe("Done");
+    expect(mark("BLOCKED", [true])).toBe("Blocked");
+  });
+});
+
+describe("a tool call as a readable line", () => {
+  it("says what was done, to what, and never that a refused call was done", () => {
+    expect(describeCall(call({ name: "read_file", input: { path: "a/b.txt", startLine: 1, endLine: 40 } }))).toEqual({ verb: "Read", what: "b.txt", note: "lines 1–40" });
+    expect(describeCall(call({ name: "search_code", input: { query: "x", path: "a" }, output: 'No matches for "x".' }))).toEqual({ verb: "Searched for", what: "“x” in a", note: "no matches" });
+    expect(describeCall(call({ name: "edit_file", status: "DENIED", input: { path: "a/b.txt" } })).verb).toBe("Tried to edit");
+    expect(describeCall(call({ status: "RUNNING", input: { command: "make" } }))).toMatchObject({ verb: "Run", what: "make" });
+    expect(describeCall(call({ name: "new_tool", input: null })).verb).toBe("new_tool");
+  });
+  it("counts the calls that went through, and names the refused ones", () => {
+    const edit = (path: string, status = "COMPLETED") => call({ name: "edit_file", status, input: { path } });
+    expect(callsSummary([call({ name: "read_file" }), edit("a"), edit("a"), edit("b"), edit("c", "DENIED")])).toBe("1 read, 3 edits in 2 files, 1 refused or in error.");
+    expect(callsSummary([])).toBe("");
+  });
+  it("shows an edit as the lines taken out and put in, and no half of one that was cut", () => {
+    expect(editLines({ oldText: "a\nb\nc", newText: "a\nB\nc\nd" })?.map((line) => `${line.type} ${line.text}`)).toEqual(["ctx a", "del b", "add B", "ctx c", "add d"]);
+    expect(editLines({ oldText: "", newText: "new" })).toEqual([{ type: "add", text: "new" }]);
+    expect(editLines({ oldText: "a", newText: "b\n[cut: 20000 characters]" })).toBeNull();
+    expect(editLines({ path: "a" })).toBeNull();
+  });
+  it("reads the numbered lines of a file, and leaves a refusal as text", () => {
+    expect(readLines("a.txt (lines 3-4 of 9)\n3\tone\n4\t\ttwo\n")).toEqual([{ type: "ctx", new: 3, text: "one" }, { type: "ctx", new: 4, text: "\ttwo" }]);
+    expect(readLines('File "a.txt" does not exist.')).toBeNull();
+  });
 });

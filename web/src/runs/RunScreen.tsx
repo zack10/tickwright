@@ -4,37 +4,14 @@ import { Decision } from "./Decision";
 import { DiffView } from "./DiffView";
 import { Icon } from "../shared/Icon";
 import { PlanView } from "./PlanView";
-import { ago, buildSteps, byTicket, callOutcome, callSummary, hasEnded, LineNote, MAX_ATTEMPTS, outcomeInfo, parseDiff, pendingApproval, planRequests, pullRequestUrl, repositoryOf, Run, RunRow, runStatus, statusInfo, titleOf, ToolCall, verdictOf } from "./model";
+import { StepView } from "./StepView";
+import { ago, buildSteps, byTicket, hasEnded, LineNote, MAX_ATTEMPTS, outcomeInfo, parseDiff, pendingApproval, planRequests, pullRequestUrl, repositoryOf, Run, RunRow, runStatus, statusInfo, summaryMark, summaryOpen, titleOf, ToolCall, verdictOf } from "./model";
 
 // Everything shown here comes from tickets and repositories nobody here controls: React renders it as text only.
 
 // Step ids are sequence numbers or "work-…" and "review-…", so this cannot be one.
 const CHANGES = "changes";
 const PLAN = "the-plan";
-
-const Call = ({ call, number }: { call: ToolCall; number: number }) => {
-  const [open, setOpen] = useState(false);
-  const outcome = callOutcome(call);
-  return (
-    <div className="call">
-      <button type="button" aria-expanded={open} onClick={() => setOpen(!open)}>
-        <span className="n">{number}</span>
-        <span className="mono strong">{call.name}</span>
-        <span className="mono arg">{callSummary(call)}</span>
-        {outcome && <span className={`chip ${outcome.tone}`}>{outcome.label}</span>}
-        <span className="caret">{open ? "Hide" : "Show"}</span>
-      </button>
-      {open && (
-        <div className="body">
-          <p className="sub">Asked</p>
-          <pre>{JSON.stringify(call.input, null, 2)}</pre>
-          <p className="sub">Came back{call.truncated ? " (the stored output is cut)" : ""}</p>
-          <pre>{call.output ?? "Nothing yet."}</pre>
-        </div>
-      )}
-    </div>
-  );
-};
 
 const Notes = ({ title, items }: { title: string; items: string[] }) =>
   items.length ? (
@@ -48,10 +25,39 @@ const Notes = ({ title, items }: { title: string; items: string[] }) =>
     </>
   ) : null;
 
+/** Whether a side is open, kept in this browser for the next visit. */
+const useKept = (key: string) => {
+  const [open, setOpen] = useState(() => localStorage.getItem(key) !== "closed");
+  const keep = (next: boolean) => {
+    setOpen(next);
+    localStorage.setItem(key, next ? "open" : "closed");
+  };
+  return [open, keep] as const;
+};
+
+/** The top of a side: its name, and the button that collapses it to a strip (on a narrow screen, folds it). */
+const SideHead = ({ name, icon, open, onToggle }: { name: string; icon: "panelLeft" | "panelRight"; open: boolean; onToggle: () => void }) => {
+  const action = `${open ? "Collapse" : "Open"} ${name.toLowerCase()}`;
+  return (
+    <div className="sidehead">
+      <strong>{name}</strong>
+      <button type="button" aria-expanded={open} aria-label={action} title={action} onClick={onToggle}>
+        <Icon name={icon} size={18} />
+      </button>
+    </div>
+  );
+};
+
 /** The run as a workspace: its steps, what is picked, and what a person needs to judge it. Each scrolls on its own. */
 export const RunScreen = ({ id }: { id: string }) => {
   const [picked, setPicked] = useState<string | null>(null);
   const [every, setEvery] = useState<number | null>(5_000);
+  const [stepsOpen, setStepsOpen] = useKept("run-steps");
+  const [summaryKept, setSummaryKept] = useKept("run-summary");
+  // The decision the summary was closed on. Not kept: a reload shows what waits again.
+  const [closedOn, setClosedOn] = useState<string | null>(null);
+  // The name of the step under the pointer or focus while only icons show, and where to draw it.
+  const [tip, setTip] = useState<{ text: string; top: number } | null>(null);
   const content = useRef<HTMLElement>(null);
   // Bumped after a decision, so the run is read again at once.
   const [decided, setDecided] = useState(0);
@@ -110,6 +116,17 @@ export const RunScreen = ({ id }: { id: string }) => {
   const removeNote = (index: number) => pending && setNoted({ hash: pending.snapshotHash, items: queued.filter((_, at) => at !== index) });
   const requests = planRequests(run);
   const newestPlan = Math.max(0, ...run.plans.map((plan) => plan.version));
+  const waitingFor = status.group === "waiting" ? (pending?.snapshotHash ?? run.status) : null;
+  const showSummary = summaryOpen(waitingFor, closedOn, summaryKept);
+  const toggleSummary = () => (waitingFor ? setClosedOn(showSummary ? waitingFor : null) : setSummaryKept(!showSummary));
+  const mark = summaryMark(status, verdict.checks);
+  // Collapsed, a step is only an icon: its name goes to screen readers, and beside it on hover or focus.
+  const named = (text: string) => {
+    if (stepsOpen) return {};
+    const show = (event: { currentTarget: HTMLElement }) => setTip({ text, top: event.currentTarget.getBoundingClientRect().top });
+    const hide = () => setTip(null);
+    return { "aria-label": text, onMouseEnter: show, onFocus: show, onMouseLeave: hide, onBlur: hide };
+  };
   const pick = (choice: string) => {
     setPicked(choice);
     // On a narrow screen the content is below the list, so a tap would look like it did nothing.
@@ -127,19 +144,23 @@ export const RunScreen = ({ id }: { id: string }) => {
       </div>
       {error && <p role="alert" className="notice danger">Not up to date: {error}</p>}
 
-      <div className="workspace">
-        <nav aria-label="Run" className="pane rail">
+      <div className={`workspace${stepsOpen ? "" : " nosteps"}${showSummary ? "" : " nosummary"}`}>
+        <nav aria-label="Run" className="pane rail" onScroll={() => tip && setTip(null)}>
+          <SideHead name="Steps" icon="panelLeft" open={stepsOpen} onToggle={() => { setTip(null); setStepsOpen(!stepsOpen); }} />
+          {tip && !stepsOpen && <span aria-hidden="true" className="railtip" style={{ top: tip.top }}>{tip.text}</span>}
           {(files.length > 0 || run.plans.length > 0) && (
             <>
               <h2 className="label">Overview</h2>
               {run.plans.length > 0 && (
-                <button type="button" aria-pressed={showPlan} onClick={() => pick(PLAN)}>
+                <button type="button" aria-pressed={showPlan} onClick={() => pick(PLAN)} {...named("Plan")}>
+                  <span className="mark strip"><Icon name="file" /></span>
                   <span className="name">Plan</span>
                   <span className="sub">v{newestPlan}</span>
                 </button>
               )}
               {files.length > 0 && (
-                <button type="button" aria-pressed={showChanges} onClick={() => pick(CHANGES)}>
+                <button type="button" aria-pressed={showChanges} onClick={() => pick(CHANGES)} {...named(`Changes, ${fileCount}`)}>
+                  <span className="mark strip"><Icon name="edit" /></span>
                   <span className="name">Changes</span>
                   <span className="sub">{fileCount}</span>
                 </button>
@@ -150,7 +171,7 @@ export const RunScreen = ({ id }: { id: string }) => {
             <div key={group.id}>
               <h2 className="label">{group.name}</h2>
               {group.steps.map((step) => (
-                <button key={step.id} type="button" aria-pressed={step.id === current?.id} onClick={() => pick(step.id)}>
+                <button key={step.id} type="button" aria-pressed={step.id === current?.id} onClick={() => pick(step.id)} {...named(`${group.name}: ${step.label}${step.status ? `, ${step.status}` : ""}`)}>
                   <span aria-hidden="true" className={`mark ${step.tone}`}>
                     <Icon name={step.tone === "danger" ? "cross" : step.tone === "accent" ? "dot" : "check"} width={2.8} />
                   </span>
@@ -172,21 +193,21 @@ export const RunScreen = ({ id }: { id: string }) => {
             {showPlan && <PlanView plans={run.plans} taskType={run.taskType} canComment={pending?.type === "plan"} notes={queued} onNote={addNote} />}
             {showChanges && <DiffView files={files} truncated={diff?.truncated ?? false} />}
             {current && (
-              <div className="step">
-                {current.facts.map((fact) => (
-                  <div key={fact.name}>
-                    <p className="sub">{fact.name}</p>
-                    <pre className="wrap">{fact.value}</pre>
-                  </div>
-                ))}
-                {current.calls?.map((call, index) => <Call key={call.id} call={call} number={index + 1} />)}
-                {current.calls && !current.calls.length && <p className="muted">{calls ? "No tool call yet." : "Reading the tool calls…"}</p>}
-              </div>
+              <StepView step={current} read={calls !== undefined} />
             )}
           </div>
         </section>
 
         <aside aria-label="Summary" className={`pane summary${status.group === "waiting" || status.group === "blocked" ? " urgent" : ""}`}>
+          <SideHead name="Summary" icon="panelRight" open={showSummary} onToggle={toggleSummary} />
+          {!showSummary && (
+            <button type="button" className={`stripmark chip ${mark.tone}`} title="Open summary" onClick={toggleSummary}>
+              <Icon name={mark.tone === "ok" ? "check" : mark.tone === "danger" ? "cross" : mark.tone === "warn" ? "clock" : "dot"} size={18} />
+              <span>{mark.label}</span>
+            </button>
+          )}
+          {/* Hidden, not removed: a comment being written must survive a collapse. */}
+          <div hidden={!showSummary}>
           {status.group === "waiting" &&
             (pending ? (
               // Keyed by the approval, so a new plan or change starts with a fresh form.
@@ -284,6 +305,7 @@ export const RunScreen = ({ id }: { id: string }) => {
             <br />
             {tokens.toLocaleString("en")} tokens
           </p>
+          </div>
         </aside>
       </div>
     </main>

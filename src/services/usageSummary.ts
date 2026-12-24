@@ -62,9 +62,12 @@ export const OUTCOMES: RunOutcome[] = ["merged_as_written", "merged_changed", "p
 // Groups by what the prompt's name says, never by the model: an unknown name is "other".
 const PLAN_PROMPTS = new Set(["triage", "requirements", "planner", "plan"]);
 const CHANGE_PROMPTS = new Set(["agent", "implement", "review", "reviewer", "analyze"]);
+const SETUP_PROMPTS = new Set(["discover"]);
 export const promptName = (purpose: string) => purpose.replace(/\.v\d+$/, "");
-export const purposeGroup = (purpose: string): "plan" | "change" | "other" =>
-  PLAN_PROMPTS.has(promptName(purpose)) ? "plan" : CHANGE_PROMPTS.has(promptName(purpose)) ? "change" : "other";
+export const purposeGroup = (purpose: string): "plan" | "change" | "setup" | "other" => {
+  const name = promptName(purpose);
+  return PLAN_PROMPTS.has(name) ? "plan" : CHANGE_PROMPTS.has(name) ? "change" : SETUP_PROMPTS.has(name) ? "setup" : "other";
+};
 
 const tokensOf = (row: Pick<UsageRow, "inputTokens" | "outputTokens">) => row.inputTokens + row.outputTokens;
 
@@ -215,7 +218,7 @@ export const summarize = ({ rows, runs, events, priceOf, outcome, runsPage }: Su
       return {
         day: date,
         ...t,
-        byGroup: { plan: 0, change: 0, other: 0, ...Object.fromEntries([...groupBy(list, (row) => purposeGroup(row.purpose))].map(([g, l]) => [g, l.reduce((s, r) => s + tokensOf(r), 0)])) },
+        byGroup: { plan: 0, change: 0, setup: 0, other: 0, ...Object.fromEntries([...groupBy(list, (row) => purposeGroup(row.purpose))].map(([g, l]) => [g, l.reduce((s, r) => s + tokensOf(r), 0)])) },
         byModel: [...groupBy(list, (row) => `${row.provider}/${row.model}`)].map(([key, l]) => ({ model: key, tokens: l.reduce((s, r) => s + tokensOf(r), 0) })),
       };
     });
@@ -260,6 +263,7 @@ export const summarize = ({ rows, runs, events, priceOf, outcome, runsPage }: Su
         ...t,
         planTokens: groupTokens("plan"),
         changeTokens: groupTokens("change"),
+        setupTokens: groupTokens("setup"),
         otherTokens: groupTokens("other"),
         roundTokens: rounds.reduce((sum, row) => sum + tokensOf(row), 0),
         planVersions,

@@ -70,6 +70,12 @@ describe("the chart of days", () => {
     expect(legendOf(days, "purpose", []).map((s) => s.label)).toEqual(["Plan", "Change", "Other"]);
     expect(legendOf(chartDays([day("2026-12-11", 0, 100)], 1, now), "purpose", []).map((s) => s.label)).toEqual(["Change"]);
   });
+  it("names the setup of a new project's environment, and works with an app that does not send it", () => {
+    const old = day("2026-12-11", 5, 100, 7);
+    const now_ = { ...old, tokens: 115, byGroup: { ...old.byGroup, setup: 3 } };
+    expect(segmentsOf(chartDays([now_], 1, now)[0], "purpose", []).map((s) => [s.label, s.tokens])).toEqual([["Plan", 5], ["Change", 100], ["Environment setup", 3], ["Other", 7]]);
+    expect(segmentsOf(chartDays([old], 1, now)[0], "purpose", []).map((s) => s.label)).toEqual(["Plan", "Change", "Other"]);
+  });
   it("writes a bar's tooltip: the weekday and date, the day's total and calls, and each part with its share of the day", () => {
     const [d] = chartDays([{ ...day("2026-12-11", 25, 75), calls: 40 }], 1, now);
     const tip = tooltipOf(d, "purpose", []);

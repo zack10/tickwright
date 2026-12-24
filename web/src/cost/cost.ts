@@ -93,7 +93,8 @@ export interface CostDay {
   day: string;
   tokens: number;
   calls: number;
-  byGroup: { plan: number; change: number; other: number };
+  /** `setup` is missing from an app older than this page. */
+  byGroup: { plan: number; change: number; setup?: number; other: number };
   byModel: Array<{ model: string; tokens: number }>;
 }
 
@@ -208,7 +209,8 @@ export const segmentsOf = (day: ReturnType<typeof chartDays>[number], split: Spl
       ? [
           { key: "plan", label: "Plan", tokens: day.byGroup.plan, colour: 0 },
           { key: "change", label: "Change", tokens: day.byGroup.change, colour: 1 },
-          { key: "other", label: "Other", tokens: day.byGroup.other, colour: 2 },
+          { key: "setup", label: "Environment setup", tokens: day.byGroup.setup ?? 0, colour: 2 },
+          { key: "other", label: "Other", tokens: day.byGroup.other, colour: 3 },
         ]
       : modelParts(day, modelOrder);
   return parts.filter((part) => part.tokens > 0);

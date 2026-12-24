@@ -19,6 +19,32 @@ const SECRET_PATTERNS = [
   /:\/\/[^/\s:@]+:[^/\s@]{8,}@/,
 ];
 
+// Words of a legal notice, not the bare word "license", which code uses for its own things (licenseKey).
+const LEGAL_TEXT = /\bcopyright\b|©|SPDX-License-Identifier|\blicen[cs]ed under\b|\ball rights reserved\b|\bpermission is hereby granted\b/i;
+
+/** Added lines (their start: a minified file is one line, too long for a command) that read like a copyright or licence notice: an invented "Copyright (C) 2024 Google Inc." reached a finished change (limitation 52). */
+export const addedLegalLines = (diff: string) => {
+  const found: Array<{ file: string; text: string }> = [];
+  let file = "";
+  let inHunk = false;
+  for (const line of diff.split(/\r?\n/)) {
+    if (line.startsWith("diff --git ")) inHunk = false;
+    else if (line.startsWith("@@")) inHunk = true;
+    else if (!inHunk && line.startsWith("+++ ")) file = line.slice(4).replace(/^b\//, "");
+    else if (inHunk && line.startsWith("+") && LEGAL_TEXT.test(line)) found.push({ file, text: line.slice(1).trim().slice(0, 500) });
+  }
+  return found;
+};
+
+const MAX_LEGAL_LINES = 10;
+
+/** What the approver should look at that no check judges, each a sentence of its own. */
+export const describeForApprover = (legal: Array<{ file: string; text: string }>, dependencyFilesUnknown: boolean) => [
+  ...legal.slice(0, MAX_LEGAL_LINES).map(({ file, text }) => `New legal text in ${file}, not used in the project before: "${text.slice(0, 200)}"`),
+  ...(legal.length > MAX_LEGAL_LINES ? [`${legal.length - MAX_LEGAL_LINES} more new lines of legal text`] : []),
+  ...(dependencyFilesUnknown ? ["This repository's settings do not name its dependency files (toolchain.dependencyFiles), so a change to one is not stopped. Look for one in the changed files."] : []),
+];
+
 export const reviewDiffSafety = (
   diff: string,
   files: string[],

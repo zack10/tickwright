@@ -41,6 +41,7 @@ export const repositoryViews = async () => {
         setup: proposal.toolchain.setup ?? [],
         checks: proposal.toolchain.checks,
         env: proposal.toolchain.env ?? {},
+        dependencyFiles: proposal.toolchain.dependencyFiles ?? [],
         rationale: proposal.rationale,
         runId: proposal.executionId,
       },

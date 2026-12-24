@@ -22,6 +22,8 @@ export interface Toolchain {
   testFilePatterns: string[];
   /** Files the agent may not change (CI config, manifests, lockfiles). */
   protectedPaths: string[];
+  /** Files that list the project's dependencies (manifests, lockfiles): locked too. Undefined when nobody has said which they are. */
+  dependencyFiles?: string[];
   /** Containers the checks need (a database, a cache), started beside each run's sandbox. */
   services?: ServiceContainer[];
   /** The project's devcontainer, built before setup; `image` is then the built image. */

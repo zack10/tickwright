@@ -20,6 +20,7 @@ test("every project's repositories are listed with their sources and waiting env
   const views = await repositoryViews();
   assert.deepStrictEqual(views.map((view) => [view.name, view.project, view.sources.length]), [["acme/shop", "other", 1], ["acme/web", "default", 0]]);
   assert.equal(views[0].environment.hash, "h");
+  assert.deepEqual(views[0].environment.dependencyFiles, [], "a proposal from before the list existed");
   assert.equal(views[1].environment, null);
   assert.ok(!JSON.stringify(views).includes("secret-7"));
 });

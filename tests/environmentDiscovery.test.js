@@ -289,3 +289,20 @@ test("the PR body lists as passed only the checks that passed, not an agent test
   const text = describeVerification({ checksRun: 2, results: [{ script: "test", passed: true, output: "" }, { script: "agent's test (other)", passed: false, output: "" }] });
   assert.match(text, /^Checks passed: test\.$/m);
 });
+
+test("discovery proposes the dependency files, which are locked at once and never cost an attempt", () => {
+  const files = ["./deps.toml", "app/deps.lock", "../outside", "/etc/passwd", "."];
+  const { proposal } = parseDiscoveryReply(reply({ ...PROPOSAL, dependencyFiles: files }), {});
+  assert.deepEqual(proposal.dependencyFiles, ["deps.toml", "app/deps.lock"], "only paths inside the repository");
+  const { toolchain } = resolveToolchain(() => undefined, {});
+  assert.deepEqual(applyProposal(toolchain, proposal).dependencyFiles, ["deps.toml", "app/deps.lock"]);
+  assert.equal(parseDiscoveryReply(reply({ ...PROPOSAL, dependencyFiles: "deps.toml" }), {}).proposal.dependencyFiles, undefined, "a malformed list is dropped, not the proposal");
+  assert.equal(parseDiscoveryReply(reply({ ...PROPOSAL, dependencyFiles: files }), { dependencyFiles: ["mine"] }).proposal.dependencyFiles, undefined, "the configured list stays");
+  assert.deepEqual(resolveToolchain(() => undefined, { toolchain: { dependencyFiles: ["mine"] } }).toolchain.dependencyFiles, ["mine"]);
+});
+
+test("what the approver should look at is in the ticket comment and the pull request", () => {
+  const text = describeVerification({ checksRun: 1, results: [{ script: "test", passed: true }], approverNotes: ["New legal text in a.x"] });
+  assert.match(text, /\*\*Check before approving:\*\*\n- New legal text in a\.x/);
+  assert.doesNotMatch(describeVerification({ checksRun: 1, results: [] }), /Check before approving/);
+});

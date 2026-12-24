@@ -13,6 +13,10 @@ Prompt files keep their own versions (`src/prompts/execution/*.vN.md`).
 
 ## [Unreleased]
 
+### Fixed
+
+- **The risk in the "Plan written" step explains itself.** Pointing at it, or tapping it on a phone, shows the same explanation as in the Plan tab.
+
 ## [0.4.1] - 2026-12-24
 
 The agent now works to the kind of task a ticket is: a bug fix, a feature, a refactor, tests or docs work each have their own rules for what counts as done. Runs are easier to read on the web page, which now also works well on a phone. One database migration (an optional column for a run's kind of task) applies on start. Nothing in your settings needs to change.

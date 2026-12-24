@@ -77,6 +77,18 @@ const TestChanges = ({ changes, notes, canComment, onNote }: { changes: ReturnTy
     </>
   ) : null;
 
+/** The risk a plan gives itself, with what that word is worth. */
+export const RiskChip = ({ risk }: { risk: string }) => (
+  <span className="chipinfo">
+    <span className={`chip ${riskTone(risk)}`} tabIndex={0} aria-describedby="risk-help">
+      Risk: {risk}
+    </span>
+    <span id="risk-help" role="tooltip" className="tip">
+      The model's own estimate of how likely this change is to break something. Nothing defines or checks it, and nothing in the run depends on it. Judge the plan by its examples, not by this word.
+    </span>
+  </span>
+);
+
 /**
  * A run's plan, version by version. On the newest version, while it waits for a decision, each part can be commented on;
  * the comments go out together with the request for changes (Decision), each saying which part it is about.
@@ -109,16 +121,7 @@ export const PlanView = ({ plans, taskType, canComment, notes, onNote }: { plans
             {taskHelp(taskType, parts.taskType)}
           </span>
         </span>
-        {parts.risk && (
-          <span className="chipinfo">
-            <span className={`chip ${riskTone(parts.risk)}`} tabIndex={0} aria-describedby="risk-help">
-              Risk: {parts.risk}
-            </span>
-            <span id="risk-help" role="tooltip" className="tip">
-              The model's own estimate of how likely this change is to break something. Nothing defines or checks it, and nothing in the run depends on it. Judge the plan by its examples, not by this word.
-            </span>
-          </span>
-        )}
+        {parts.risk && <RiskChip risk={parts.risk} />}
       </div>
       {!isNewest && <p className="muted">An earlier version, kept to read. Comments go on the newest.</p>}
       <h3 className="label">Summary</h3>

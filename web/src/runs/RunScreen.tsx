@@ -43,6 +43,8 @@ const SideHead = ({ name, icon, open, onToggle }: { name: string; icon: "panelLe
       <strong>{name}</strong>
       <button type="button" aria-expanded={open} aria-label={action} title={action} onClick={onToggle}>
         <Icon name={icon} size={18} />
+        {/* Shown instead where the sides are stacked: there they fold up and down. */}
+        <span className="fold"><Icon name="chevron" size={18} /></span>
       </button>
     </div>
   );

@@ -220,6 +220,7 @@ main.run > .notice { margin: 0; border-radius: 0; }
 .sidehead button:hover, .rail .sidehead button:hover { background: var(--raised); }
 .rail .mark.strip { display: none; color: inherit; }
 .railtip { position: fixed; left: 58px; z-index: 5; padding: 7px 12px; border-radius: 8px; background: var(--text); color: var(--bg); font-size: 13px; font-weight: 500; white-space: nowrap; pointer-events: none; }
+.sidehead .fold { display: none; }
 .stripmark { display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; min-height: 44px; border: 0; font-size: 13px; }
 
 /* Wide enough for three panes: the page stands still and each pane scrolls. */
@@ -233,7 +234,7 @@ main.run > .notice { margin: 0; border-radius: 0; }
   .nosteps { --steps: 53px; }
   .nosummary { --summary: 53px; }
   .nosteps .rail, .nosummary .summary { padding: 4px 6px 12px; scrollbar-width: none; }
-  .nosteps .sidehead strong, .nosummary .summary .sidehead strong { display: none; }
+  .nosteps .rail .sidehead strong, .nosummary .summary .sidehead strong { display: none; }
   .nosteps .rail .sidehead, .nosummary .summary .sidehead { justify-content: center; }
   .nosteps .rail .name, .nosteps .rail .sub { display: none; }
   .nosteps .rail .mark.strip { display: inline-flex; }
@@ -248,6 +249,14 @@ main.run > .notice { margin: 0; border-radius: 0; }
 @media (max-width: 999px) {
   .nosteps .rail > :not(.sidehead) { display: none; }
   .rail, .summary { padding-top: 0; }
+  .nosteps .rail { padding-bottom: 0; }
+  .summary .sidehead button { margin-right: -8px; }
+  /* The whole heading folds its section, with an arrow that says which way. */
+  .sidehead button > svg { display: none; }
+  .sidehead .fold { display: inline-flex; transform: rotate(90deg); }
+  .sidehead button[aria-expanded="true"] .fold { transform: rotate(-90deg); }
+  .sidehead button::after { content: ""; position: absolute; inset: 0; }
+  .sidehead button:hover, .rail .sidehead button:hover { background: transparent; }
   .summary { border-left: 0; border-top: 1px solid var(--border); }
   .summary.urgent { order: -1; border-top: 0; border-bottom: 1px solid var(--border); }
   .rail { border-right: 0; border-bottom: 1px solid var(--border); }

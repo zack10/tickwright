@@ -165,7 +165,7 @@ const Runs = ({ summary, asked, ask }: { summary: UsageSummary; asked: RunsPage;
   return (
     <div className="card runs">
       <div className="tablewrap">
-        <table className="runcards">
+        <table className="cards sortable">
           <thead>
             <tr>
               {head("title", "Run", false)}

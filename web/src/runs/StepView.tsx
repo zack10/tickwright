@@ -8,9 +8,12 @@ const Text = ({ children }: { children: string }) => <>{children.split(/`([^`\n]
 
 const isPlain = (value: unknown) => typeof value !== "object" || value === null;
 
+const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
+
+/** On a phone each row is a card, and each cell carries its column's name. */
 const Table = ({ head, rows }: { head: string[]; rows: ReactNode[][] }) => (
   <div className="tablewrap">
-    <table>
+    <table className="cards">
       <thead>
         <tr>
           {head.map((name) => (
@@ -23,7 +26,7 @@ const Table = ({ head, rows }: { head: string[]; rows: ReactNode[][] }) => (
       <tbody>
         {rows.map((row, index) => (
           <tr key={index}>
-            {row.map((cell, at) => (at ? <td key={at}>{cell}</td> : <th key={at} scope="row">{cell}</th>))}
+            {row.map((cell, at) => (at ? <td key={at} data-label={capital(head[at])}>{cell}</td> : <th key={at} scope="row" data-label={capital(head[at])}>{cell}</th>))}
           </tr>
         ))}
       </tbody>

@@ -286,10 +286,32 @@ main.run > .notice { margin: 0; border-radius: 0; }
 .step .fields td > ul { white-space: normal; }
 .step .fields th[colspan] { width: auto; background: var(--raised); font-size: 12px; font-weight: 600; }
 .step .fields th::first-letter { text-transform: uppercase; }
-.step .fields tbody:not(:last-child) tr:last-child > * { border-bottom: 1px solid var(--border); }
-@media (max-width: 600px) { .step .fields th { width: 110px; } }
+@media (min-width: 601px) { .step .fields tbody:not(:last-child) tr:last-child > * { border-bottom: 1px solid var(--border); } }
+/* On a phone a value that does not fit beside its name goes under it, at full width. */
+@media (max-width: 600px) {
+  .step .fields, .step .fields tbody { display: block; }
+  .step .fields tr { display: flex; flex-wrap: wrap; gap: 4px 12px; padding: 10px 12px; border-bottom: 1px solid var(--border); }
+  .step .fields tr:has(> [colspan]) { background: var(--raised); }
+  .step .fields tbody:last-child tr:last-child { border-bottom: 0; }
+  .step .fields tr > :is(th, td) { padding: 0; border: 0; }
+  .step .fields th { flex: 0 0 110px; }
+  .step .fields th[colspan] { flex: 1; }
+  .step .fields td { flex: 1 1 auto; min-width: 0; max-width: 100%; }
+}
 .step tbody th { min-width: 150px; font-weight: 500; }
 .step td { min-width: 130px; }
+/* Columns on a phone leave a word or two a line: a row's cells go under each other instead. */
+@media (max-width: 600px) {
+  .step table.cards { min-width: 0; }
+  .step .cards, .step .cards tbody, .step .cards tr, .step .cards th, .step .cards td { display: block; }
+  .step .cards thead { display: none; }
+  .step .cards tr { padding: 12px; border-bottom: 1px solid var(--border); }
+  .step .cards tr:last-child { border-bottom: 0; }
+  .step .cards th, .step .cards td { padding: 0; border: 0; }
+  .step .cards td { margin-top: 10px; }
+  .step .cards :is(th, td):empty { display: none; }
+  .step .cards :is(th, td)::before { content: attr(data-label); display: block; margin-bottom: 2px; color: var(--muted); font-size: 12px; font-weight: 600; }
+}
 .step .files { padding: 0; list-style: none; max-width: none; }
 .step .files li { display: flex; align-items: center; gap: 10px; padding: 8px 12px; border: 1px solid var(--border); border-radius: 8px; }
 .step .files svg, .call svg { flex: none; color: var(--muted); }

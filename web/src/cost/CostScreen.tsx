@@ -165,7 +165,7 @@ const Runs = ({ summary, asked, ask }: { summary: UsageSummary; asked: RunsPage;
   return (
     <div className="card runs">
       <div className="tablewrap">
-        <table>
+        <table className="runcards">
           <thead>
             <tr>
               {head("title", "Run", false)}
@@ -189,11 +189,11 @@ const Runs = ({ summary, asked, ask }: { summary: UsageSummary; asked: RunsPage;
                   <td>
                     <span className={`chip ${chip.tone}`}>{chip.label}</span>
                   </td>
-                  <td className="n">{tokenText(run.planTokens)}</td>
-                  <td className="n">{tokenText(run.changeTokens)}</td>
-                  <td className="n">{tokenText(run.roundTokens)}</td>
-                  <td className="n strong">{tokenText(run.tokens)}</td>
-                  <td className="n">{dollars(run.cost)}</td>
+                  <td className="n" data-label="Plans">{tokenText(run.planTokens)}</td>
+                  <td className="n" data-label="Change">{tokenText(run.changeTokens)}</td>
+                  <td className="n" data-label="Rounds">{tokenText(run.roundTokens)}</td>
+                  <td className="n strong" data-label="Tokens">{tokenText(run.tokens)}</td>
+                  <td className="n" data-label="Cost">{dollars(run.cost)}</td>
                 </tr>
               );
             })}

@@ -184,6 +184,12 @@ main.run > .notice { margin: 0; border-radius: 0; }
 .planview .chipinfo .chip { cursor: help; }
 .planview .tip { display: none; position: absolute; top: 100%; left: 0; z-index: 2; width: 260px; margin-top: 6px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); box-shadow: var(--shadow); font-size: 12.5px; line-height: 1.5; color: var(--text); }
 .planview .chipinfo:hover .tip, .planview .chipinfo:focus-within .tip { display: block; }
+/* The panel is too narrow for a tooltip that starts at its chip: it starts at the row's edge, under the chips. */
+@media (max-width: 1199px) {
+  .planview .tabs { position: relative; }
+  .planview .chipinfo { position: static; }
+  .planview .tip { right: 0; width: auto; max-width: 420px; }
+}
 .planview .tabs button { min-height: 32px; padding: 0 12px; border: 0; border-radius: 6px; background: var(--raised); color: var(--muted); font-weight: 600; }
 .planview .tabs button[aria-selected="true"] { background: var(--accent-soft); color: var(--accent-text); }
 .planview ol { margin: 0 0 12px; padding: 0; list-style: none; }
@@ -211,30 +217,143 @@ main.run > .notice { margin: 0; border-radius: 0; }
 .mark.accent { color: var(--accent); }
 .contentbar { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; padding: 10px 20px; border-bottom: 1px solid var(--border); }
 .contentbar h2 { margin: 0; font-size: 16px; font-weight: 600; }
-.step { padding: 12px 20px; }
+
+/* The top of each side. It stays in reach however far the side is scrolled. */
+.sidehead { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; justify-content: space-between; min-height: 44px; background: var(--bg); }
+.sidehead strong { font-weight: 600; }
+.rail .sidehead strong { padding-left: 10px; }
+.sidehead button, .rail .sidehead button { flex: none; width: 36px; height: 36px; min-height: 36px; display: inline-flex; align-items: center; justify-content: center; padding: 0; border: 0; border-radius: 8px; background: transparent; }
+.sidehead button:hover, .rail .sidehead button:hover { background: var(--raised); }
+.rail .mark.strip { display: none; color: inherit; }
+.railtip { position: fixed; left: 58px; z-index: 5; padding: 7px 12px; border-radius: 8px; background: var(--text); color: var(--bg); font-size: 13px; font-weight: 500; white-space: nowrap; pointer-events: none; }
+.sidehead .fold { display: none; }
+.stripmark { display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; min-height: 44px; border: 0; font-size: 13px; }
 
 /* Wide enough for three panes: the page stands still and each pane scrolls. */
 @media (min-width: 1000px) {
   #root:has(main.run) { height: 100dvh; display: flex; flex-direction: column; }
   main.run { flex: 1; min-height: 0; width: 100%; display: flex; flex-direction: column; }
-  .workspace { flex: 1; min-height: 0; grid-template-columns: 250px minmax(0, 1fr) 290px; grid-template-rows: minmax(0, 1fr); }
+  .workspace { flex: 1; min-height: 0; grid-template-columns: var(--steps, 250px) minmax(0, 1fr) var(--summary, 290px); grid-template-rows: minmax(0, 1fr); }
   .rail, .summary { overflow-y: auto; }
+  .rail, .summary { padding-top: 4px; }
+  /* Collapsed: a strip that still says how each step went, and whether something waits. */
+  .nosteps { --steps: 53px; }
+  .nosummary { --summary: 53px; }
+  .nosteps .rail, .nosummary .summary { padding: 4px 6px 12px; scrollbar-width: none; }
+  .nosteps .rail .sidehead strong, .nosummary .summary .sidehead strong { display: none; }
+  .nosteps .rail .sidehead, .nosummary .summary .sidehead { justify-content: center; }
+  .nosteps .rail .name, .nosteps .rail .sub { display: none; }
+  .nosteps .rail .mark.strip { display: inline-flex; }
+  .nosteps .rail .label { height: 1px; margin: 6px 0; overflow: hidden; background: var(--border); color: transparent; }
+  .nosteps .rail button { justify-content: center; padding: 6px 0; }
+  .nosummary .stripmark { flex-direction: column; margin-top: 6px; padding: 14px 0; border-radius: 10px; }
+  .nosummary .stripmark span { writing-mode: vertical-rl; }
   .content { display: flex; flex-direction: column; min-height: 0; }
   .scroller { flex: 1; min-height: 0; overflow: auto; }
 }
 /* Narrow: one column. The summary comes first only when it is waiting for a person or says why it stopped. */
 @media (max-width: 999px) {
+  .nosteps .rail > :not(.sidehead) { display: none; }
+  .rail, .summary { padding-top: 0; }
+  .nosteps .rail { padding-bottom: 0; }
+  .summary .sidehead button { margin-right: -8px; }
+  /* The whole heading folds its section, with an arrow that says which way. */
+  .sidehead button > svg { display: none; }
+  .sidehead .fold { display: inline-flex; transform: rotate(90deg); }
+  .sidehead button[aria-expanded="true"] .fold { transform: rotate(-90deg); }
+  .sidehead button::after { content: ""; position: absolute; inset: 0; }
+  .sidehead button:hover, .rail .sidehead button:hover { background: transparent; }
   .summary { border-left: 0; border-top: 1px solid var(--border); }
   .summary.urgent { order: -1; border-top: 0; border-bottom: 1px solid var(--border); }
   .rail { border-right: 0; border-bottom: 1px solid var(--border); }
 }
 
-.call { border: 1px solid var(--border); border-radius: 12px; overflow: hidden; margin-bottom: 8px; }
-.call > button { width: 100%; min-height: 48px; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; text-align: left; border: 0; padding: 8px 14px; background: var(--raised); }
-.call .n { flex: 0 0 22px; color: var(--muted); font-size: 12px; }
-.call .arg { flex: 1 1 200px; min-width: 0; color: var(--muted); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.call .caret { color: var(--muted); font-size: 12px; }
-.call .body { padding: 12px 14px; border-top: 1px solid var(--border); }
+/* A step reads like a page: what matters first, ids and versions folded away at the end. */
+.step { display: flex; flex-direction: column; gap: 20px; padding: 18px 20px 24px; }
+.step > *, .step section { min-width: 0; }
+.step h3 { margin: 0 0 8px; font-size: 13px; font-weight: 600; color: var(--muted); }
+.step h3::first-letter, .step dt::first-letter, .step thead th::first-letter, .step td .chip::first-letter { text-transform: uppercase; }
+.step td .chip { display: inline-block; }
+.step p { margin: 0; max-width: 75ch; white-space: pre-wrap; overflow-wrap: anywhere; }
+.step .lead { font-size: 16px; line-height: 1.55; }
+.step ul, .step ol { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 6px; max-width: 80ch; overflow-wrap: anywhere; }
+.step ol.numbered { padding-left: 32px; gap: 0; }
+.step ol.numbered li { padding: 8px 0 8px 6px; border-bottom: 1px solid var(--border); }
+.step ol.numbered li:last-child { border-bottom: 0; }
+.step ol.numbered li::marker { color: var(--muted); font-variant-numeric: tabular-nums; }
+.step ul.marked { padding: 0; list-style: none; }
+.step ul.marked li { display: flex; gap: 10px; }
+.step ul.marked .mark { flex: 0 0 14px; padding-top: 4px; }
+.step code { padding: 1px 5px; border-radius: 4px; background: var(--raised); font: 12.5px "JetBrains Mono", monospace; font-variant-ligatures: none; overflow-wrap: anywhere; }
+.step code ins { margin-right: -5px; padding-right: 5px; border-radius: 0 4px 4px 0; background: var(--ok-soft); color: var(--ok); text-decoration: none; }
+.step dl { margin: 0; display: grid; grid-template-columns: minmax(110px, max-content) minmax(0, 1fr); gap: 6px 16px; }
+.step dt { color: var(--muted); }
+.step dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+.step .tablewrap { border: 1px solid var(--border); border-radius: 10px; }
+.step table { width: 100%; min-width: 520px; border-collapse: collapse; }
+.step th, .step td { padding: 10px 12px; text-align: left; vertical-align: top; border-bottom: 1px solid var(--border); overflow-wrap: anywhere; }
+.step tbody tr:last-child > * { border-bottom: 0; }
+.step thead th { background: var(--raised); color: var(--muted); font-size: 12px; font-weight: 600; }
+/* Names beside values, a group's own name above its rows. */
+.step table.fields { min-width: 0; }
+.step .fields th { width: 200px; min-width: 0; color: var(--muted); }
+.step .fields td { white-space: pre-wrap; }
+.step .fields td > ul { white-space: normal; }
+.step .fields th[colspan] { width: auto; background: var(--raised); font-size: 12px; font-weight: 600; }
+.step .fields th::first-letter { text-transform: uppercase; }
+@media (min-width: 601px) { .step .fields tbody:not(:last-child) tr:last-child > * { border-bottom: 1px solid var(--border); } }
+/* On a phone a value that does not fit beside its name goes under it, at full width. */
+@media (max-width: 600px) {
+  .step .fields, .step .fields tbody { display: block; }
+  .step .fields tr { display: flex; flex-wrap: wrap; gap: 4px 12px; padding: 10px 12px; border-bottom: 1px solid var(--border); }
+  .step .fields tr:has(> [colspan]) { background: var(--raised); }
+  .step .fields tbody:last-child tr:last-child { border-bottom: 0; }
+  .step .fields tr > :is(th, td) { padding: 0; border: 0; }
+  .step .fields th { flex: 0 0 110px; }
+  .step .fields th[colspan] { flex: 1; }
+  .step .fields td { flex: 1 1 auto; min-width: 0; max-width: 100%; }
+}
+.step tbody th { min-width: 150px; font-weight: 500; }
+.step td { min-width: 130px; }
+/* Columns on a phone leave a word or two a line: a row's cells go under each other instead. */
+@media (max-width: 600px) {
+  .step table.cards { min-width: 0; }
+  .step .cards, .step .cards tbody, .step .cards tr, .step .cards th, .step .cards td { display: block; }
+  .step .cards thead { display: none; }
+  .step .cards tr { padding: 12px; border-bottom: 1px solid var(--border); }
+  .step .cards tr:last-child { border-bottom: 0; }
+  .step .cards th, .step .cards td { padding: 0; border: 0; }
+  .step .cards td { margin-top: 10px; }
+  .step .cards :is(th, td):empty { display: none; }
+  .step .cards :is(th, td)::before { content: attr(data-label); display: block; margin-bottom: 2px; color: var(--muted); font-size: 12px; font-weight: 600; }
+}
+.step .files { padding: 0; list-style: none; max-width: none; }
+.step .files li { display: flex; align-items: center; gap: 10px; padding: 8px 12px; border: 1px solid var(--border); border-radius: 8px; }
+.step .files svg, .call svg { flex: none; color: var(--muted); }
+.step .files strong { font-weight: 600; }
+.step .foldaway { border-top: 1px solid var(--border); }
+.step .foldaway > button { width: 100%; min-height: 44px; display: flex; align-items: center; gap: 8px; padding: 0; border: 0; background: none; color: var(--muted); font-weight: 500; text-align: left; }
+.step .foldaway > button[aria-expanded="true"] .fold { transform: rotate(90deg); }
+.step .textbutton { min-height: 44px; padding: 0; border: 0; background: none; color: var(--accent-text); font-weight: 600; }
+
+.step p.tally { max-width: none; margin-bottom: 8px; }
+.call { border-bottom: 1px solid var(--border); }
+.call > button { width: 100%; min-height: 44px; display: flex; align-items: center; gap: 10px; text-align: left; border: 0; padding: 6px 0; background: none; }
+.call > button:hover { background: var(--raised); }
+.call .n { flex: 0 0 22px; color: var(--muted); font-size: 12px; text-align: right; }
+.call .says { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.call .says strong { font-weight: 600; }
+.call .changed { font-size: 12px; font-weight: 600; white-space: nowrap; }
+.call .changed .plus { color: var(--ok); }
+.call .changed .minus { color: var(--danger); }
+.call > button[aria-expanded="true"] .fold { transform: rotate(90deg); }
+.call .body { display: flex; flex-direction: column; gap: 8px; padding: 4px 0 14px 58px; overflow-wrap: anywhere; }
+.call .body .scroll { max-height: 420px; overflow: auto; border-radius: 8px; padding: 6px 0; }
+.call .terminal { margin: 0; max-height: 520px; padding: 10px 12px; border-radius: 8px; background: var(--code-bg); color: var(--code-text); white-space: pre-wrap; overflow-wrap: anywhere; }
+.call .terminal .ok { color: var(--ok); }
+.call .terminal .danger { color: var(--danger); }
+:root:not([data-theme="dark"]) .call .scroll, :root:not([data-theme="dark"]) .call .terminal { border: 1px solid var(--border); }
+@media (max-width: 600px) { .call .body { padding-left: 0; } }
 
 .filename { position: sticky; top: 0; display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; margin: 0; padding: 8px 20px; border-bottom: 1px solid var(--border); background: var(--raised); font-weight: 500; overflow-wrap: anywhere; }
 .filename { width: 100%; align-items: center; justify-content: flex-start; min-height: 41px; border-width: 0 0 1px; text-align: left; }
@@ -329,6 +448,24 @@ main.run > .notice { margin: 0; border-radius: 0; }
 .why summary { cursor: pointer; color: var(--muted); }
 .why ul { margin: 6px 0 0; padding-left: 18px; }
 .why .sub { display: block; }
+/* Too narrow for seven columns: each run is a card, its details last and as wide as the card, and the headings are the sort buttons. */
+@media (max-width: 800px) {
+  .runcards, .runcards tbody { display: block; }
+  .runcards thead tr { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 10px 14px; border-bottom: 1px solid var(--border); }
+  .runcards thead tr::before { content: "Sort by"; color: var(--muted); font-size: 12px; font-weight: 600; }
+  .runcards thead th { padding: 0; border: 0; }
+  .runcards thead th:not(:has(button)) { display: none; }
+  .runcards thead button { min-height: 36px; padding: 0 12px; border: 1px solid var(--border); border-radius: 999px; }
+  .runcards thead [aria-sort$="ending"] button { background: var(--accent-soft); color: var(--accent-text); }
+  .runcards tbody tr { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 8px 12px; padding: 14px; border-bottom: 1px solid var(--border); }
+  .runcards tbody td { padding: 0; border: 0; }
+  .runcards tbody td:first-child { display: contents; }
+  .runcards td:first-child > *, .runcards tbody td:nth-child(2) { grid-column: 1 / -1; margin: 0; }
+  .runcards td > .why { order: 1; }
+  .runcards .why summary { min-height: 36px; align-content: center; }
+  .runcards tbody .n { text-align: left; }
+  .runcards .n::before { content: attr(data-label); display: block; color: var(--muted); font-size: 12px; font-weight: 500; }
+}
 main.narrow h2 { margin: 28px 0 12px; font-size: 18px; }
 
 /* What's new: the versions beside their releases, above them on a narrow screen. */

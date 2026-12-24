@@ -262,6 +262,10 @@ main.run > .notice { margin: 0; border-radius: 0; }
 .step p { margin: 0; max-width: 75ch; white-space: pre-wrap; overflow-wrap: anywhere; }
 .step .lead { font-size: 16px; line-height: 1.55; }
 .step ul, .step ol { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 6px; max-width: 80ch; overflow-wrap: anywhere; }
+.step ol.numbered { padding-left: 32px; gap: 0; }
+.step ol.numbered li { padding: 8px 0 8px 6px; border-bottom: 1px solid var(--border); }
+.step ol.numbered li:last-child { border-bottom: 0; }
+.step ol.numbered li::marker { color: var(--muted); font-variant-numeric: tabular-nums; }
 .step ul.marked { padding: 0; list-style: none; }
 .step ul.marked li { display: flex; gap: 10px; }
 .step ul.marked .mark { flex: 0 0 14px; padding-top: 4px; }

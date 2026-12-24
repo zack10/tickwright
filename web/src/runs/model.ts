@@ -577,7 +577,8 @@ export const planParts = (plan: Run["plans"][number]) => {
     taskType: typeof stored.taskType === "string" ? stored.taskType : null,
     taskTypeReason: typeof stored.taskTypeReason === "string" ? stored.taskTypeReason : "",
     risk: typeof stored.risk === "string" ? stored.risk : null,
-    requirements: strings(stored.requirements),
+    // The internal plan's copy has each one's number in its text, the written plan's has none: the list numbers both.
+    requirements: strings(stored.requirements).map((line, index) => (line.startsWith(`${index + 1}. `) ? line.slice(`${index + 1}. `.length) : line)),
   };
 };
 

@@ -364,8 +364,8 @@ describe("what a step shows instead of JSON", () => {
   const stepsOf = (events: RunEvent[], calls: ToolCall[] = []) => buildSteps({ events, plans: [], status: "RUNNING" }, calls).flatMap((group) => group.steps);
 
   it("reads the internal plan, which is stored as JSON text, as a plan", () => {
-    const [step] = stepsOf([event(1, "GRAPH_INTERNAL_PLAN_CREATED", { planVersion: 2, internalPlan: JSON.stringify({ summary: "Do it", expectedBehaviour: ["works"], filesToEdit: ["a.txt"], requirements: ["1. It works"] }) })]);
-    expect(step.plan && planParts(step.plan)).toMatchObject({ summary: "Do it", examples: ["works"], files: ["a.txt"], requirements: ["1. It works"] });
+    const [step] = stepsOf([event(1, "GRAPH_INTERNAL_PLAN_CREATED", { planVersion: 2, internalPlan: JSON.stringify({ summary: "Do it", expectedBehaviour: ["works"], filesToEdit: ["a.txt"], requirements: ["1. It works", "It is fast", "2. steps remain"] }) })]);
+    expect(step.plan && planParts(step.plan)).toMatchObject({ summary: "Do it", examples: ["works"], files: ["a.txt"], requirements: ["It works", "It is fast", "2. steps remain"] });
     expect(step.facts).toEqual([]);
     expect(step.technical).toEqual([{ name: "plan version", value: 2 }]);
   });

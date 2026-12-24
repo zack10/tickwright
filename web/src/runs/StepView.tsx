@@ -164,14 +164,13 @@ const PlanReport = ({ plan }: { plan: PlanVersion }) => {
       {parts.tests.length > 0 && <Section title="How it will be tested"><Lines items={parts.tests} /></Section>}
       {parts.requirements.length > 0 && (
         <FoldAway title={`The ticket's requirements (${parts.requirements.length})`}>
-          {/* Each already starts with its number. */}
-          <ul className="marked">
+          <ol className="numbered">
             {parts.requirements.map((line, index) => (
               <li key={index}>
-                <span><Text>{line}</Text></span>
+                <Text>{line}</Text>
               </li>
             ))}
-          </ul>
+          </ol>
         </FoldAway>
       )}
     </>

@@ -68,6 +68,7 @@ import {
   zeroContextDiff,
 } from "../workspaceService";
 import {
+  commandText,
   Toolchain,
   ToolchainResolution,
   describeEnvironment,
@@ -1435,15 +1436,19 @@ const reviewWithTools = async (
   return { prompt, review };
 };
 
-/** What verification ran on this change, for the reviewer: a test is evidence only if one of these ran it. */
-export const describeChecksRun = (verification: unknown) => {
+/**
+ * What verification ran on this change, for the reviewer: a test is evidence only if one of these ran it. The project's
+ * checks come with their command: from "test: passed" alone the reviewer took the agent's one test for all that ran, and
+ * rejected changes whose every test had passed (37db9800, 39a296b6).
+ */
+export const describeChecksRun = (verification: unknown, checks: Record<string, string[]> = {}) => {
   const { results } = (verification ?? {}) as { results?: Array<{ script: string; passed: boolean; unavailable?: true; failingBefore?: true }> };
   const ran = (results ?? []).filter((result) => !result.unavailable);
   if (!ran.length) return "No checks ran: nothing about this change was tested.";
   const recorded = describeRecordedTests(verification);
   return [
     ...ran
-      .map((result) => `- ${result.script}: ${result.passed ? "passed" : result.failingBefore ? "failed, as it already did on the unmodified code" : "failed"}`),
+      .map((result) => `- ${result.script}${checks[result.script] ? ` (${commandText(checks[result.script]).slice(0, 200)})` : ""}: ${result.passed ? "passed" : result.failingBefore ? "failed, as it already did on the unmodified code" : "failed"}`),
     ...(recorded ? [recorded] : []),
   ].join("\n");
 };
@@ -1483,7 +1488,7 @@ const reviewDiff = async (state: typeof ExecutionGraphState.State) => {
     ({ prompt, review } = await reviewWithTools(state, {
       ...reviewInput,
       ...taskTypeVariables(state.taskType),
-      verification: describeChecksRun(state.verification),
+      verification: describeChecksRun(state.verification, state.toolchain?.checks),
       instructions: state.repoContext?.instructions ?? "None are configured for this repository.",
     }, files));
   } else {

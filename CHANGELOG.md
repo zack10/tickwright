@@ -34,6 +34,8 @@ Prompt files keep their own versions (`src/prompts/execution/*.vN.md`).
 
 ### Fixed
 
+- **A change is no longer sent back for tests that did run.** The reviewer now sees the command behind each of your project's checks. Before, it saw only "test: passed", and could take a full test run for a single test.
+- **The agent's list of tested cases is refused less often for nothing.** Naming two tests for one case, or a Go subtest the way Go prints it, now counts.
 - **The agent no longer adds copies of a test that is already right.** After a review asked for a missing test, a good one could be refused because it did not repeat the reviewer's exact text (`reader.read()` instead of `SourceCommandReader.read()`).
 - **The Cost page counts open pull requests as open.** A run whose pull request was not merged or closed yet was counted as "no merged change".
 - **Adding a ticket source no longer lets you continue with nothing filled in.** The Continue button stays off until there is something new to send, and the page says which field it still needs.

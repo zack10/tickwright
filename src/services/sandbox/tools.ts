@@ -1079,6 +1079,12 @@ const usesName = (text: string, words: Set<string>, name: string) => {
 };
 const WORD = /[\p{L}\p{N}_]+/gu;
 
+/** Whether the file has the test, or each of two joined by "and" (7eade11b); Go shows a subtest's spaces as underscores (f8cdfea1). */
+const hasTest = (text: string, name: string) => {
+  const words = new Set([...(text.match(WORD) ?? []), ...(name.match(WORD) ?? []).filter((word) => word.includes("_") && text.includes(word.replace(/_/g, " ")))]);
+  return [[name], name.split(/\s+and\s+/)].some((names) => names.every((one) => usesName(text, words, one)));
+};
+
 /** What is wrong with the agent's answer for one case; "" when it names a test that is there, or gives a reason. */
 const caseProblem = (ctx: ToolContext, answer: z.infer<typeof CASE_ANSWER> | undefined) => {
   if (!answer?.test) return answer?.reason ? "" : "name the test that checks it, or give the reason there is none";
@@ -1088,7 +1094,7 @@ const caseProblem = (ctx: ToolContext, answer: z.infer<typeof CASE_ANSWER> | und
   if (!fs.existsSync(target.fullPath) || !fs.statSync(target.fullPath).isFile()) return `there is no file "${answer.file}"`;
   const text = fs.readFileSync(target.fullPath, "utf8");
   // Any file, not only test files: some languages keep tests beside the code.
-  return usesName(text, new Set(text.match(WORD)), answer.test) ? "" : `"${answer.file}" has no test "${answer.test}"`;
+  return hasTest(text, answer.test) ? "" : `"${answer.file}" has no test "${answer.test}"`;
 };
 
 /**

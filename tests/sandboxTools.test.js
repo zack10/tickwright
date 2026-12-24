@@ -795,9 +795,20 @@ test("a case's test is found by the words of its name, in any language's file", 
     ["CanonicalReaderTest.rejectsBlankId", "class CanonicalReaderTest {\n  @Test void rejectsBlankId() {}\n}\n"],
     ["Größe > berechne", "describe('Größe', () => it('berechne', f));\n"],
     ["TestAdd/negative", "func TestAdd(t *testing.T) { t.Run(\"negative\", f) }\n"],
+    ["TestNextRun/exactly_at_scheduled_time", "func TestNextRun(t *testing.T) { t.Run(\"exactly at scheduled time\", f) }\n"],
+    ["rejectsMissing and rejectsEmpty", "@Test void rejectsMissing() {}\n@Test void rejectsEmpty() {}\n"],
+    ["adds and subtracts", "test('adds and subtracts', f);\n"],
   ]) {
     const { finish } = withCases(t, [{ text: "a" }], text);
     assert.equal((await finish([{ case: 1, test: name, file: "tests/added.test.js" }])).status, "COMPLETED", name);
+  }
+});
+
+test("a case's test that is not in the file is still refused, beside one that is or with its words elsewhere in the file", async (t) => {
+  const text = "def test_empty_list():\n    pass\n# a blank value, then a test\n";
+  for (const name of ["test_empty_list and test_blank_value", "test_blank_value", "test_empty_list and ", "and"]) {
+    const { finish } = withCases(t, [{ text: "a" }], text);
+    assert.equal((await finish([{ case: 1, test: name, file: "tests/added.test.js" }])).status, "FAILED", name);
   }
 });
 

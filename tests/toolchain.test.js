@@ -383,6 +383,11 @@ test("verification does not block on a check that already failed before the chan
   ]);
   const { describeChecksRun } = require("../dist/services/agentGraph/executionGraph");
   assert.equal(describeChecksRun(evidence), "- agent's test (other): failed\n- lint: passed", "the reviewer sees it failed, so it is no evidence");
+  assert.equal(
+    describeChecksRun(evidence, { lint: ["sh", "-c", "make lint && make types"], unused: ["x"] }),
+    "- agent's test (other): failed\n- lint (make lint && make types): passed",
+    "the reviewer sees what each of the project's checks runs",
+  );
 
   const broken = await verifyWorkspace(id, toolchain, { run: [check("lint", "exit 2"), check("test", "true")], unavailable: [] }, ["test"]);
   assert.equal(broken.passed, false, "a check that passed before still blocks");

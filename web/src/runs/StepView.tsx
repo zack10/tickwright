@@ -1,7 +1,8 @@
 import { ReactNode, useMemo, useState } from "react";
 import { Icon } from "../shared/Icon";
 import { CodeLines } from "./DiffView";
-import { callOutcome, callsSummary, describeCall, editLines, exampleOf, Fact, isEmpty, isObject, layOut, planParts, PlanVersion, readLines, Review, riskTone, Step, ToolCall, wordsOf } from "./model";
+import { callOutcome, callsSummary, describeCall, editLines, exampleOf, Fact, isEmpty, isObject, layOut, planParts, PlanVersion, readLines, Review, Step, ToolCall, wordsOf } from "./model";
+import { RiskChip } from "./PlanView";
 
 /** Text a model or a repository wrote, with what it put between backticks set as code. */
 const Text = ({ children }: { children: string }) => <>{children.split(/`([^`\n]+)`/).map((part, index) => (index % 2 ? <code key={index}>{part}</code> : part))}</>;
@@ -189,7 +190,7 @@ const PlanReport = ({ plan }: { plan: PlanVersion }) => {
       </p>
       {parts.risk && (
         <div>
-          <span className={`chip ${riskTone(parts.risk)}`}>Risk: {parts.risk}</span>
+          <RiskChip risk={parts.risk} />
         </div>
       )}
       {parts.questions.length > 0 && <Section title="Questions for you"><Lines items={parts.questions} /></Section>}

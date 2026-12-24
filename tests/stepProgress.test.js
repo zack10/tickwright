@@ -71,6 +71,34 @@ test("a step with no new output is reported as possibly hung; a failing report n
 });
 
 test(
+  "a missing image is downloaded with its own limit, and a failed download is not taken for a wrong setup",
+  { skip: spawnSync("docker", ["version"]).status === 0 ? false : "Docker is not available" },
+  async (t) => {
+    const saved = { ...config };
+    t.after(() => Object.assign(config, saved));
+    const { SetupFailedError, ensureImage, setupWorkspace } = require("../dist/services/workspaceService");
+    // Docker refuses this name at once, so the test needs no network.
+    const missing = "Agent/None:1";
+    const plainError = (pattern) => (error) => {
+      assert.match(error.message, pattern);
+      // Discovery would ask the model for another setup, which cannot fix a download.
+      assert.ok(!(error instanceof SetupFailedError), "retried by the queue, not blamed on the setup");
+      return true;
+    };
+    await assert.rejects(ensureImage(missing), plainError(/^Could not download the image Agent\/None:1: .*invalid reference format/s));
+    const setup = { image: missing, env: {}, setup: ["true"] };
+    await assert.rejects(setupWorkspace(`pull-${crypto.randomUUID()}`, setup, []), plainError(/^Could not download the image/));
+    await assert.rejects(setupWorkspace(`pull-${crypto.randomUUID()}`, { ...setup, setup: null }, []), plainError(/^Could not download the image/));
+
+    config.executionImagePullTimeoutSeconds = 0.001;
+    await assert.rejects(ensureImage("localhost:1/agent/none:1"), plainError(/took more than 0\.001s \(EXECUTION_IMAGE_PULL_TIMEOUT_SECONDS\)/));
+    // An image that is already there is not downloaded, whatever the limit.
+    if (spawnSync("docker", ["image", "inspect", "alpine:3.20"]).status !== 0) spawnSync("docker", ["pull", "alpine:3.20"]);
+    await ensureImage("alpine:3.20");
+  },
+);
+
+test(
   "setup and the checks before the change report their progress",
   { skip: spawnSync("docker", ["version"]).status === 0 ? false : "Docker is not available" },
   async (t) => {

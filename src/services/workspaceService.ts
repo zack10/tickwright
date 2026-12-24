@@ -199,12 +199,12 @@ const dockerFailure = (error: unknown, secrets: string[] = []) => {
 };
 
 /**
- * What a long step (a devcontainer build, setup, a check before or after the
+ * What a long step (an image download, a devcontainer build, setup, a check before or after the
  * change) reports while it runs, so a person can see a run is alive and what
  * it is doing. `output` is the end of what it printed so far, secrets masked.
  */
 export interface StepProgress {
-  step: "build" | "setup" | "baseline" | "check";
+  step: "download" | "build" | "setup" | "baseline" | "check";
   check?: string;
   command: string;
   elapsedSeconds: number;
@@ -291,6 +291,31 @@ const execDocker = async (args: string[], secrets: Record<string, string> = {}, 
   }
 };
 
+/**
+ * Downloads an image the machine does not have, with its own time limit. `docker run` would download it
+ * inside the command's limit: the default image (4 GB) was cut off after 5 minutes (go-zero, 2026-12-24).
+ * A plain error, not SetupFailedError: no other setup or proposal helps, but a retry may.
+ */
+export const ensureImage = async (image: string, report?: ProgressReporter) => {
+  if (await exec("docker", ["image", "inspect", "--format", "{{.Id}}", image]).then(() => true, () => false)) return;
+  const seconds = config.executionImagePullTimeoutSeconds;
+  try {
+    await withProgress(
+      exec("docker", ["pull", image], { timeout: seconds * 1000, maxBuffer: 5_000_000 }),
+      report && { report, step: "download", command: ["docker", "pull", image] },
+    );
+  } catch (error) {
+    const { killed, stderr, message } = error as { killed?: boolean; stderr?: string; message: string };
+    throw new Error(
+      `Could not download the image ${image}: ${
+        killed
+          ? `it took more than ${seconds}s (EXECUTION_IMAGE_PULL_TIMEOUT_SECONDS). Run "docker pull ${image}" on the server, then retry`
+          : (stderr?.trim() || message).slice(-1000)
+      }`,
+    );
+  }
+};
+
 export const runDocker = async (
   id: string,
   command: string[],
@@ -319,6 +344,7 @@ export const cloneWorkspace = async (
 ) => {
   assertSafeRepo(sha);
   const env = gitRemoteEnv(remote);
+  await ensureImage(GIT_IMAGE);
   // Start from an empty directory so a partial earlier clone cannot wedge retries.
   await removeWorkspace(id);
   const root = await createWorkspace(id);
@@ -577,8 +603,10 @@ export const setupWorkspace = async (
   const baseline: BaselineResult[] = [];
   let setupOutputs: string[] = [];
   let setupFailure: string | undefined;
-  if (!toolchain.setup && !checks.length)
+  if (!toolchain.setup && !checks.length) {
+    await ensureImage(toolchain.image, options.progress);
     return { image: toolchain.image, baseline, setupOutputs, cache: "none" as CacheUse };
+  }
 
   await removeEnvironmentSnapshot(id);
   const cache =
@@ -586,6 +614,8 @@ export const setupWorkspace = async (
       ? environmentCacheImage(options.cacheFor, toolchain, checks)
       : undefined;
   const reuse = cache !== undefined && (await isFreshImage(cache, config.executionSnapshotMaxAgeHours));
+  for (const image of [...(reuse ? [] : [toolchain.image]), ...(toolchain.services ?? []).map((service) => service.image)])
+    await ensureImage(image, options.progress);
   const args = dockerArgs(workspacePath(id), true, false, ["sleep", "infinity"], {
     image: reuse ? cache : toolchain.image,
     env: toolchain.env,
@@ -1012,6 +1042,7 @@ export const publishApprovedDiff = async (input: {
   const env = gitRemoteEnv(input.remote);
   if (!/^[a-zA-Z0-9_./-]+$/.test(input.branch))
     throw new Error("Unsafe Git identifier");
+  await ensureImage(GIT_IMAGE);
   const publishId = `${input.executionId}-publish`;
   await removeWorkspace(publishId);
   const root = await createWorkspace(publishId);

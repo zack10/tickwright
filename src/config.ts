@@ -151,6 +151,8 @@ export const config = {
   // from its image. 0 turns reuse off.
   executionSnapshotMaxAgeHours: parseNonNegativeInt(process.env.EXECUTION_SNAPSHOT_MAX_AGE_HOURS, 24),
   executionDiscoveryMaxAttempts: parseNonNegativeInt(process.env.EXECUTION_DISCOVERY_MAX_ATTEMPTS, 3),
+  // Downloading one missing image (the default one is about 4 GB); 0: no limit.
+  executionImagePullTimeoutSeconds: parseNonNegativeInt(process.env.EXECUTION_IMAGE_PULL_TIMEOUT_SECONDS, 3600),
   // While setup, a devcontainer build or a check runs, a progress event is
   // recorded this often (0 turns it off), and a step with no new output for
   // the second value is reported as possibly hung (0 never).

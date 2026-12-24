@@ -184,6 +184,12 @@ main.run > .notice { margin: 0; border-radius: 0; }
 .planview .chipinfo .chip { cursor: help; }
 .planview .tip { display: none; position: absolute; top: 100%; left: 0; z-index: 2; width: 260px; margin-top: 6px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); box-shadow: var(--shadow); font-size: 12.5px; line-height: 1.5; color: var(--text); }
 .planview .chipinfo:hover .tip, .planview .chipinfo:focus-within .tip { display: block; }
+/* The panel is too narrow for a tooltip that starts at its chip: it starts at the row's edge, under the chips. */
+@media (max-width: 1199px) {
+  .planview .tabs { position: relative; }
+  .planview .chipinfo { position: static; }
+  .planview .tip { right: 0; width: auto; max-width: 420px; }
+}
 .planview .tabs button { min-height: 32px; padding: 0 12px; border: 0; border-radius: 6px; background: var(--raised); color: var(--muted); font-weight: 600; }
 .planview .tabs button[aria-selected="true"] { background: var(--accent-soft); color: var(--accent-text); }
 .planview ol { margin: 0 0 12px; padding: 0; list-style: none; }

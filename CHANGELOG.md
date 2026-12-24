@@ -21,6 +21,7 @@ Prompt files keep their own versions (`src/prompts/execution/*.vN.md`).
 ### Fixed
 
 - **The risk in the "Plan written" step explains itself.** Pointing at it, or tapping it on a phone, shows the same explanation as in the Plan tab.
+- **The first ticket of a new repository no longer fails on a slow connection.** Tickwright downloads a missing environment image as its own step, with up to an hour instead of 5 minutes (`EXECUTION_IMAGE_PULL_TIMEOUT_SECONDS`), and says so clearly if it cannot.
 
 ## [0.4.1] - 2026-12-24
 

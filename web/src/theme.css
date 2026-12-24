@@ -448,6 +448,24 @@ main.run > .notice { margin: 0; border-radius: 0; }
 .why summary { cursor: pointer; color: var(--muted); }
 .why ul { margin: 6px 0 0; padding-left: 18px; }
 .why .sub { display: block; }
+/* Too narrow for seven columns: each run is a card, its details last and as wide as the card, and the headings are the sort buttons. */
+@media (max-width: 800px) {
+  .runcards, .runcards tbody { display: block; }
+  .runcards thead tr { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 10px 14px; border-bottom: 1px solid var(--border); }
+  .runcards thead tr::before { content: "Sort by"; color: var(--muted); font-size: 12px; font-weight: 600; }
+  .runcards thead th { padding: 0; border: 0; }
+  .runcards thead th:not(:has(button)) { display: none; }
+  .runcards thead button { min-height: 36px; padding: 0 12px; border: 1px solid var(--border); border-radius: 999px; }
+  .runcards thead [aria-sort$="ending"] button { background: var(--accent-soft); color: var(--accent-text); }
+  .runcards tbody tr { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 8px 12px; padding: 14px; border-bottom: 1px solid var(--border); }
+  .runcards tbody td { padding: 0; border: 0; }
+  .runcards tbody td:first-child { display: contents; }
+  .runcards td:first-child > *, .runcards tbody td:nth-child(2) { grid-column: 1 / -1; margin: 0; }
+  .runcards td > .why { order: 1; }
+  .runcards .why summary { min-height: 36px; align-content: center; }
+  .runcards tbody .n { text-align: left; }
+  .runcards .n::before { content: attr(data-label); display: block; color: var(--muted); font-size: 12px; font-weight: 500; }
+}
 main.narrow h2 { margin: 28px 0 12px; font-size: 18px; }
 
 /* What's new: the versions beside their releases, above them on a narrow screen. */

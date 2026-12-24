@@ -28,7 +28,7 @@ export const CostBreakdowns = ({ summary }: { summary: UsageSummary }) => {
       <h2 id="cost-models">By model</h2>
       <div className="card runs">
         <div className="tablewrap">
-          <table>
+          <table className="cards">
             <thead>
               <tr>
                 <th>Model</th>
@@ -50,15 +50,15 @@ export const CostBreakdowns = ({ summary }: { summary: UsageSummary }) => {
                     {m.model}
                     <span className="sub">{m.provider}</span>
                   </td>
-                  <td className="n">{tokenText(m.calls)}</td>
-                  <td className="n">{compact(m.inputTokens)}</td>
-                  <td className="n">{compact(m.cachedInputTokens)}</td>
-                  <td className="n">{compact(m.outputTokens)}</td>
-                  <td className="n">{compact(m.reasoningTokens)}</td>
-                  <td className="n">{tokenText(Math.round(m.avgTokensPerCall))}</td>
-                  <td className="n">{percent(m.share)}</td>
-                  <td className="n">{m.price ? `${rate(m.price.inputPer1M)} / ${rate(m.price.outputPer1M)}` : "no price"}</td>
-                  <td className="n">{dollars(m.cost)}</td>
+                  <td className="n" data-label="Calls">{tokenText(m.calls)}</td>
+                  <td className="n" data-label="Input">{compact(m.inputTokens)}</td>
+                  <td className="n" data-label="Cached">{compact(m.cachedInputTokens)}</td>
+                  <td className="n" data-label="Output">{compact(m.outputTokens)}</td>
+                  <td className="n" data-label="Reasoning">{compact(m.reasoningTokens)}</td>
+                  <td className="n" data-label="Per call">{tokenText(Math.round(m.avgTokensPerCall))}</td>
+                  <td className="n" data-label="Share">{percent(m.share)}</td>
+                  <td className="n" data-label="Price in / out">{m.price ? `${rate(m.price.inputPer1M)} / ${rate(m.price.outputPer1M)}` : "no price"}</td>
+                  <td className="n" data-label="Cost">{dollars(m.cost)}</td>
                 </tr>
               ))}
             </tbody>
@@ -70,7 +70,7 @@ export const CostBreakdowns = ({ summary }: { summary: UsageSummary }) => {
       <h2 id="cost-purposes">By purpose</h2>
       <div className="card runs">
         <div className="tablewrap">
-          <table>
+          <table className="cards">
             <thead>
               <tr>
                 <th>Prompt</th>
@@ -85,11 +85,11 @@ export const CostBreakdowns = ({ summary }: { summary: UsageSummary }) => {
               {perPurpose.map((p) => (
                 <tr key={p.purpose}>
                   <td>{p.purpose}</td>
-                  <td>{p.group}</td>
-                  <td className="n">{tokenText(p.calls)}</td>
-                  <td className="n">{tokenText(p.tokens)}</td>
-                  <td className="n">{percent(p.share)}</td>
-                  <td className="n">{dollars(p.cost)}</td>
+                  <td data-label="Counts as">{p.group}</td>
+                  <td className="n" data-label="Calls">{tokenText(p.calls)}</td>
+                  <td className="n" data-label="Tokens">{tokenText(p.tokens)}</td>
+                  <td className="n" data-label="Share">{percent(p.share)}</td>
+                  <td className="n" data-label="Cost">{dollars(p.cost)}</td>
                 </tr>
               ))}
             </tbody>
@@ -100,7 +100,7 @@ export const CostBreakdowns = ({ summary }: { summary: UsageSummary }) => {
       <h2 id="cost-sources">By ticket source</h2>
       <div className="card runs">
         <div className="tablewrap">
-          <table>
+          <table className="cards">
             <thead>
               <tr>
                 <th>Source</th>
@@ -121,14 +121,14 @@ export const CostBreakdowns = ({ summary }: { summary: UsageSummary }) => {
                     {s.source}
                     <span className="sub">{s.repository}</span>
                   </td>
-                  <td className="n">{tokenText(s.runs)}</td>
-                  <td className="n">{s.mergedAsWritten}</td>
-                  <td className="n">{s.mergedChanged}</td>
-                  <td className="n">{s.open}</td>
-                  <td className="n">{s.inProgress}</td>
-                  <td className="n">{tokenText(s.noMergedChange)}</td>
-                  <td className="n">{tokenText(s.tokens)}</td>
-                  <td className="n">{dollars(s.cost)}</td>
+                  <td className="n" data-label="Runs">{tokenText(s.runs)}</td>
+                  <td className="n" data-label="Merged as written">{s.mergedAsWritten}</td>
+                  <td className="n" data-label="Merged after changes">{s.mergedChanged}</td>
+                  <td className="n" data-label="Pull request open">{s.open}</td>
+                  <td className="n" data-label="Still running">{s.inProgress}</td>
+                  <td className="n" data-label="No merged change">{tokenText(s.noMergedChange)}</td>
+                  <td className="n" data-label="Tokens">{tokenText(s.tokens)}</td>
+                  <td className="n" data-label="Cost">{dollars(s.cost)}</td>
                 </tr>
               ))}
             </tbody>
@@ -142,7 +142,7 @@ export const CostBreakdowns = ({ summary }: { summary: UsageSummary }) => {
       <h2 id="cost-repositories">By repository</h2>
       <div className="card runs">
         <div className="tablewrap">
-          <table>
+          <table className="cards">
             <thead>
               <tr>
                 <th>Repository</th>
@@ -158,12 +158,12 @@ export const CostBreakdowns = ({ summary }: { summary: UsageSummary }) => {
               {perRepository.map((r) => (
                 <tr key={r.repositoryId}>
                   <td>{r.repository}</td>
-                  <td className="n">{tokenText(r.runs)}</td>
-                  <td className="n">{r.mergedAsWritten}</td>
-                  <td className="n">{r.mergedChanged}</td>
-                  <td className="n">{r.noMergedChange}</td>
-                  <td className="n">{tokenText(r.tokens)}</td>
-                  <td className="n">{r.tokensPerMergedChange === null ? "–" : tokenText(Math.round(r.tokensPerMergedChange))}</td>
+                  <td className="n" data-label="Runs">{tokenText(r.runs)}</td>
+                  <td className="n" data-label="Merged as written">{r.mergedAsWritten}</td>
+                  <td className="n" data-label="Merged after changes">{r.mergedChanged}</td>
+                  <td className="n" data-label="No merged change">{r.noMergedChange}</td>
+                  <td className="n" data-label="Tokens">{tokenText(r.tokens)}</td>
+                  <td className="n" data-label="Per merged change">{r.tokensPerMergedChange === null ? "–" : tokenText(Math.round(r.tokensPerMergedChange))}</td>
                 </tr>
               ))}
             </tbody>

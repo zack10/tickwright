@@ -25,7 +25,7 @@ export const PricesScreen = () => {
       {prices ? (
         <div className="card runs">
           <div className="tablewrap">
-            <table>
+            <table className="cards">
               <thead>
                 <tr>
                   <th>Model</th>
@@ -43,11 +43,11 @@ export const PricesScreen = () => {
                       {p.model}
                       <div className="sub muted">{p.provider}</div>
                     </td>
-                    <td className="n">{rate(p.inputPer1M)}</td>
-                    <td className="n">{rate(p.cachedPer1M)}</td>
-                    <td className="n">{rate(p.outputPer1M)}</td>
-                    <td>{p.validFrom.slice(0, 10)}</td>
-                    <td>{p.source ?? "–"}</td>
+                    <td className="n" data-label="Input">{rate(p.inputPer1M)}</td>
+                    <td className="n" data-label="Cached input">{rate(p.cachedPer1M)}</td>
+                    <td className="n" data-label="Output">{rate(p.outputPer1M)}</td>
+                    <td data-label="From">{p.validFrom.slice(0, 10)}</td>
+                    <td className="wide" data-label="Source">{p.source ?? "–"}</td>
                   </tr>
                 ))}
                 {prices.prices.length === 0 && (

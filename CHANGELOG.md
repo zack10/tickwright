@@ -13,13 +13,16 @@ Prompt files keep their own versions (`src/prompts/execution/*.vN.md`).
 
 ## [Unreleased]
 
+## [0.4.1] - 2026-12-24
+
+The agent now works to the kind of task a ticket is: a bug fix, a feature, a refactor, tests or docs work each have their own rules for what counts as done. Runs are easier to read on the web page, which now also works well on a phone. One database migration (an optional column for a run's kind of task) applies on start. Nothing in your settings needs to change.
+
 ### Added
 
 - **The Cost page shows each ticket source.** A new table lists the runs that came from Trello and from GitHub Issues, per repository: how many were merged, have an open pull request, are still running or ended with no merged change, and what they cost.
 - **Feature and refactor tasks in the coding benchmark.** Eight benchmark tickets, features and refactors in Node, Python and Go, two of them on code that no test reaches, each graded by hidden tests; a refactor must keep every behaviour, quirks included. They run only when asked (`--type feature,refactor` or `--type all`), so the usual benchmark run stays comparable with earlier ones, and reports now add a table by task type.
 - **Ticket labels can say what kind of task a ticket is.** On the setup page, a ticket source can name the labels that mark a bug fix, a feature, a refactor, a dependency upgrade, or tests or docs work. A ticket with one of them is recorded as that kind of task, and the run's plan, the plan comment on the ticket and the pull request say so. A ticket without such a label, or with labels of two kinds, gets its kind from the plan (below).
 - **The agent works to the kind of task a ticket is.** When no label says it, the plan proposes the kind with one line of why, and you approve or correct it with the plan. The kind decides what counts as done: only a bug fix must first show the problem with a failing test; a feature must come with a test of the new behaviour, or say why none can show it; a refactor must keep every result as it was; tests or docs work may change only tests and the files the approved plan names. When the plan is not sure, the ticket is a plain change and works as before.
-
 - **A refactor writes tests of today's behaviour before it changes code.** The agent first writes tests of the results that must stay the same and sees them pass on the unchanged code; until then it cannot change code. Those tests then run on both the old code and the change, and the plan's page, the pull request and the approval say whether they passed on both. When no test can show it, the agent says why instead. Other kinds of task work as before.
 
 ### Changed
@@ -275,7 +278,8 @@ First tagged version. It covers roadmap Phases 0–3 and the Phase 4 work done s
 - A failed model listing (`GET /api/llm/models`, `POST /api/llm/discover`) answers 502 `BAD_GATEWAY` with the provider's message instead of a generic 500.
 - An MCP resource type without a connector fails with an error instead of returning a simulated success.
 
-[Unreleased]: https://github.com/zack10/tickwright/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/zack10/tickwright/compare/v0.4.1...HEAD
+[0.4.1]: https://github.com/zack10/tickwright/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/zack10/tickwright/compare/v0.3.2...v0.4.0
 [0.3.2]: https://github.com/zack10/tickwright/compare/v0.3.1...v0.3.2
 [0.3.1]: https://github.com/zack10/tickwright/compare/v0.3.0...v0.3.1

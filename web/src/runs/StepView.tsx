@@ -1,12 +1,11 @@
 import { ReactNode, useMemo, useState } from "react";
 import { Icon } from "../shared/Icon";
 import { CodeLines } from "./DiffView";
-import { callOutcome, callsSummary, describeCall, editLines, exampleOf, Fact, isEmpty, planParts, PlanVersion, readLines, Review, riskTone, Step, ToolCall, wordsOf } from "./model";
+import { callOutcome, callsSummary, describeCall, editLines, exampleOf, Fact, isEmpty, isObject, layOut, planParts, PlanVersion, readLines, Review, riskTone, Step, ToolCall, wordsOf } from "./model";
 
 /** Text a model or a repository wrote, with what it put between backticks set as code. */
 const Text = ({ children }: { children: string }) => <>{children.split(/`([^`\n]+)`/).map((part, index) => (index % 2 ? <code key={index}>{part}</code> : part))}</>;
 
-const isObject = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
 const isPlain = (value: unknown) => typeof value !== "object" || value === null;
 
 const Table = ({ head, rows }: { head: string[]; rows: ReactNode[][] }) => (
@@ -38,9 +37,7 @@ const Value = ({ value }: { value: unknown }): ReactNode => {
   if (typeof value === "boolean") return value ? "Yes" : "No";
   if (typeof value === "number") return value.toLocaleString("en");
   if (Array.isArray(value)) {
-    const columns = [...new Set(value.filter(isObject).flatMap(Object.keys))];
-    if (columns.length && columns.length <= 5 && value.every((item) => isObject(item) && Object.values(item).every(isPlain)))
-      return <Table head={columns.map(wordsOf)} rows={value.map((item) => columns.map((key) => (isEmpty(item[key]) ? "" : <Value key={key} value={item[key]} />)))} />;
+    if (value.length === 1) return <Value value={value[0]} />;
     return (
       <ul>
         {value.map((item, index) => (
@@ -74,6 +71,54 @@ const Section = ({ title, children }: { title: string; children: ReactNode }) =>
   </section>
 );
 
+/** Records with the same few plain fields as one table, any others one table each; a long list numbered, or as files. */
+const Apart = ({ fact }: { fact: Fact }) => {
+  const items = fact.value as unknown[];
+  if (isPaths(fact)) return <Files paths={fact.value} />;
+  if (!items.some(isObject)) return <Numbered items={items.map((item) => <Value value={item} />)} />;
+  const columns = [...new Set(items.filter(isObject).flatMap(Object.keys))];
+  if (columns.length <= 5 && items.every((item) => isObject(item) && Object.values(item).every(isPlain)))
+    return <Table head={columns.map(wordsOf)} rows={(items as Array<Record<string, unknown>>).map((item) => columns.map((key) => (isEmpty(item[key]) ? "" : <Value value={item[key]} />)))} />;
+  return <Numbered items={items.map((item) => (isObject(item) ? <Fields facts={factsFrom(item)} /> : <Value value={item} />))} />;
+};
+
+const factsFrom = (fields: Record<string, unknown>): Fact[] => Object.entries(fields).map(([key, value]) => ({ name: wordsOf(key), value }));
+
+/** Stored fields as one table, name beside value, then what needs a table or a list of its own. */
+const Fields = ({ facts }: { facts: Fact[] }) => {
+  const { groups, apart } = layOut(facts);
+  return (
+    <>
+      {groups.length > 0 && (
+        <div className="tablewrap">
+          <table className="fields">
+            {groups.map((group) => (
+              <tbody key={group.title}>
+                {group.title && (
+                  <tr>
+                    <th colSpan={2} scope="rowgroup">{group.title}</th>
+                  </tr>
+                )}
+                {group.rows.map((row) => (
+                  <tr key={row.name}>
+                    <th scope="row">{row.name}</th>
+                    <td><Value value={row.value} /></td>
+                  </tr>
+                ))}
+              </tbody>
+            ))}
+          </table>
+        </div>
+      )}
+      {apart.map((fact) => (
+        <Section key={fact.name} title={fact.name}>
+          <Apart fact={fact} />
+        </Section>
+      ))}
+    </>
+  );
+};
+
 const FoldAway = ({ title, children }: { title: string; children: ReactNode }) => {
   const [open, setOpen] = useState(false);
   return (
@@ -104,6 +149,14 @@ const Lines = ({ items, mark }: { items: string[]; mark?: "check" | "cross" }) =
       </li>
     ))}
   </ul>
+);
+
+const Numbered = ({ items }: { items: ReactNode[] }) => (
+  <ol className="numbered">
+    {items.map((item, index) => (
+      <li key={index}>{item}</li>
+    ))}
+  </ol>
 );
 
 const Files = ({ paths }: { paths: string[] }) => (
@@ -164,13 +217,7 @@ const PlanReport = ({ plan }: { plan: PlanVersion }) => {
       {parts.tests.length > 0 && <Section title="How it will be tested"><Lines items={parts.tests} /></Section>}
       {parts.requirements.length > 0 && (
         <FoldAway title={`The ticket's requirements (${parts.requirements.length})`}>
-          <ol className="numbered">
-            {parts.requirements.map((line, index) => (
-              <li key={index}>
-                <Text>{line}</Text>
-              </li>
-            ))}
-          </ol>
+          <Numbered items={parts.requirements.map((line) => <Text>{line}</Text>)} />
         </FoldAway>
       )}
     </>
@@ -235,7 +282,7 @@ const CallBody = ({ call, edit }: { call: ToolCall; edit: ReturnType<typeof edit
   return (
     <div className="body">
       {path && <span className="sub mono">{path}</span>}
-      {!known && call.input && <Value value={Object.fromEntries(Object.entries(call.input).filter(([key]) => key !== "path"))} />}
+      {!known && call.input && <Fields facts={factsFrom(call.input).filter((fact) => fact.name !== "path")} />}
       {edit && <CodeLines path={path} lines={edit} />}
       {read ? <CodeLines path={path} lines={read} /> : call.name in ICONS && call.name !== "edit_file" ? <Terminal output={output || "Nothing yet."} /> : output && !(edit && call.status === "COMPLETED") && <p>{output}</p>}
       {call.truncated && <span className="sub">The stored output is cut.</span>}
@@ -295,17 +342,13 @@ export const StepView = ({ step, read }: { step: Step; read: boolean }) => (
   <div className="step">
     {step.plan && <PlanReport plan={step.plan} />}
     {step.review && <ReviewReport review={step.review} failed={step.tone === "danger"} />}
-    {step.facts.map((fact) => (
-      <Section key={fact.name} title={fact.name}>
-        {isPaths(fact) ? <Files paths={fact.value} /> : typeof fact.value === "string" ? <p><Value value={fact.value} /></p> : <Value value={fact.value} />}
-      </Section>
-    ))}
+    {step.facts.length > 0 && <Fields facts={step.facts} />}
     {step.calls && step.calls.length > 0 && (step.review ? <FoldAway title={`What the reviewer looked at (${step.calls.length} calls)`}><Calls calls={step.calls} /></FoldAway> : <Calls calls={step.calls} />)}
     {step.calls && !step.calls.length && !step.review && <p className="muted">{read ? "No tool call yet." : "Reading the tool calls…"}</p>}
     {!step.plan && !step.review && !step.calls && !step.facts.length && <p className="muted">Nothing more was recorded for this step.</p>}
     {step.technical.length > 0 && (
       <FoldAway title="Technical details">
-        <Value value={Object.fromEntries(step.technical.map((fact) => [fact.name, fact.value]))} />
+        <Fields facts={step.technical} />
       </FoldAway>
     )}
   </div>

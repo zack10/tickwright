@@ -213,6 +213,25 @@ export interface Fact {
   value: unknown;
 }
 
+export const isObject = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
+
+const LONG_LIST = 5;
+
+/** What one table of names and values can hold, a field with fields of its own as a group of rows; records and long lists stand alone. */
+export const layOut = (facts: Fact[]) => {
+  const alone = (value: unknown) => Array.isArray(value) && (value.length > LONG_LIST || value.some(isObject));
+  const groups: Array<{ title: string; rows: Fact[] }> = [];
+  const apart: Fact[] = [];
+  const place = (title: string, fields: Fact[]) => {
+    const rows = fields.filter((field) => !alone(field.value) && !(title === "" && isObject(field.value)));
+    if (rows.length) groups.push({ title, rows });
+    apart.push(...fields.filter((field) => alone(field.value)));
+  };
+  place("", facts);
+  for (const fact of facts) if (isObject(fact.value)) place(fact.name, Object.entries(fact.value).map(([key, value]) => ({ name: wordsOf(key), value })));
+  return { groups, apart };
+};
+
 const factsWhere = (payload: Record<string, unknown> = {}, technical: boolean): Fact[] =>
   Object.entries(payload)
     .filter(([key, value]) => TECHNICAL.test(key) === technical && !isEmpty(value))

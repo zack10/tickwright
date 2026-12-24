@@ -279,6 +279,15 @@ main.run > .notice { margin: 0; border-radius: 0; }
 .step th, .step td { padding: 10px 12px; text-align: left; vertical-align: top; border-bottom: 1px solid var(--border); overflow-wrap: anywhere; }
 .step tbody tr:last-child > * { border-bottom: 0; }
 .step thead th { background: var(--raised); color: var(--muted); font-size: 12px; font-weight: 600; }
+/* Names beside values, a group's own name above its rows. */
+.step table.fields { min-width: 0; }
+.step .fields th { width: 200px; min-width: 0; color: var(--muted); }
+.step .fields td { white-space: pre-wrap; }
+.step .fields td > ul { white-space: normal; }
+.step .fields th[colspan] { width: auto; background: var(--raised); font-size: 12px; font-weight: 600; }
+.step .fields th::first-letter { text-transform: uppercase; }
+.step .fields tbody:not(:last-child) tr:last-child > * { border-bottom: 1px solid var(--border); }
+@media (max-width: 600px) { .step .fields th { width: 110px; } }
 .step tbody th { min-width: 150px; font-weight: 500; }
 .step td { min-width: 130px; }
 .step .files { padding: 0; list-style: none; max-width: none; }
@@ -301,7 +310,7 @@ main.run > .notice { margin: 0; border-radius: 0; }
 .call .changed .plus { color: var(--ok); }
 .call .changed .minus { color: var(--danger); }
 .call > button[aria-expanded="true"] .fold { transform: rotate(90deg); }
-.call .body { display: flex; flex-direction: column; gap: 8px; padding: 4px 0 14px 58px; }
+.call .body { display: flex; flex-direction: column; gap: 8px; padding: 4px 0 14px 58px; overflow-wrap: anywhere; }
 .call .body .scroll { max-height: 420px; overflow: auto; border-radius: 8px; padding: 6px 0; }
 .call .terminal { margin: 0; max-height: 520px; padding: 10px 12px; border-radius: 8px; background: var(--code-bg); color: var(--code-text); white-space: pre-wrap; overflow-wrap: anywhere; }
 .call .terminal .ok { color: var(--ok); }

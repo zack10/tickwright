@@ -4,7 +4,7 @@ import { all, createLowlight } from "lowlight";
 import { describe, expect, it } from "vitest";
 import { decisionOf, refusal } from "../../relay";
 import { colour, languageOf } from "./highlight";
-import { buildLabels, buildSteps, byTicket, callOutcome, callsSummary, criteriaOf, describeCall, editLines, exampleOf, joinFeedback, MAX_ATTEMPTS, outcomeInfo, parseDiff, pendingApproval, planParts, planRequests, pullRequestUrl, readLines, reviewOf, riskTone, RunEvent, RunRow, runStatus, shortBuild, statusInfo, summaryMark, summaryOpen, taskHelp, taskOf, taskTone, ToolCall, verdictOf } from "./model";
+import { buildLabels, buildSteps, byTicket, callOutcome, callsSummary, criteriaOf, describeCall, editLines, exampleOf, joinFeedback, layOut, MAX_ATTEMPTS, outcomeInfo, parseDiff, pendingApproval, planParts, planRequests, pullRequestUrl, readLines, reviewOf, riskTone, RunEvent, RunRow, runStatus, shortBuild, statusInfo, summaryMark, summaryOpen, taskHelp, taskOf, taskTone, ToolCall, verdictOf } from "./model";
 
 const at = (second: number) => `2026-01-01T00:00:${String(second).padStart(2, "0")}.000Z`;
 const event = (sequence: number, type: string, payload: Record<string, unknown> = {}): RunEvent => ({ sequence, type, payload, createdAt: at(sequence) });
@@ -380,6 +380,15 @@ describe("what a step shows instead of JSON", () => {
     const [step] = stepsOf([event(1, "GRAPH_FAILURE_ANALYZED", { guidance: '{"summary":"Missed one","avoid":["x"]}', baseSha: "abc", promptVersion: "v1" })]);
     expect(step.facts).toEqual([{ name: "guidance", value: { summary: "Missed one", avoid: ["x"] } }]);
     expect(step.technical.map((fact) => fact.name)).toEqual(["base sha", "prompt version"]);
+  });
+  it("puts short fields in one table, a field's own fields as a group, and records and long lists apart", () => {
+    const many = ["1", "2", "3", "4", "5", "6"];
+    const facts = [{ name: "version", value: 1 }, { name: "coverage", value: { testFiles: 48, untested: many } }, { name: "results", value: [{ check: "a", passed: true }] }, { name: "checks", value: ["a"] }];
+    expect(layOut(facts)).toEqual({
+      groups: [{ title: "", rows: [{ name: "version", value: 1 }, { name: "checks", value: ["a"] }] }, { title: "coverage", rows: [{ name: "test files", value: 48 }] }],
+      apart: [{ name: "results", value: [{ check: "a", passed: true }] }, { name: "untested", value: many }],
+    });
+    expect(layOut([])).toEqual({ groups: [], apart: [] });
   });
   it("splits an example into given, now and after, and marks what was added", () => {
     expect(exampleOf("Given `a: []`, the code now gives `Bad a`; after the change it gives `Bad a: empty`.")).toEqual({ given: "`a: []`", now: "`Bad a`", after: "`Bad a: empty`", added: ": empty", same: false });

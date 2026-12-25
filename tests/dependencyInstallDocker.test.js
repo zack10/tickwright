@@ -9,6 +9,7 @@ const test = require("node:test");
 
 const workspace = require("../dist/services/workspaceService");
 const { installDependencies, describeDependenciesForApprover, describeForAgent, describeForReviewer } = require("../dist/services/agentGraph/dependencies");
+const { describeComparisonsForReviewer, oldVersionFor, repeatComparisons } = require("../dist/services/agentGraph/comparison");
 
 let skip = false;
 try {
@@ -67,6 +68,7 @@ test("approved lines are installed and become the code the agent starts from, wh
   assert.deepEqual(installed.broken, ["test"], "what the new version broke is the agent's to fix");
   assert.deepEqual(installed.files, [{ file: "deps.lock", added: 2, removed: 1 }, { file: "deps.txt", added: 2, removed: 1 }]);
   assert.deepEqual([installed.rewritten, installed.leftOut], [[], []]);
+  assert.match(describeForAgent(installed), /compare_versions/);
   assert.match(describeForAgent(installed), /these checks fail that passed before: test\. Making them pass/);
   assert.match(describeForReviewer(installed), /- deps\.txt line 1: `tool 1` → `tool 2` and `extra 1`/);
   assert.deepEqual(describeDependenciesForApprover(installed), [
@@ -109,6 +111,7 @@ test("a file only the install makes is part of the change when it is named as a 
   assert.deepEqual(result.installed.leftOut, ["notes.txt", "stray.txt"], "what the plain setup makes as well (installed/) is not reported");
   assert.deepEqual(result.installed.rewritten, ["deps.txt"]);
   assert.deepEqual(result.installed.broken, []);
+  assert.ok(result.installed.old, "a removed dependency has an old version too");
   assert.match(describeForAgent(result.installed), /call finish with status done without changing a file/);
   assert.match(describeDependenciesForApprover(result.installed).join("\n"), /changed more in deps\.txt than the approved lines[\s\S]*not in this change: notes\.txt, stray\.txt/);
   assert.equal(fs.readFileSync(path.join(root, "notes.txt"), "utf8"), "notes\n");
@@ -134,4 +137,67 @@ test("an install that cannot work stops with its reason, and never with half of 
   assert.match(notDependency, /notes\.txt is not a dependency file a plan may change/);
   assert.match(moved, /not the one the plan names/);
   assert.match(none, /no setup command and no toolchain\.updateDependencies/);
+});
+
+const images = () => execFileSync("docker", ["images", "--format", "{{.Repository}}"], { encoding: "utf8" });
+const containers = () => execFileSync("docker", ["ps", "-a", "--format", "{{.Names}}"], { encoding: "utf8" });
+
+// Limitation 135.
+test("the old version runs the same command as the change, starts clean each time, and nothing on it reaches the change", { skip }, async (t) => {
+  const { id, root, result } = await install(t, { lines: [line(1, "tool 1", "tool 2")] });
+  const { installed, setup } = result;
+  const chain = { ...TOOLCHAIN, image: setup.image };
+  const secrets = { TOKEN: "s3cret-value" };
+  await workspace.startSandbox(id, chain, null, secrets);
+  t.after(() => workspace.stopSandbox(id));
+  const { side, stop } = oldVersionFor(id, chain, installed.old, null, secrets, null);
+  t.after(stop);
+
+  const list = "head -1 installed/list; cat probe.txt; echo $TOKEN";
+  fs.writeFileSync(path.join(root, "probe.txt"), "probe\n");
+  const first = await side.run(list, ["probe.txt"], 60_000);
+  assert.deepEqual([first.old.output.trim(), first.now.output.trim()], ["tool 1\nprobe\n***", "tool 2\nprobe\n***"], "each has its own package, and secrets are masked");
+  await side.run("echo broken > app.sh; echo broken > installed/list; echo x > made.txt; rm -f deps.txt", [], 60_000);
+  await workspace.resetWorkspace(id);
+  const again = await side.run("cat installed/list deps.txt app.sh; ls", [], 60_000);
+  assert.match(again.old.output, /^tool 1\nother 1\ntool 1\nother 1\ngrep -q/, "an earlier command leaves nothing on the old side");
+  assert.doesNotMatch(again.old.output, /made\.txt|probe\.txt/);
+  const offline = await side.run("python -c 'import socket; socket.create_connection((\"1.1.1.1\", 53), 3)'", [], 60_000);
+  assert.notEqual(offline.old.exitCode, 0, "no network on the old side");
+  await stop();
+  assert.doesNotMatch(containers(), new RegExp(`agent-sandbox-${id}-before`));
+
+  // Verification repeats them on the change as it is now, in new containers.
+  await workspace.resetWorkspace(id);
+  await workspace.reclaimPaths(id, ["app.sh"]);
+  fs.writeFileSync(path.join(root, "app.sh"), "echo final\n");
+  const repeated = await repeatComparisons(
+    id, chain, installed.old,
+    { made: [{ command: "head -1 installed/list", files: [] }, { command: "tail -1 installed/list", files: [] }, { command: "cat probe.txt", files: ["probe.txt"] }, { command: "sh app.sh", files: [] }] },
+    setup.setupOutputs, null, secrets, async () => {},
+  );
+  assert.deepEqual(repeated.map(({ same, gone }) => [same, gone]), [[false, undefined], [true, undefined], [undefined, ["probe.txt"]], [false, undefined]]);
+  assert.equal(repeated[3].now.output, "final", "the final change, not what the agent had when it compared");
+  assert.deepEqual(await workspace.changedFiles(id), ["app.sh"]);
+  const review = describeComparisonsForReviewer(repeated);
+  assert.match(review, /head -1 installed\/list\n {2}old version gave: tool 1\n {2}this change gives: tool 2/);
+  assert.match(review, /tail -1 installed\/list\n {2}both gave: other 1/);
+  const notes = describeDependenciesForApprover(installed, repeated).join("\n");
+  assert.match(notes, /different result: head -1 installed\/list → 1 of 1 lines differ: old: tool 1 → new: tool 2/);
+  assert.match(notes, /same result: tail -1 installed\/list/);
+  assert.doesNotMatch(notes, /did not compare/);
+  assert.match(describeDependenciesForApprover(installed, [], "Only a build tool.").join("\n"), /did not compare[\s\S]*The agent's reason: Only a build tool\./);
+  assert.match(describeComparisonsForReviewer([]), /none was made on this change\. .*unchecked/);
+
+  assert.match(images(), new RegExp(`agent-env-${id}-before`));
+  await workspace.removeWorkspace(id);
+  assert.doesNotMatch(images(), new RegExp(id));
+  assert.equal(fs.existsSync(`${root}-before`), false, "removed with the run");
+});
+
+test("an added dependency keeps no old version", { skip }, async (t) => {
+  const { root, result } = await install(t, { lines: [line(1, "tool 1", "tool 1\nextra 1")] });
+  assert.equal(result.installed.old, undefined);
+  assert.equal(fs.existsSync(`${root}-before`), false);
+  assert.doesNotMatch(describeForAgent(result.installed), /compare_versions/);
 });

@@ -4,6 +4,7 @@ import { findSymlink, resolveInsideRoot } from "../../utils/safePath";
 import { commandText } from "../toolchain";
 import type { Toolchain } from "../toolchain/types";
 import { SetupFailedError, commitDependencies, gitDiff, reclaimPaths, restoreClone, setupWorkspace, workspacePath } from "../workspaceService";
+import { ComparisonResult, KeptVersion, describeComparisonsForApprover, describeOldVersion, keepOldVersion } from "./comparison";
 import { DependencyChange, RepositoryPolicy, describeDependencyChange, installCommand, opensToPlan, replacesDependency, withDependencyChanges } from "./repoPolicy";
 
 type SetupResult = Awaited<ReturnType<typeof setupWorkspace>>;
@@ -20,6 +21,8 @@ export interface InstalledDependencies {
   leftOut: string[];
   /** Checks that passed on the untouched code and fail with the new versions. */
   broken: string[];
+  /** The project from before the lines, when one of them changed or removed a dependency and it could be kept. */
+  old?: KeptVersion;
 }
 
 /** What the planner may do to the project's dependencies, as its prompt says it. */
@@ -63,6 +66,7 @@ export const installDependencies = async (
   if (!command) return failed("the repository has no setup command and no toolchain.updateDependencies. Set one, then retry.");
   const mayChange = (file: string) => opensToPlan(file, policy, toolchain);
 
+  const old = lines.some(replacesDependency) ? await keepOldVersion(executionId, before) : undefined;
   await restoreClone(executionId);
   const root = workspacePath(executionId);
   const read = (file: string) => fs.readFile(path.join(root, file), "utf8").catch(() => undefined);
@@ -105,6 +109,7 @@ export const installDependencies = async (
       rewritten,
       leftOut: committed.leftOut,
       broken: setup.baseline.filter((result) => !result.passed && passedBefore.has(result.check)).map((result) => result.check),
+      ...(old ? { old } : {}),
     },
     setup,
   };
@@ -113,13 +118,14 @@ export const installDependencies = async (
 const counts = (files: InstalledDependencies["files"]) => files.map(({ file, added, removed }) => `${file} (+${added} −${removed})`).join(", ");
 
 /** What the agent is told, with its environment. */
-export const describeForAgent = ({ command, files, broken }: InstalledDependencies) =>
+export const describeForAgent = ({ command, files, broken, old }: InstalledDependencies) =>
   [
     `Dependencies: the lines the approved plan lists under dependencyChanges are already written and installed (${command}). They are not part of your diff, and these files stay locked: ${files.map(({ file }) => file).join(", ")}.`,
     broken.length
       ? `With the new versions these checks fail that passed before: ${broken.join(", ")}. Making them pass, in the code that uses the packages, is part of this ticket.`
       : "Every check that passed before still passes with them. If nothing else is left of the ticket, call finish with status done without changing a file.",
     "If the ticket cannot be done with these packages and versions, call finish with status blocked and name the one it needs.",
+    ...(old ? [describeOldVersion()] : []),
   ].join(" ");
 
 /** What the reviewer is told, with what verification ran: these lines are not in the diff it reads. */
@@ -135,7 +141,8 @@ const MAX_NAMED_FILES = 10;
 const named = (files: string[]) => `${files.slice(0, MAX_NAMED_FILES).join(", ")}${files.length > MAX_NAMED_FILES ? ` and ${files.length - MAX_NAMED_FILES} more` : ""}`;
 
 /** What the approver should look at, each a sentence of its own. */
-export const describeDependenciesForApprover = ({ lines, command, files, rewritten, leftOut }: InstalledDependencies) => {
+export const describeDependenciesForApprover = ({ lines, command, files, rewritten, leftOut }: InstalledDependencies, compared: ComparisonResult[] = [], notNeeded?: string) => {
+  const comparisons = describeComparisonsForApprover(compared);
   const generated = files.filter(({ file }) => !lines.some((line) => line.file === file));
   return [
     ...lines.map((line) => `Dependency line approved with the plan: ${describeDependencyChange(line)}`),
@@ -143,8 +150,10 @@ export const describeDependenciesForApprover = ({ lines, command, files, rewritt
     ...(rewritten.length ? [`The install changed more in ${rewritten.join(", ")} than the approved lines: look at ${rewritten.length > 1 ? "them" : "it"} in the diff`] : []),
     ...(leftOut.length ? [`The install also changed files that the settings do not name as dependency files, so they are not in this change: ${named(leftOut)}`] : []),
     // Three attempts said no file is read differently, and none had run the old library (dynamic-csv, a3799563; row 135).
-    ...(lines.some(replacesDependency)
-      ? ["A dependency was changed or removed, and Tickwright did not compare results with the old version: treat any statement that they stayed the same as unchecked"]
-      : []),
+    ...(comparisons.length
+      ? comparisons
+      : lines.some(replacesDependency)
+        ? [`A dependency was changed or removed, and Tickwright did not compare results with the old version: treat any statement that they stayed the same as unchecked${notNeeded ? `. The agent's reason: ${notNeeded}` : ""}`]
+        : []),
   ];
 };

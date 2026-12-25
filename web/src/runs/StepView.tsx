@@ -277,7 +277,7 @@ const Terminal = ({ output }: { output: string }) => {
   );
 };
 
-const ICONS: Record<string, "file" | "search" | "edit" | "terminal" | "list" | "flag"> = { read_file: "file", list_files: "list", search_code: "search", edit_file: "edit", run_command: "terminal", run_check: "terminal" };
+const ICONS: Record<string, "file" | "search" | "edit" | "terminal" | "list" | "flag"> = { read_file: "file", list_files: "list", search_code: "search", edit_file: "edit", run_command: "terminal", run_check: "terminal", compare_versions: "terminal" };
 
 const CallBody = ({ call, edit }: { call: ToolCall; edit: ReturnType<typeof editLines> }) => {
   const path = typeof call.input?.path === "string" ? call.input.path : "";

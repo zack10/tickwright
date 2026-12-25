@@ -59,10 +59,28 @@ export interface ToolContext {
   testsOnlyChange?: boolean;
   /** A follow-up round's findings from review bots, by their feedback number; answer_finding fills in the answers. */
   findings?: Finding[];
+  /** The project before approved lines changed or removed a dependency; compare_versions runs on it (limitation 135). */
+  oldVersion?: OldVersion;
   /** Whether a file lists the project's dependencies and an approved plan may change its lines. */
   dependencyFile?: (file: string) => boolean;
   /** The lines of a file at the base commit that the change rewrites, as [first, last]. */
   changedLines?: (file: string) => Promise<Array<[number, number]>>;
+}
+
+/** A command run on the old version and on the change, with the files it needs that the old code lacks. */
+export interface Comparison {
+  command: string;
+  files: string[];
+}
+
+export interface OldVersion {
+  run: (command: string, files: string[], timeoutMs: number) => Promise<{ old: SandboxResult; now: SandboxResult }>;
+  /** The last comparisons that gave a result, oldest first; verification repeats them on the final change. */
+  made: Comparison[];
+  /** The agent's reason for comparing nothing. */
+  notNeeded?: string;
+  /** finish reminded the agent once; it does not again. */
+  asked?: boolean;
 }
 
 /** A review bot's finding in a follow-up round (roadmap Phase 7, step 10) and the agent's answer to it. */
@@ -425,6 +443,22 @@ export const ANSWER_FINDING_TOOL: ToolDefinition = {
   },
 };
 
+/** Given only to a run that changes or removes a dependency and could keep the old version. */
+export const COMPARE_VERSIONS_TOOL: ToolDefinition = {
+  name: "compare_versions",
+  description:
+    "Run one shell command on the code as it was before this ticket, with the old package installed, and on your change, and see both results. The command must print what the code gives, and call it in a way that works on both. No network; the working directory is the repository root. It is run again when your change is verified, so put the inputs in the command itself, or in a file that stays in your change and is listed in files. If nothing can be compared, give only notNeeded.",
+  parameters: {
+    type: "object",
+    properties: {
+      command: { type: "string", description: "Shell command (run with sh -c), the same for both versions" },
+      files: { type: "array", items: { type: "string" }, description: "Test files and new files of your change that the command needs; they are copied to the old version for this command. Changed source files cannot be listed" },
+      timeoutSeconds: { type: "integer", description: `Time limit in seconds for each version; default and maximum ${CHECK_TIMEOUT_MS / 1000}` },
+      notNeeded: { type: "string", description: "Instead of a command: why the two versions cannot be compared on this ticket. The reviewer and the person approving see it" },
+    },
+  },
+};
+
 /** The reviewer's checklist (see reviewer prompts); a "no" to any rejects. */
 const REVIEW_CHECKS = {
   sourceChanged: {
@@ -475,6 +509,15 @@ const ARGS = {
     command: z.string().min(1).max(MAX_COMMAND_CHARS),
     timeoutSeconds: z.number().int().positive().optional(),
   }),
+  compare_versions: z
+    .object({
+      command: z.string().trim().min(1).max(MAX_COMMAND_CHARS).optional(),
+      files: z.array(z.string().trim().min(1)).max(20).default([]),
+      timeoutSeconds: z.number().int().positive().optional(),
+      notNeeded: z.string().trim().min(1).max(1000).optional(),
+    })
+    // With both, the command says more than a reason not to run one.
+    .refine((args) => args.command !== undefined || args.notNeeded !== undefined, "needs a command, or notNeeded with the reason"),
   skip_reproduction: z.object({ reason: z.string().trim().min(1) }),
   answer_finding: z.object({
     feedback: z.number().int().positive(),
@@ -1205,6 +1248,56 @@ const runCommand = async (ctx: ToolContext, args: z.infer<typeof ARGS.run_comman
   return completed(cap(ctx, `$ ${args.command}\n${verdict(result, timeoutMs)}\n${result.output.trim()}`, "ends") + note);
 };
 
+/** As many as verification repeats: each takes two more containers. */
+const MAX_COMPARISONS = 3;
+
+const compareVersions = async (ctx: ToolContext, args: z.infer<typeof ARGS.compare_versions>) => {
+  const old = ctx.oldVersion;
+  if (!old) return failed("The old version is not available in this run.");
+  if (args.command === undefined) {
+    old.notNeeded = args.notNeeded;
+    return completed("Noted. The reviewer and the person approving will see your reason.");
+  }
+  const most = checkTimeoutSeconds(ctx);
+  if (args.timeoutSeconds && args.timeoutSeconds > most)
+    return failed(`Invalid arguments for compare_versions: timeoutSeconds must be at most ${most}.`);
+  const files: string[] = [];
+  for (const file of args.files) {
+    const target = checkPath(ctx, file);
+    if (typeof target === "string") return denied(target);
+    if (!fs.existsSync(target.fullPath) || !fs.statSync(target.fullPath).isFile()) return failed(`There is no file "${file}".`);
+    // The old side must stay the old code, or the comparison says nothing.
+    if (ctx.isBaseFile(target.relativePath) && !ctx.isTestFile(target.relativePath))
+      return denied(`"${file}" is a source file the project already had: the old version keeps its own. List only test files and new files.`);
+    files.push(target.relativePath);
+  }
+  const timeoutMs = (args.timeoutSeconds ?? most) * 1000;
+  const { old: before, now } = await old.run(args.command, files, timeoutMs);
+  const ran = (result: SandboxResult) => result.exitCode === 0 && !result.timedOut;
+  const useful = ran(before) || ran(now);
+  if (useful) old.made = [...old.made.filter((made) => made.command !== args.command), { command: args.command, files }].slice(-MAX_COMPARISONS);
+  const half = { ...ctx, limits: { ...ctx.limits, maxOutputChars: Math.floor(limit(ctx, "maxOutputChars") / 2) } };
+  const side = (name: string, result: SandboxResult) => cap(half, `${name}: ${verdict(result, timeoutMs)}\n${result.output.trim()}`, "ends");
+  const same = before.exitCode === now.exitCode && before.timedOut === now.timedOut && before.output.trim() === now.output.trim();
+  return completed(
+    [
+      `$ ${args.command}`,
+      side("Old version", before),
+      side("Your change", now),
+      useful ? (same ? "Both gave exactly the same output." : "The outputs are not the same.") : "The command failed on both, so this does not count as a comparison: check that it works on both versions.",
+    ].join("\n\n"),
+  );
+};
+
+/** Once: a run that says nothing changed should have looked, and one that cannot compare must not get stuck. */
+const missingComparison = ({ oldVersion: old }: ToolContext) => {
+  if (!old || old.asked) return "";
+  old.asked = true;
+  return old.made.length || old.notNeeded
+    ? ""
+    : "Not finished: nothing was compared with the old version. Call compare_versions with inputs on which the two versions could give different results, or with notNeeded and the reason, then call finish again.";
+};
+
 export const MAX_PLAN_REFUSALS = 2;
 
 const existingTestLine = (ctx: ToolContext, change: TestLineChange) => {
@@ -1326,9 +1419,13 @@ export const executeTool = async (
   rawArgs: Record<string, unknown>,
   tools: ToolDefinition[] = SANDBOX_TOOLS,
 ): Promise<ToolOutcome> => {
-  if (!tools.some((tool) => tool.name === name))
-    return failed(`Unknown tool "${name}". Available: ${tools.map((tool) => tool.name).join(", ")}.`);
-  const parsed = ARGS[name as keyof typeof ARGS].safeParse(rawArgs);
+  const tool = tools.find((candidate) => candidate.name === name);
+  if (!tool) return failed(`Unknown tool "${name}". Available: ${tools.map((candidate) => candidate.name).join(", ")}.`);
+  // Some models fill in every field and leave the ones they do not use empty: an optional empty text is one not given
+  // (compare_versions refused all 241 calls of 12 runs, 2026-12-25). A required one can mean something: edit_file's oldText.
+  const required = (tool.parameters.required ?? []) as string[];
+  const given = Object.fromEntries(Object.entries(rawArgs).filter(([key, value]) => required.includes(key) || typeof value !== "string" || value.trim()));
+  const parsed = ARGS[name as keyof typeof ARGS].safeParse(given);
   if (!parsed.success) {
     const issue = parsed.error.issues[0];
     return failed(`Invalid arguments for ${name}: ${issue.path.join(".") || "input"} ${issue.message}.`);
@@ -1350,6 +1447,8 @@ export const executeTool = async (
       case "skip_reproduction":
         ctx.reproduction.skipped = (parsed.data as z.infer<typeof ARGS.skip_reproduction>).reason;
         return completed("Noted. You can change files other than tests now; the reviewer will see your reason.");
+      case "compare_versions":
+        return await compareVersions(ctx, parsed.data as z.infer<typeof ARGS.compare_versions>);
       case "answer_finding":
         return await answerFinding(ctx, parsed.data as z.infer<typeof ARGS.answer_finding>);
       case "verdict": {
@@ -1367,7 +1466,7 @@ export const executeTool = async (
         return submitPlan(ctx, parsed.data as z.infer<typeof ARGS.submit_plan>);
       default: {
         const args = parsed.data as z.infer<typeof ARGS.finish>;
-        const refusal = args.status === "done" ? unconfirmedTest(ctx) || missingRecordedFile(ctx) || (await missingNewTest(ctx)) || (await accountForCases(ctx, args.cases)) : "";
+        const refusal = args.status === "done" ? unconfirmedTest(ctx) || missingRecordedFile(ctx) || (await missingNewTest(ctx)) || [await accountForCases(ctx, args.cases), missingComparison(ctx)].filter(Boolean).join("\n\n") : "";
         if (refusal) return failed(refusal);
         return { ...completed(`Finished (${args.status}).`), finish: { status: args.status, summary: args.summary } };
       }

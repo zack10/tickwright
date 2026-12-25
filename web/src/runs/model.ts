@@ -430,6 +430,7 @@ const VERBS: Record<string, [string, string]> = {
   run_command: ["Ran", "run"],
   run_check: ["Ran the check", "run the check"],
   skip_reproduction: ["Said why no test can show it", "say why no test can show it"],
+  compare_versions: ["Compared with the old version", "compare with the old version"],
   answer_finding: ["Answered the finding", "answer the finding"],
   finish: ["Finished", "finish"],
   verdict: ["Gave its verdict", "give its verdict"],

@@ -159,9 +159,16 @@ const scriptedReply = (body) => {
           () => call("edit_file", { path: "deps.txt", oldText: "greeting 2", newText: "greeting 1" }),
           () => call("edit_file", { path: "src/greet.js", oldText: ".hello", newText: ".hi" }),
           () => call("run_check", { check: "test" }),
+          () => call("compare_versions", { command: "node -e \"console.log(require('./src/greet').greet('Ann'))\"", files: [], timeoutSeconds: 60, notNeeded: "" }),
+          () => call("compare_versions", { command: "cat lib/greeting.js" }),
           () => call("finish", { status: "done", summary: "greet() reads the new field.", cases: [{ case: 1, test: "greets", file: "test/greet.test.js" }] }),
         ]
-      : [() => call("finish", { status: "done", summary: "Nothing in the code needs to change." })];
+      : [
+          // Refused once: nothing was compared with the old version (limitation 135).
+          () => call("finish", { status: "done", summary: "Nothing in the code needs to change." }),
+          () => call("compare_versions", { command: "", files: [], timeoutSeconds: 60, notNeeded: "The new version only adds a name." }),
+          () => call("finish", { status: "done", summary: "Nothing in the code needs to change." }),
+        ];
     if (tools.includes("finish") && steps[done]) return steps[done]();
   }
   // Round 4 answers a finding "fixed" naming a test that passes without the fix, every attempt; verification must not take it.
@@ -440,7 +447,8 @@ test("a ticket goes from the tracker to a completed draft PR through every stage
   workspace.cloneWorkspace = async (id, _remote, sha) => {
     await workspace.removeWorkspace(id);
     const root = workspace.workspacePath(id);
-    git(scratch, "clone", "-q", sourceRepo, root);
+    // As a real clone, which a Linux container makes: with the host's setting, files on Windows held "1\r" as the package's version.
+    git(scratch, "clone", "-q", "-c", "core.autocrlf=false", sourceRepo, root);
     git(root, "checkout", "-q", sha);
   };
   // The clone above is the host user's, so the setup fallback's checkout must be too: in a root container it left files the agent could not edit on Linux.
@@ -906,6 +914,8 @@ test("a ticket goes from the tracker to a completed draft PR through every stage
   const refusedEdit = await prisma.toolCall.findFirstOrThrow({ where: { attempt: { planTask: { plan: { executionId: broken.ended.id } } }, name: "edit_file", status: "DENIED" } });
   assert.match(JSON.stringify(refusedEdit.output), /only lines approved with the plan can change/);
   assert.ok(broken.payloads("GRAPH_DIFF_ARTIFACT_CREATED")[0].approverNotes.includes("Dependency line approved with the plan: deps.txt line 1: `greeting 1` → `greeting 2`"));
+  assert.deepEqual(broken.payloads("GRAPH_VERIFICATION_PASSED")[0].comparisons.map(({ same }) => same), [true, false], "verification repeats both comparisons on the final change");
+  assert.match(broken.payloads("GRAPH_DIFF_ARTIFACT_CREATED")[0].approverNotes.join("\n"), /same result: node -e[\s\S]*different result: cat lib\/greeting\.js → 1 of 1 lines differ: old: exports\.hello = "Hello"; → new: exports\.hi = "Hello";/);
   const pushes = published.length;
   await approve(broken.ended, "PUBLISH");
   await waitFor(["COMPLETED"], 3, broken.where);
@@ -916,6 +926,7 @@ test("a ticket goes from the tracker to a completed draft PR through every stage
   const clean = await upgrade(3, "AWAITING_PUBLISH_APPROVAL");
   assert.equal(clean.payloads("GRAPH_DEPENDENCIES_INSTALLED")[0].nowFailing, undefined);
   assert.equal(clean.payloads("GRAPH_ATTEMPT_STARTED").length, 1, "an upgrade that needs no code change is not a failed attempt");
+  assert.match(clean.payloads("GRAPH_DIFF_ARTIFACT_CREATED")[0].approverNotes.join("\n"), /did not compare results with the old version[\s\S]*The agent's reason: The new version only adds a name\./);
   const cleanDiff = fs.readFileSync((await prisma.artifact.findFirstOrThrow({ where: { executionId: clean.ended.id, type: "DIFF" } })).storagePath, "utf8");
   assert.deepEqual(cleanDiff.match(/^diff --git a\/\S+/gm), ["diff --git a/deps.lock", "diff --git a/deps.txt"]);
 

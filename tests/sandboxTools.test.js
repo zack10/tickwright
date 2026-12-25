@@ -1195,3 +1195,71 @@ test("submit_plan needs an answer about tests for each existing file it changes,
   assert.equal(unsaid.status, "COMPLETED", "after two refusals the plan goes to the person");
   assert.deepEqual(unsaid.plan.testedBy, [{ file: "src/math.js", answer: "not said", tests: [] }]);
 });
+
+// Limitation 135.
+test("compare_versions runs one command on both versions and never lets a source file the project had onto the old one", async (t) => {
+  const { COMPARE_VERSIONS_TOOL } = require("../dist/services/sandbox/tools");
+  const { root, ctx } = workspace(t);
+  const passed = (output) => ({ exitCode: 0, timedOut: false, output });
+  const failed = (output) => ({ exitCode: 1, timedOut: false, output });
+  const runs = [];
+  let result = { old: passed("[2, 10]\n"), now: passed("[10, 2]\n") };
+  ctx.oldVersion = { made: [], run: async (...args) => (runs.push(args), result) };
+  const compare = (args) => executeTool(ctx, "compare_versions", args, [...SANDBOX_TOOLS, COMPARE_VERSIONS_TOOL]);
+
+  assert.match((await run(ctx, "compare_versions", { command: "x" })).output, /Unknown tool/, "a run without an old version does not have it");
+  assert.equal((await compare({ command: "x", files: ["src/math.js"] })).status, "DENIED");
+  assert.equal((await compare({ command: "x", files: ["../other"] })).status, "DENIED");
+  assert.equal((await compare({ command: "x", files: ["src/none.js"] })).status, "FAILED");
+  assert.equal((await compare({})).status, "FAILED");
+  assert.equal((await compare({ command: "", files: [], notNeeded: " ", timeoutSeconds: 5 })).status, "FAILED");
+  assert.equal((await compare({ command: "x", timeoutSeconds: 100000 })).status, "FAILED");
+  assert.deepEqual(runs, []);
+
+  fs.writeFileSync(path.join(root, "probe.js"), "1\n");
+  const different = await compare({ command: "sort", files: ["probe.js", "tests/math.test.js"], timeoutSeconds: 5 });
+  assert.match(different.output, /Old version: PASSED\n\[2, 10\][\s\S]*Your change: PASSED\n\[10, 2\][\s\S]*not the same/);
+  assert.deepEqual(runs, [["sort", ["probe.js", "tests/math.test.js"], 5000]]);
+  // As a model that fills in every field calls it.
+  for (const notNeeded of ["", " ", "not applicable"]) assert.equal((await compare({ command: "sort", files: [], timeoutSeconds: 300, notNeeded })).status, "COMPLETED");
+  assert.equal(ctx.oldVersion.notNeeded, undefined);
+  assert.equal(runs.length, 4);
+  result = { old: passed("a"), now: passed("a") };
+  assert.match((await compare({ command: "same" })).output, /exactly the same output/);
+  result = { old: failed("not found"), now: failed("not found") };
+  assert.match((await compare({ command: "typo" })).output, /failed on both, so this does not count/);
+  assert.deepEqual(ctx.oldVersion.made.map(({ command }) => command), ["sort", "same"]);
+  result = { old: failed("refused"), now: passed("a") };
+  for (const command of ["one", "same", "two"]) await compare({ command });
+  assert.deepEqual(ctx.oldVersion.made.map(({ command }) => command), ["one", "same", "two"], "the last three, each once");
+});
+
+test("finish reminds once, together with the missing cases, that nothing was compared with the old version", async (t) => {
+  const { COMPARE_VERSIONS_TOOL } = require("../dist/services/sandbox/tools");
+  const { ctx } = workspace(t);
+  const oldVersion = () => ({ made: [], run: async () => ({}) });
+  const done = { status: "done", summary: "same" };
+  ctx.oldVersion = oldVersion();
+  ctx.cases = { list: [{ text: "adds" }] };
+  const first = await run(ctx, "finish", done);
+  assert.match(first.output, /these cases are not accounted for[\s\S]*nothing was compared with the old version/);
+  assert.equal((await run(ctx, "finish", done)).finish.status, "done", "never twice");
+
+  ctx.oldVersion = oldVersion();
+  assert.equal((await run(ctx, "finish", { status: "blocked", summary: "no" })).finish.status, "blocked");
+  await executeTool(ctx, "compare_versions", { command: "", files: [], timeoutSeconds: 300, notNeeded: "Only a build tool changed." }, [...SANDBOX_TOOLS, COMPARE_VERSIONS_TOOL]);
+  assert.equal(ctx.oldVersion.notNeeded, "Only a build tool changed.");
+  assert.equal((await run(ctx, "finish", done)).finish.status, "done", "a reason is enough");
+});
+
+test("an optional field a model leaves empty counts as not given, and an empty required one keeps its meaning", async (t) => {
+  const { ANSWER_FINDING_TOOL } = require("../dist/services/sandbox/tools");
+  const { root, ctx } = workspace(t);
+  assert.equal((await run(ctx, "list_files", { path: "" })).status, "COMPLETED");
+  ctx.findings = [{ number: 1, feedbackId: "f" }];
+  const answer = await executeTool(ctx, "answer_finding", { feedback: 1, verdict: "needs_decision", reason: "Two ways.", test: "", command: "" }, [...SANDBOX_TOOLS, ANSWER_FINDING_TOOL]);
+  assert.equal(answer.status, "COMPLETED", answer.output);
+  assert.equal((await run(ctx, "edit_file", { path: "src/new.js", oldText: "", newText: "x\n" })).status, "COMPLETED");
+  assert.equal(fs.readFileSync(path.join(root, "src/new.js"), "utf8"), "x\n");
+  assert.equal((await run(ctx, "run_command", { command: "" })).status, "FAILED");
+});

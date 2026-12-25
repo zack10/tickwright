@@ -34,7 +34,12 @@ export const createWorkspace = async (id: string) => {
   await fs.mkdir(root, { recursive: true });
   return root;
 };
+/** The id under which a run keeps the project from before its dependencies changed: every function here works on it as on a run's own. */
+export const oldVersionId = (id: string) => `${id}-before`;
+
 export const removeWorkspace = async (id: string) => {
+  // Only a run (or a round) has one, never the copy itself or a publishing clone.
+  if (!/-(before|publish)$/.test(id)) await removeWorkspace(oldVersionId(id));
   const root = workspacePath(id);
   await removeEnvironmentSnapshot(id);
   await removeServices(id);
@@ -763,6 +768,27 @@ const SETUP_COPY_DIR = "/opt/agent-setup-output";
 // with a full copy of it from <from>, keeping modes and links.
 const COPY_ENTRIES =
   'from=$1; to=$2; shift 2; for e in "$@"; do rm -rf "$to/$e" && mkdir -p "$(dirname "$to/$e")" && cp -a "$from/$e" "$to/$e" || exit 1; done';
+
+/** Copies the whole workspace and tags its environment under oldVersionId, and returns that image. */
+export const copyWorkspace = async (id: string, image: string) => {
+  const copy = oldVersionId(id);
+  await removeWorkspace(copy);
+  await copyBetween(id, copy, ["sh", "-c", "cp -a /from/. /to/"]);
+  // Without a setup command or checks there is no snapshot, only the shared image.
+  if (image !== snapshotImage(id)) return image;
+  await withImageLock(() => execDocker(["tag", image, snapshotImage(copy)]));
+  return snapshotImage(copy);
+};
+
+/** Copies files of one workspace over those of another. */
+export const copyFiles = (from: string, to: string, files: string[]) =>
+  copyBetween(from, to, ["sh", "-c", COPY_ENTRIES, "sh", "/from", "/to", ...files]);
+
+/** In a container, which can read and write what other containers wrote as root. */
+const copyBetween = async (from: string, to: string, command: string[]) => {
+  const target = await createWorkspace(to);
+  await execDocker(["run", "--rm", "--network", "none", "-v", `${workspacePath(from)}:/from:ro`, "-v", `${target}:/to`, GIT_IMAGE, ...command], {}, SETUP_TIMEOUT_MS);
+};
 
 /**
  * Makes the workspace hold only the change before the checks that judge it.

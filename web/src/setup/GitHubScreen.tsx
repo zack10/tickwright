@@ -45,6 +45,19 @@ export const GitHubScreen = () => {
     else setReturned(true);
   }, []);
 
+  // Access is changed on GitHub, in another tab: the list is read again on the way back. A phone sends no focus, another window no visibility change.
+  useEffect(() => {
+    const back = () => {
+      if (!document.hidden) setVersion((current) => current + 1);
+    };
+    window.addEventListener("focus", back);
+    document.addEventListener("visibilitychange", back);
+    return () => {
+      window.removeEventListener("focus", back);
+      document.removeEventListener("visibilitychange", back);
+    };
+  }, []);
+
   const create = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const form = event.currentTarget;

@@ -140,6 +140,7 @@ const TITLES: Record<string, string> = {
   GRAPH_ENVIRONMENT_BUILT: "Build the environment",
   GRAPH_ENVIRONMENT_DISCOVERED: "Discover the environment",
   GRAPH_SETUP_FALLBACK: "Setup fell back",
+  GRAPH_DEPENDENCIES_INSTALLED: "Install the approved dependency lines",
   GRAPH_REPOSITORY_INSPECTED: "Inspect repository",
   GRAPH_BASELINE_CHECKED: "Checks before the change",
   GRAPH_INTERNAL_PLAN_CREATED: "Internal plan",
@@ -180,7 +181,7 @@ const TITLES: Record<string, string> = {
   GRAPH_TEST_CHANGE_UNPROVEN: "Changed tests did not fail on the old code",
 };
 
-const SETUP = new Set(["GRAPH_TOOLCHAIN_RESOLVED", "GRAPH_ENVIRONMENT_DISCOVERED", "GRAPH_SETUP_FALLBACK", "GRAPH_CONTEXT_LOADED"]);
+const SETUP = new Set(["GRAPH_TOOLCHAIN_RESOLVED", "GRAPH_ENVIRONMENT_DISCOVERED", "GRAPH_SETUP_FALLBACK", "GRAPH_DEPENDENCIES_INSTALLED", "GRAPH_CONTEXT_LOADED"]);
 
 // Counted or folded into another step, not listed one by one.
 const FOLDED = new Set(["GRAPH_AGENT_STEP", "GRAPH_REVIEW_STEP", "PLAN_STEP", "GRAPH_STEP_PROGRESS", "GRAPH_ATTEMPT_STARTED"]);
@@ -593,6 +594,12 @@ export const planParts = (plan: Run["plans"][number]) => {
     testsToChange: (Array.isArray(stored.testsToChange) ? stored.testsToChange : []).map((change: { file?: string; line?: number; text?: string; expect?: string }) => {
       const [where, before, after] = [`${change.file} line ${change.line}`, String(change.text).trim(), String(change.expect).trim()];
       return { where, before, after, note: `${where}: ${before} → ${after}` };
+    }),
+    // Untrimmed: the indentation is written too. `after` is empty when the line goes, several lines when one is added.
+    dependencyChanges: (Array.isArray(stored.dependencyChanges) ? stored.dependencyChanges : []).map((change: { file?: string; line?: number; text?: string; after?: string; why?: string }) => {
+      const [before, after] = [String(change.text), String(change.after)];
+      const where = `${change.file} line ${change.line}${change.why ? `: ${change.why}` : ""}`;
+      return { where, before, after, note: `${change.file} line ${change.line}: ${before.trim()} → ${after === "" ? "removed" : after.split("\n").map((line) => line.trim()).join(" and ")}` };
     }),
     // The planner's proposal; a label on the ticket (Run.taskType) wins over it.
     taskType: typeof stored.taskType === "string" ? stored.taskType : null,

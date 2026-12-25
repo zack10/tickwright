@@ -154,3 +154,11 @@ test("a /retry after a ticket's run failed plans it again once; earlier replies 
   await handleRetryReplies(adapter, {}, ["stuck"]);
   assert.equal(retried.length, 1, "without approvers nothing is read");
 });
+
+test("the plan comment shows each dependency line it would change", () => {
+  const change = (line, text, after, why = "") => ({ file: "deps", line, text, after, why });
+  const plan = { summary: "s", expectedBehaviour: ["e"], questions: [], filesToEdit: [], risk: "low", testStrategy: [], requirements: [], testsToChange: [], testedBy: [], taskType: null, taskTypeReason: "" };
+  const text = formatPlanComment({ ...plan, dependencyChanges: [change(2, "  a 1", "  a 2", "Fixes the leak."), change(3, "b 1", "b 1\nc 1"), change(4, "d 1", "")] }, 1);
+  assert.match(text, /\*\*Dependency lines this changes[^\n]*\n- deps line 2: `a 1` → `a 2`: Fixes the leak\.\n- deps line 3: `b 1` → `b 1` and `c 1`\n- deps line 4: `d 1` → removed/);
+  assert.doesNotMatch(formatPlanComment({ ...plan, dependencyChanges: [] }, 1), /Dependency lines/);
+});

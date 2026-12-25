@@ -374,3 +374,38 @@ test("added legal notices are found with their file, and code that only says lic
   assert.match(describeForApprover(addedLegalLines(diff), true).join("\n"), /New legal text in src\/A\.x.*2024 Google Inc[\s\S]*do not name its dependency files/);
   assert.equal(describeForApprover(Array.from({ length: 12 }, (_, index) => ({ file: "a", text: `Copyright ${index}` })), false).at(-1), "2 more new lines of legal text");
 });
+
+// Limitation 52.
+test("approved dependency lines replace exactly the lines they name and keep the file's line endings", () => {
+  const { withDependencyChanges } = require("../dist/services/agentGraph/repoPolicy");
+  const change = (line, text, after) => ({ file: "deps", line, text, after, why: "" });
+  const file = "[deps]\r\n  a = 1\r\n  b = 1\r\n";
+  assert.equal(withDependencyChanges(file, [change(2, "  a = 1", "  a = 2")]), "[deps]\r\n  a = 2\r\n  b = 1\r\n");
+  assert.equal(withDependencyChanges(file, [change(2, "  a = 1", "  a = 1\n  c = 1"), change(3, "  b = 1", "")]), "[deps]\r\n  a = 1\r\n  c = 1\r\n", "an added line does not move the lines after it");
+  assert.equal(withDependencyChanges("a\nb", [change(2, "b", "b\nc")]), "a\nb\nc", "a last line without a line end");
+  assert.equal(withDependencyChanges(file, [change(2, "a = 1", "a = 2")]), undefined, "a line that is not the one named");
+  assert.equal(withDependencyChanges(file, [change(9, "x", "y")]), undefined);
+  assert.equal(withDependencyChanges(file, [change(2, "  a = 1", "  a = 2"), change(2, "  a = 1", "  a = 3")]), undefined, "a line changed twice");
+});
+
+test("a plan may open dependency files, never CI files or what another rule protects", () => {
+  const { opensToPlan } = require("../dist/services/agentGraph/repoPolicy");
+  const toolchain = { protectedPaths: [".github", "deps.toml"], dependencyFiles: ["deps.toml", "vendor", ".github/requirements.txt", "infra/deps.lock"] };
+  assert.equal(opensToPlan("deps.toml", null, toolchain), true, "naming a file in both lists still lets a person approve its lines");
+  assert.equal(opensToPlan("vendor/a/b", null, toolchain), true);
+  assert.equal(opensToPlan(".github/requirements.txt", null, toolchain), false, "CI runs with more rights than the change");
+  assert.equal(opensToPlan(".github/requirements.txt", { protectedPaths: [] }, toolchain), false);
+  assert.equal(opensToPlan("infra/deps.lock", { protectedPaths: ["infra"] }, toolchain), false);
+  assert.equal(opensToPlan("src/a", null, toolchain), false);
+  assert.equal(opensToPlan("deps.toml", null, { protectedPaths: [] }), false, "nobody has named any");
+});
+
+test("the planner is told which dependency files it may change, or why it may not", () => {
+  const { dependenciesForPlanner } = require("../dist/services/agentGraph/dependencies");
+  const toolchain = { setup: ["tool", "install"], protectedPaths: [], dependencyFiles: ["deps.toml"] };
+  assert.equal(dependenciesForPlanner(null, toolchain), "They are listed in: deps.toml. Approved lines are installed with: tool install");
+  assert.match(dependenciesForPlanner(null, { ...toolchain, updateDependencies: ["tool", "update"] }), /with: tool update$/);
+  assert.match(dependenciesForPlanner(null, { ...toolchain, dependencyFiles: undefined }), /cannot change this project's dependencies: nobody has said/);
+  assert.match(dependenciesForPlanner(null, { ...toolchain, dependencyFiles: [] }), /name no file/);
+  assert.match(dependenciesForPlanner(null, { ...toolchain, setup: null }), /no command to install them/);
+});

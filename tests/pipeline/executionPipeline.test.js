@@ -76,12 +76,16 @@ const DIVIDE_ZERO_TEST = 'const test = require("node:test");\nconst assert = req
  * prompt; the agent's steps by how many tool results it has had. A request
  * it does not expect fails loudly, naming the call.
  */
+let sourceRepoDir;
 let weakened = false;
 let needlessEdits = 0;
 // Phase 6 step 3: a refactor whose tests of today's behaviour come first. The plan's example is wrong on purpose (row 130).
 const REFACTOR_TITLE = "Give the arithmetic in add() a named helper";
 const KEEP_TEST = 'const test = require("node:test");\nconst assert = require("node:assert");\nconst { add } = require("../src/math");\ntest("five and three", () => assert.equal(add(5, 3), 2));\n';
 let removedKeepTest = false;
+// Phase 6 step 4: dependency lines approved with the plan. Version 2 breaks the code, version 3 breaks nothing, version 9 does not exist.
+const DEPENDENCY_TITLE = "Move the greeting package to version";
+const GREET_TEST = 'const test = require("node:test");\nconst assert = require("node:assert");\nconst { greet } = require("../src/greet");\ntest("greets", () => assert.equal(greet("Ann"), "Hello Ann"));\n';
 const scriptedReply = (body) => {
   const tools = (body.tools ?? []).map((tool) => tool.function.name);
   const system = body.messages.find((message) => message.role === "system")?.content ?? "";
@@ -124,6 +128,41 @@ const scriptedReply = (body) => {
       ];
       if (steps[done]) return steps[done]();
     }
+  }
+  const version = new RegExp(`${DEPENDENCY_TITLE} (\\d)`).exec(user)?.[1];
+  if (version) {
+    const now = Number(/greeting (\d)/.exec(fs.readFileSync(path.join(sourceRepoDir, "deps.txt"), "utf8"))[1]);
+    if (tools.includes("submit_plan"))
+      return call("submit_plan", {
+        summary: `Use greeting ${version}.`,
+        taskType: "upgrade",
+        taskTypeReason: "It names a version.",
+        expectedBehaviour: ['given greet("Ann"), now "Hello Ann"; after the change still "Hello Ann"'],
+        filesToEdit: version === "2" ? ["src/greet.js"] : [],
+        risk: "low",
+        testStrategy: ["test"],
+        testedBy: version === "2" ? [{ file: "src/greet.js", answer: "tests", tests: ["test/greet.test.js"] }] : [],
+        dependencyChanges: [{ file: "deps.txt", line: 1, text: `greeting ${now}`, after: `greeting ${version}`, why: "The ticket names it." }],
+      });
+    if (tools.includes("verdict"))
+      return call("verdict", {
+        sourceChanged: version === "2" ? { answer: "yes", evidence: "src/greet.js:1 reads the new field" } : { answer: "not needed", evidence: "src/greet.js:1 works with version 3 as it is" },
+        newCodeCalled: { answer: "none added", evidence: "the diff adds no names" },
+        testsCallExistingCode: { answer: "yes", evidence: "test/greet.test.js calls greet" },
+        exampleWorks: { answer: "yes", evidence: "greets passed in verification" },
+        casesCovered: { answer: "yes", evidence: "test/greet.test.js covers it" },
+        issues: [],
+        summary: "It works with the new version.",
+      });
+    const steps = version === "2"
+      ? [
+          () => call("edit_file", { path: "deps.txt", oldText: "greeting 2", newText: "greeting 1" }),
+          () => call("edit_file", { path: "src/greet.js", oldText: ".hello", newText: ".hi" }),
+          () => call("run_check", { check: "test" }),
+          () => call("finish", { status: "done", summary: "greet() reads the new field.", cases: [{ case: 1, test: "greets", file: "test/greet.test.js" }] }),
+        ]
+      : [() => call("finish", { status: "done", summary: "Nothing in the code needs to change." })];
+    if (tools.includes("finish") && steps[done]) return steps[done]();
   }
   // Round 4 answers a finding "fixed" naming a test that passes without the fix, every attempt; verification must not take it.
   if (tools.includes("answer_finding") && /follow-up round 4 /.test(user)) {
@@ -314,9 +353,10 @@ const startModelServer = () =>
     server.listen(0, "127.0.0.1", () => resolve({ server, calls, prompts, port: server.address().port }));
   });
 
-test("a ticket goes from the tracker to a completed draft PR through every stage", { skip, timeout: 20 * 60_000 }, async (t) => {
+test("a ticket goes from the tracker to a completed draft PR through every stage", { skip, timeout: 30 * 60_000 }, async (t) => {
   const scratch = fs.mkdtempSync(path.join(os.tmpdir(), "pipeline-test-"));
   const sourceRepo = path.join(scratch, "origin");
+  sourceRepoDir = sourceRepo;
   const baseSha = makeRepository(sourceRepo);
   const model = await startModelServer();
   t.after(() => model.server.close());
@@ -384,7 +424,7 @@ test("a ticket goes from the tracker to a completed draft PR through every stage
     branchHead: async (_target, branch) => git(sourceRepo, "rev-parse", branch),
     gitToken: async () => "token",
     gitRemote: () => ({ url: "https://code-host.invalid/acme/widgets.git", username: "x" }),
-    findOpenPullRequest: async () => pullRequests.at(-1),
+    findOpenPullRequest: async (_target, head) => pullRequests.findLast((pr) => pr.head === head),
     createDraftPullRequest: async (_target, input) => {
       const pr = { number: pullRequests.length + 1, url: `https://code-host.invalid/acme/widgets/pull/${pullRequests.length + 1}`, ...input };
       pullRequests.push(pr);
@@ -542,7 +582,10 @@ test("a ticket goes from the tracker to a completed draft PR through every stage
   assert.equal(published[0].baseSha, baseSha);
   assert.equal(pullRequests.length, 1);
   assert.equal(pullRequests[0].head, `agent/${execution.id}`);
-  assert.match(ticketComments.at(-1), /Draft pull request created: https:\/\/code-host\.invalid/);
+  // Posted right after the status changes, as the plan comment is.
+  for (let i = 0; i < 30 && !ticketComments.some((text) => text.includes("Draft pull request created")); i++)
+    await new Promise((resolve) => setTimeout(resolve, 500));
+  assert.match(ticketComments.join("\n"), /Draft pull request created: https:\/\/code-host\.invalid/);
   assert.equal(await statusOf(), "COMPLETED");
 
   // Row 96: an edit after the PR opened plans nothing; the ticket is told once how to have it made.
@@ -814,4 +857,69 @@ test("a ticket goes from the tracker to a completed draft PR through every stage
   const refactorDiff = fs.readFileSync((await prisma.artifact.findFirstOrThrow({ where: { executionId: refactor.id, type: "DIFF" } })).storagePath, "utf8");
   assert.match(refactorDiff, /\+exports\.add = combine;/, "the change came back whole after the run on the old code");
   assert.match(refactorDiff, /\+test\("five and three", \(\) => assert\.ok\(add\(5, 3\)\)\);/, "with the agent's own version of the test, not the copy that was run");
+
+  // Limitation 52: the plan's dependency lines are installed before the agent starts. The "package manager" is a few shell lines.
+  const write = (file, text) => fs.writeFileSync(path.join(sourceRepo, file), text);
+  write("deps.txt", "greeting 1\n");
+  write("deps.lock", "greeting 1 locked\n");
+  write(".gitignore", "lib/\n");
+  write("src/greet.js", 'exports.greet = (name) => `${require("../lib/greeting").hello} ${name}`;\n');
+  write("test/greet.test.js", GREET_TEST);
+  git(sourceRepo, "add", ".");
+  git(sourceRepo, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "greet");
+  const library = 'v=$(cut -d" " -f2 deps.txt); test "$v" != 9 || { echo "greeting 9 does not exist" >&2; exit 1; }; mkdir -p lib; case $v in 1) f=hello;; 2) f=hi;; *) f="hello=exports.hi";; esac; echo "exports.$f = \\"Hello\\";" > lib/greeting.js';
+  await prisma.repository.update({
+    where: { id: repositoryId },
+    data: {
+      verificationConfig: {
+        toolchain: {
+          language: "JavaScript",
+          image: "node:20-bookworm",
+          // Refuses a lockfile that does not match, as many install commands do.
+          setup: ["sh", "-c", `echo "$(cat deps.txt) locked" | cmp - deps.lock && ${library}`],
+          updateDependencies: ["sh", "-c", `${library}; echo "$(cat deps.txt) locked" > deps.lock`],
+          checks: { test: ["node", "--test", "test/greet.test.js"] },
+          dependencyFiles: ["deps.txt", "deps.lock"],
+        },
+      },
+    },
+  });
+  const upgrade = async (version, wanted) => {
+    const title = `${DEPENDENCY_TITLE} ${version}`;
+    Object.assign(ticket, { id: `${path.basename(scratch)}-greeting-${version}`, title, description: "greet() keeps its result.", revisionHash: `g${version}` });
+    await syncIntegrationConnection(connection.id);
+    await settle();
+    await syncIntegrationConnection(connection.id);
+    const where = { projectId: project.id, ticketTitle: title };
+    await approve(await waitFor(["AWAITING_PLAN_APPROVAL"], 3, where), "PLAN");
+    const ended = await waitFor([wanted], 10, where);
+    const events = await prisma.executionEvent.findMany({ where: { executionId: ended.id }, orderBy: { sequence: "asc" } });
+    return { ended, where, payloads: (type) => events.filter((event) => event.type === type).map((event) => event.payload) };
+  };
+
+  const broken = await upgrade(2, "AWAITING_PUBLISH_APPROVAL");
+  assert.match(ticketComments.join("\n"), /\*\*Dependency lines this changes[^\n]*\n- deps\.txt line 1: `greeting 1` → `greeting 2`: The ticket names it\./, "the person sees the line before approving it");
+  assert.deepEqual(broken.payloads("GRAPH_BASELINE_CHECKED")[0].failing, [], "the baseline is the untouched code");
+  const [installed] = broken.payloads("GRAPH_DEPENDENCIES_INSTALLED");
+  assert.deepEqual([installed.nowFailing, installed.files], [["test"], ["deps.lock (+1 −1)", "deps.txt (+1 −1)"]]);
+  assert.deepEqual(broken.payloads("GRAPH_VERIFICATION_PASSED")[0].failingBefore, [], "what the new version broke had to be fixed");
+  const refusedEdit = await prisma.toolCall.findFirstOrThrow({ where: { attempt: { planTask: { plan: { executionId: broken.ended.id } } }, name: "edit_file", status: "DENIED" } });
+  assert.match(JSON.stringify(refusedEdit.output), /only lines approved with the plan can change/);
+  assert.ok(broken.payloads("GRAPH_DIFF_ARTIFACT_CREATED")[0].approverNotes.includes("Dependency line approved with the plan: deps.txt line 1: `greeting 1` → `greeting 2`"));
+  const pushes = published.length;
+  await approve(broken.ended, "PUBLISH");
+  await waitFor(["COMPLETED"], 3, broken.where);
+  assert.deepEqual(published[pushes].diff.match(/^diff --git a\/\S+/gm), ["diff --git a/deps.lock", "diff --git a/deps.txt", "diff --git a/src/greet.js"], "the published change has the approved line, the lockfile and the agent's edit");
+  // Merged, so the next upgrade starts from it.
+  git(sourceRepo, "merge", "-q", "--ff-only", `agent/${broken.ended.id}`);
+
+  const clean = await upgrade(3, "AWAITING_PUBLISH_APPROVAL");
+  assert.equal(clean.payloads("GRAPH_DEPENDENCIES_INSTALLED")[0].nowFailing, undefined);
+  assert.equal(clean.payloads("GRAPH_ATTEMPT_STARTED").length, 1, "an upgrade that needs no code change is not a failed attempt");
+  const cleanDiff = fs.readFileSync((await prisma.artifact.findFirstOrThrow({ where: { executionId: clean.ended.id, type: "DIFF" } })).storagePath, "utf8");
+  assert.deepEqual(cleanDiff.match(/^diff --git a\/\S+/gm), ["diff --git a/deps.lock", "diff --git a/deps.txt"]);
+
+  const missing = await upgrade(9, "BLOCKED");
+  assert.match(missing.ended.lastError, /The approved dependency lines were not installed[\s\S]*greeting 9 does not exist/);
+  assert.equal(missing.payloads("GRAPH_ATTEMPT_STARTED").length, 0, "no attempt is spent on it");
 });

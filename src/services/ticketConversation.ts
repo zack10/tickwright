@@ -3,6 +3,7 @@ import prisma from "../db";
 import { IssueTrackerAdapter, TrackerComment } from "../integrations/types";
 import { describeError } from "../utils/safeError";
 import type { AgentPlan } from "./agentGraph/planning";
+import { describeDependencyChange } from "./agentGraph/repoPolicy";
 import { PlanVerification, TestCoverage, describeTestCoverage } from "./toolchain";
 import { TaskType, describeTaskType } from "./taskTypes";
 import { RETRYABLE, decideApproval, requestChangeRevision, requestPlanRevision, retryExecution } from "./executionService";
@@ -66,6 +67,12 @@ export const formatPlanComment = (
       ? [
           "**Existing tests I need to change (approving the plan allows these lines and no others):**",
           ...plan.testsToChange.map((change) => `- ${change.file} line ${change.line}: \`${change.text.trim()}\` → ${change.expect}`),
+        ].join("\n")
+      : "",
+    plan.dependencyChanges?.length
+      ? [
+          "**Dependency lines this changes (approving the plan installs these before I start, and allows no others):**",
+          ...plan.dependencyChanges.map((change) => `- ${describeDependencyChange(change)}${change.why ? `: ${change.why}` : ""}`),
         ].join("\n")
       : "",
     describeTestedBy(plan.testedBy),

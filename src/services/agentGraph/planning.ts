@@ -22,7 +22,8 @@ import { cloneWorkspace, removeWorkspace, trackedFiles, workspacePath } from "..
 import { CallContext, askAgent, askAgentWithTools, executionTokensUsed, graphEvent, parseJsonRecord, resolveAgentCalls } from "./agentCalls";
 import { PLAN_MAX_TOKENS, PlanNotWrittenError, runPlanner } from "./planner";
 import { collectRepoContext, instructionsOf } from "./repoContext";
-import { RepositoryPolicy, TestLineChange, lockedPaths, testChangesOf } from "./repoPolicy";
+import { dependenciesForPlanner } from "./dependencies";
+import { DependencyChange, RepositoryPolicy, TestLineChange, dependencyChangesOf, installCommand, lockedPaths, opensToPlan, testChangesOf } from "./repoPolicy";
 
 /** The agent's plan as the person approves it and the run follows it. */
 export interface AgentPlan {
@@ -38,6 +39,8 @@ export interface AgentPlan {
   requirements: string[];
   /** Existing test lines the change makes wrong; approving the plan lets the run change these and no others (limitation 31). */
   testsToChange: TestLineChange[];
+  /** Lines of the dependency files to change; approving the plan has them written and installed before the agent starts (limitation 52). */
+  dependencyChanges: DependencyChange[];
   /** Which existing tests reach each file the plan changes, as the planner found; the person corrects it (row 127). */
   testedBy: FileTests[];
   /**
@@ -89,6 +92,7 @@ export const planFromReply = (parsed: Record<string, unknown>, title: string): A
   testStrategy: strings(parsed.testStrategy),
   requirements: [],
   testsToChange: testChangesOf(parsed.testsToChange),
+  dependencyChanges: dependencyChangesOf(parsed.dependencyChanges),
   testedBy: testedByOf(parsed.testedBy),
   ...proposedType(parsed),
 });
@@ -111,6 +115,7 @@ export const storedPlan = (plan: Plan & { tasks: PlanTask[] }): AgentPlan => {
     testStrategy: strings(written?.testStrategy),
     requirements: strings(written?.requirements),
     testsToChange: testChangesOf(written?.testsToChange),
+    dependencyChanges: dependencyChangesOf(written?.dependencyChanges),
     testedBy: testedByOf(written?.testedBy),
     ...proposedType(written),
   };
@@ -223,6 +228,7 @@ export const planExecution = async (executionId: string): Promise<PlanningOutcom
           ticket,
           taskType: taskTypeForPlanner(execution.taskType),
           environment,
+          dependencies: dependenciesForPlanner(repository.executionPolicy as RepositoryPolicy | null, toolchain),
           repoOverview: repoContext.overview,
           revisions,
           instructions: repoContext.instructions,
@@ -237,6 +243,7 @@ export const planExecution = async (executionId: string): Promise<PlanningOutcom
       root,
       // Nothing is edited here; submit_plan reads this so a protected file is never offered as a test to change.
       protectedPaths: lockedPaths(policy, toolchain),
+      dependencyFile: (file) => installCommand(toolchain) !== null && opensToPlan(file, policy, toolchain),
       checkScripts: [],
       runCheck: noSandbox,
       runCommand: noSandbox,
@@ -307,7 +314,7 @@ const listRequirements = async (ctx: CallContext, ticket: string) => {
 /** The approved plan as the run's agent, analysis and reviewer read it, with the approver's note. */
 export const describeApprovedPlan = (plan: Plan & { tasks: PlanTask[] }, approval: Approval | undefined, followUpRound = false) => {
   // The questions were for the person; approving the plan settled them.
-  const { summary, expectedBehaviour, filesToEdit, risk, testStrategy, requirements, testsToChange } = storedPlan(plan);
+  const { summary, expectedBehaviour, filesToEdit, risk, testStrategy, requirements, testsToChange, dependencyChanges } = storedPlan(plan);
   const described = {
     summary,
     expectedBehaviour,
@@ -315,6 +322,7 @@ export const describeApprovedPlan = (plan: Plan & { tasks: PlanTask[] }, approva
     risk,
     testStrategy,
     ...(testsToChange.length ? { testsToChange } : {}),
+    ...(dependencyChanges.length ? { dependencyChanges } : {}),
     ...(requirements.length ? { requirements: requirements.map((requirement, index) => `${index + 1}. ${requirement}`) } : {}),
     ...(approval?.comment ? { approverNote: approval.comment } : {}),
   };

@@ -96,6 +96,7 @@ const FORMAT = {
   GRAPH_INTERNAL_PLAN_CREATED: (p) => `plan the run follows (v${p.planVersion}):\n${indent(p.internalPlan)}`,
   GRAPH_TOOLCHAIN_RESOLVED: (p) => `environment from ${p.source}: image ${p.image}; checks: ${(p.checks ?? []).join(", ")}${p.reason ? `\n${indent(p.reason)}` : ""}`,
   GRAPH_BASELINE_CHECKED: (p) => `baseline checks: ${(p.results ?? []).map((r) => `${r.check} ${r.passed ? "passed" : "FAILED"}`).join(", ")}`,
+  GRAPH_DEPENDENCIES_INSTALLED: (p) => `approved dependency lines installed with ${p.command}; changed: ${(p.files ?? []).join(", ")}${p.nowFailing ? `; now failing: ${p.nowFailing.join(", ")}` : ""}`,
   GRAPH_STEP_PROGRESS: (p) => `still running: ${p.step}${p.check ? ` ${p.check}` : ""}, ${p.elapsedSeconds}s${p.possiblyHung ? " (possibly hung)" : ""}\n${indent(p.output)}`,
   GRAPH_AGENT_FINISHED: (p) => `agent stopped: ${p.stopReason} after ${p.steps} steps, ${p.tokensUsed} tokens\n${indent(p.summary)}`,
   GRAPH_POLICY_PASSED: (p) => `policy passed; files: ${(p.files ?? []).join(", ")}`,

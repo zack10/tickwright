@@ -264,12 +264,17 @@ describe("the plan conversation", () => {
 
   it("reads the parts of a plan from what it stored, and leaves out what is missing", () => {
     const stored = { ...plan(1, "a"), summary: "S", acceptanceCriteria: ["one"], tasks: [{ attempts: [], expectedOutput: { questions: ["q"], filesToEdit: ["a.txt"], testStrategy: ["run it"], risk: "low", taskType: "feature", taskTypeReason: "Adds a line." } }] };
-    expect(planParts(stored)).toEqual({ summary: "S", questions: ["q"], examples: ["one"], files: ["a.txt"], tests: ["run it"], testedBy: [], testsToChange: [], taskType: "feature", taskTypeReason: "Adds a line.", risk: "low", requirements: [] });
+    expect(planParts(stored)).toEqual({ summary: "S", questions: ["q"], examples: ["one"], files: ["a.txt"], tests: ["run it"], testedBy: [], testsToChange: [], dependencyChanges: [], taskType: "feature", taskTypeReason: "Adds a line.", risk: "low", requirements: [] });
     const changing = { ...plan(1, "a"), tasks: [{ attempts: [], expectedOutput: { testsToChange: [{ file: "t/a", line: 3, text: "  old", expect: "new" }] } }] };
     expect(planParts(changing).testsToChange).toEqual([{ where: "t/a line 3", before: "old", after: "new", note: "t/a line 3: old → new" }]);
+    const lines = [{ file: "deps", line: 3, text: "  a 1", after: "  a 1\n  b 1", why: "Adds b." }, { file: "deps", line: 4, text: "c 1", after: "" }];
+    expect(planParts({ ...plan(1, "a"), tasks: [{ attempts: [], expectedOutput: { dependencyChanges: lines } }] }).dependencyChanges).toEqual([
+      { where: "deps line 3: Adds b.", before: "  a 1", after: "  a 1\n  b 1", note: "deps line 3: a 1 → a 1 and b 1" },
+      { where: "deps line 4", before: "c 1", after: "", note: "deps line 4: c 1 → removed" },
+    ]);
     const answers = [{ file: "a", answer: "tests", tests: ["t/a", "t/b"] }, { file: "b", answer: "no test", tests: [] }, { file: "c", answer: "nothing to test" }, { file: "d", answer: "not said", tests: [] }];
     expect(planParts({ ...plan(1, "a"), tasks: [{ attempts: [], expectedOutput: { testedBy: answers } }] }).testedBy).toEqual(["a: t/a, t/b", "b: no test reaches it", "c: nothing to test", "d: the plan could not tell"]);
-    expect(planParts(plan(1, "a"))).toEqual({ summary: "", questions: [], examples: [], files: [], tests: [], testedBy: [], testsToChange: [], taskType: null, taskTypeReason: "", risk: null, requirements: [] });
+    expect(planParts(plan(1, "a"))).toEqual({ summary: "", questions: [], examples: [], files: [], tests: [], testedBy: [], testsToChange: [], dependencyChanges: [], taskType: null, taskTypeReason: "", risk: null, requirements: [] });
   });
 
   it("sends only the free text when there are no line comments, and nothing when both are empty", () => {

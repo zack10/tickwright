@@ -24,6 +24,8 @@ export interface Toolchain {
   protectedPaths: string[];
   /** Files that list the project's dependencies (manifests, lockfiles): locked too. Undefined when nobody has said which they are. */
   dependencyFiles?: string[];
+  /** Installs dependency lines a person approved and refreshes the lockfile; it does all setup does. Setup when unset. */
+  updateDependencies?: string[];
   /** Containers the checks need (a database, a cache), started beside each run's sandbox. */
   services?: ServiceContainer[];
   /** The project's devcontainer, built before setup; `image` is then the built image. */

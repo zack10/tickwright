@@ -9,7 +9,7 @@ import path from "node:path";
 export const EXECUTION_PROMPTS = {
   triage: "triage.v1",
   plan: "plan.v5",
-  planner: "planner.v9",
+  planner: "planner.v10",
   requirements: "requirements.v1",
   implement: "implement.v2",
   agent: "agent.v12",

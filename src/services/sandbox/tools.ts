@@ -3,7 +3,7 @@ import path from "node:path";
 import { z } from "zod";
 import { config } from "../../config";
 import { findSymlink, isGitPath, resolveInsideRoot } from "../../utils/safePath";
-import { DEFAULT_MAX_TEST_CHANGE_LINES, TestLineChange, checkPlannedFiles, isLine, isProtectedPath, addedLines, droppedLine, onlyAddsLines, withoutApprovedLines } from "../agentGraph/repoPolicy";
+import { DEFAULT_MAX_TEST_CHANGE_LINES, DependencyChange, TestLineChange, checkPlannedFiles, describeDependencyChange, isLine, isProtectedPath, addedLines, droppedLine, onlyAddsLines, withoutApprovedLines } from "../agentGraph/repoPolicy";
 import { ToolDefinition } from "../llm/types";
 import { TASK_TYPES } from "../taskTypes";
 import { SandboxResult } from "../workspaceService";
@@ -59,6 +59,8 @@ export interface ToolContext {
   testsOnlyChange?: boolean;
   /** A follow-up round's findings from review bots, by their feedback number; answer_finding fills in the answers. */
   findings?: Finding[];
+  /** Whether a file lists the project's dependencies and an approved plan may change its lines. */
+  dependencyFile?: (file: string) => boolean;
   /** The lines of a file at the base commit that the change rewrites, as [first, last]. */
   changedLines?: (file: string) => Promise<Array<[number, number]>>;
 }
@@ -499,6 +501,18 @@ const ARGS = {
     testsToChange: z
       .array(z.object({ file: z.string().trim().min(1), line: z.number().int().positive(), text: z.string().trim().min(1), expect: z.string().trim().min(1) }))
       .default([]),
+    // Not trimmed: the indentation is part of the line that is written.
+    dependencyChanges: z
+      .array(
+        z.object({
+          file: z.string().trim().min(1),
+          line: z.number().int().positive(),
+          text: z.string().max(5000),
+          after: z.string().max(5000).transform((text) => text.replace(/\r?\n$/, "")),
+          why: z.string().trim().default(""),
+        }),
+      )
+      .default([]),
     requirements: z
       .array(z.object({ requirement: z.number().int().positive(), example: noneOrNumber, question: noneOrNumber }))
       .default([]),
@@ -652,6 +666,22 @@ export const PLAN_TOOLS: ToolDefinition[] = [
               expect: { type: "string", description: "What it should expect after the change" },
             },
             required: ["file", "line", "text", "expect"],
+          },
+        },
+        dependencyChanges: {
+          type: "array",
+          description:
+            "Lines to change in the files that list the project's dependencies (see the prompt for which those are). One entry per line. Empty if none. The person approves them with the plan; they are written and installed before the code changes, and no other line of those files can be changed by hand",
+          items: {
+            type: "object",
+            properties: {
+              file: { type: "string", description: "Relative path" },
+              line: { type: "integer", description: "Line number, as read_file shows it" },
+              text: { type: "string", description: "The line exactly as it is now, indentation included" },
+              after: { type: "string", description: 'What takes its place. To add a line: this line and the new one, on two lines. To remove it: ""' },
+              why: { type: "string", description: "Why, in one line" },
+            },
+            required: ["file", "line", "text", "after", "why"],
           },
         },
         requirements: {
@@ -838,6 +868,10 @@ const editFile = async (ctx: ToolContext, args: z.infer<typeof ARGS.edit_file>) 
   const target = checkPath(ctx, args.path);
   if (typeof target === "string") return denied(target);
   const file = target.relativePath;
+  if (ctx.dependencyFile?.(file))
+    return denied(
+      `"${file}" lists the project's dependencies: only lines approved with the plan can change in it, and those are written and installed before you start. If the ticket cannot be done without another package or version, call finish with status blocked and name it.`,
+    );
   if (isProtectedPath(file, ctx.protectedPaths))
     return denied(`"${file}" is protected and cannot be changed. Protected: ${ctx.protectedPaths.join(", ")}.`);
   const exists = fs.existsSync(target.fullPath);
@@ -1210,6 +1244,19 @@ const testsOfFiles = (ctx: ToolContext, files: string[], given: z.infer<typeof A
       return { file, answer: !entry || (entry.answer === "tests" && !tests.length) ? "not said" : entry.answer, tests };
     });
 
+/** Why a planned dependency line cannot be written as given, or "". */
+const dependencyProblem = (ctx: ToolContext, change: DependencyChange, index: number, all: DependencyChange[]) => {
+  const target = checkPath(ctx, change.file);
+  if (typeof target === "string" || target.relativePath !== change.file || !ctx.dependencyFile?.(change.file))
+    return "a plan cannot change that file as a dependency file";
+  if (!fs.existsSync(target.fullPath) || !fs.statSync(target.fullPath).isFile()) return "the file does not exist";
+  if (all.findIndex((other) => other.file === change.file && other.line === change.line) !== index) return "that line is listed twice";
+  const now = fs.readFileSync(target.fullPath, "utf8").split(/\r?\n/)[change.line - 1];
+  if (now === undefined) return "the file has no such line";
+  if (now !== change.text) return `that line is now exactly: ${now}`;
+  return change.after === change.text ? "it changes nothing" : "";
+};
+
 /**
  * A plan maps every stated requirement to one of its examples or questions.
  * Each refusal still carries the plan, with the gaps added as questions, so a
@@ -1233,16 +1280,20 @@ const submitPlan = (ctx: ToolContext, args: z.infer<typeof ARGS.submit_plan>): T
   const allowed = real.slice(0, max);
   const testedBy = testsOfFiles(ctx, plan.filesToEdit, plan.testedBy);
   const unsaid = testedBy.filter((entry) => entry.answer === "not said");
+  const dependencies = plan.dependencyChanges.map((change, index, all) => ({ change, problem: dependencyProblem(ctx, change, index, all) }));
+  const unwritable = dependencies.filter(({ problem }) => problem);
   // What is left out is said, or the run blocks later with no hint that a test was meant to change.
   const dropped = [...wrong, ...real.slice(max)];
   const kept = {
     ...plan,
     testedBy,
     testsToChange: allowed,
+    dependencyChanges: dependencies.filter(({ problem }) => !problem).map(({ change }) => change),
     questions: [
       ...plan.questions,
       ...gaps.map(({ requirement }) => `The ticket says "${requirement}"; this plan does not cover it yet.`),
       ...dropped.map((change) => `I may also need to change ${change.file} line ${change.line} ("${change.text}"), but this plan does not include it, so it cannot change.`),
+      ...unwritable.map(({ change }) => `This may also need a dependency line changed (${describeDependencyChange(change)}), but this plan does not include it, so it is not made.`),
     ],
   };
   const problems = [
@@ -1254,6 +1305,9 @@ const submitPlan = (ctx: ToolContext, args: z.infer<typeof ARGS.submit_plan>): T
       : "",
     unsaid.length
       ? `testedBy does not say, for ${unsaid.map((entry) => entry.file).join(", ")}, whether an existing test reaches the code you plan to change. Search the tests for the names in it and for its callers, then answer "tests" with the test files (they must exist), "no test", or "nothing to test".`
+      : "",
+    unwritable.length
+      ? `These dependencyChanges entries cannot be made:\n${unwritable.map(({ change, problem }) => `- ${change.file} line ${change.line}: ${problem}`).join("\n")}\nGive one entry per line, with the line exactly as it is now, indentation included.`
       : "",
     real.length > max ? `testsToChange has ${real.length} lines; this repository allows ${max}. List only the lines the ticket itself changes.` : "",
   ].filter(Boolean);

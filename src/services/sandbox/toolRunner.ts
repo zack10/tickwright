@@ -1,5 +1,5 @@
 import prisma, { json } from "../../db";
-import { RepositoryPolicy, lockedPaths, testChangesOf } from "../agentGraph/repoPolicy";
+import { RepositoryPolicy, lockedPaths, opensToPlan, testChangesOf } from "../agentGraph/repoPolicy";
 import { ToolCall, ToolDefinition } from "../llm/types";
 import { Toolchain, isTestFile, selectChecks } from "../toolchain";
 import { testSecretsOf } from "../setupSecrets";
@@ -112,6 +112,7 @@ export const executionToolContext = async (
   return {
     root: workspacePath(executionId),
     protectedPaths: lockedPaths(policy, toolchain),
+    dependencyFile: (file) => opensToPlan(file, policy, toolchain),
     checkScripts: checks.map((check) => check.name),
     runCheck: (name) => {
       const check = checks.find((candidate) => candidate.name === name);

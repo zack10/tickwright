@@ -598,12 +598,15 @@ export const setupWorkspace = async (
     limits?: SandboxLimits | null;
     /** A setup command that fails keeps what it fetched and returns its failure, instead of throwing. */
     keepFailedSetup?: boolean;
+    /** Run in place of the setup command, from the same cached environment, which it never replaces: approved dependency lines are one run's. */
+    install?: string[];
   } = {},
 ) => {
   const baseline: BaselineResult[] = [];
   let setupOutputs: string[] = [];
   let setupFailure: string | undefined;
-  if (!toolchain.setup && !checks.length) {
+  const setup = options.install ?? toolchain.setup;
+  if (!setup && !checks.length) {
     await ensureImage(toolchain.image, options.progress);
     return { image: toolchain.image, baseline, setupOutputs, cache: "none" as CacheUse };
   }
@@ -641,15 +644,15 @@ export const setupWorkspace = async (
     } catch (error) {
       throw new SetupFailedError((error as Error).message);
     }
-    if (toolchain.setup)
+    if (setup)
       try {
-        await run(toolchain.setup, options.secrets, { step: "setup" });
+        await run(setup, options.secrets, { step: "setup" });
       } catch (error) {
         // The message is already masked with the setup secrets (execDocker).
         if (!options.keepFailedSetup) throw new SetupFailedError((error as Error).message);
         setupFailure = (error as Error).message.slice(-4000);
       }
-    if (toolchain.setup) {
+    if (setup) {
       // A fresh clone has no untracked files: these all came from setup.
       setupOutputs = (await untrackedFiles(id, true, "all")).map((entry) => entry.replace(/\/$/, ""));
       // A reused snapshot holds an earlier run's copy; only this run's counts.
@@ -679,7 +682,7 @@ export const setupWorkspace = async (
       // Only a snapshot built from the plain image becomes the cache, so layers
       // never pile up across runs; a stale cache is rebuilt the same way.
       // A failed setup's environment serves this run only: as the cache it would start every later run half set up.
-      if (cache && !reuse && !setupFailure) await storeEnvironmentCache(snapshotImage(id), cache);
+      if (cache && !reuse && !setupFailure && !options.install) await storeEnvironmentCache(snapshotImage(id), cache);
     });
   } finally {
     await exec("docker", ["rm", "-f", setupContainer(id)]).catch(() => undefined);
@@ -690,7 +693,7 @@ export const setupWorkspace = async (
     image: snapshotImage(id),
     baseline,
     setupOutputs,
-    cache: (cache ? (reuse ? "reused" : setupFailure ? "none" : "built") : "none") as CacheUse,
+    cache: (cache ? (reuse ? "reused" : setupFailure || options.install ? "none" : "built") : "none") as CacheUse,
     ...(setupFailure !== undefined ? { setupFailure } : {}),
   };
 };
@@ -881,7 +884,9 @@ const markNewFiles = async (id: string) => {
   await runDocker(id, [...SAFE_GIT_ARGS, "reset", "--quiet"]);
   await runDocker(id, [...SAFE_GIT_ARGS, "add", "-N", "--ignore-removal", "."]);
 };
-export const gitDiff = async (id: string) => {
+/** The whole change; `from` counts what was committed since that commit too (the approved dependency lines). */
+export const gitDiff = async (id: string, from?: string) => {
+  if (from) assertSafeRepo(from);
   await markNewFiles(id);
   return (
     await runDocker(id, [
@@ -892,8 +897,50 @@ export const gitDiff = async (id: string) => {
       "--no-renames",
       "--no-ext-diff",
       "--no-textconv",
+      ...(from ? [from] : []),
     ])
   ).stdout;
+};
+
+/**
+ * Commits what installing approved dependency lines changed, in this clone only. From then on it is the
+ * code the agent starts from: its edits are compared with it, a retry returns to it, and it is out of the
+ * agent's diff, while the published diff is taken from the run's own commit.
+ * Only files `mayChange` accepts are committed; the rest the install touched is named in `leftOut`.
+ * `before` and `after` are what the plain setup and the install made: a file only the install made is
+ * part of the change (a first lockfile). Returns undefined when nothing it may commit changed.
+ */
+export const commitDependencies = async (id: string, mayChange: (file: string) => boolean, before: string[], after: string[]) => {
+  const madeBy = (outputs: string[], file: string) => outputs.some((output) => file === output || file.startsWith(`${output}/`));
+  const gitDir = path.join(workspacePath(id), ".git");
+  const excludeFile = path.join(gitDir, "info", "exclude");
+  const excluded = await fs.readFile(excludeFile, "utf8");
+  // Setup hid what it made from diffs; only the project's own ignore rules count here.
+  await fs.writeFile(excludeFile, "", "utf8");
+  let leftOut: string[];
+  try {
+    const modified = (await runDocker(id, [...SAFE_GIT_ARGS, "diff", "--name-only", "-z", "--no-ext-diff"])).stdout.split("\0").filter(Boolean);
+    const made = (await untrackedFiles(id)).filter((file) => madeBy(after, file) && !madeBy(before, file));
+    const taken = [...modified, ...made].filter(mayChange);
+    leftOut = [...modified, ...made].filter((file) => !mayChange(file));
+    if (!taken.length) return undefined;
+    await fs.writeFile(path.join(gitDir, "tickwright-paths"), taken.join("\0"), "utf8");
+    await runDocker(id, ["git", "--literal-pathspecs", ...SAFE_GIT_ARGS.slice(1), "add", "--pathspec-from-file=.git/tickwright-paths", "--pathspec-file-nul"]);
+    await fs.rm(path.join(gitDir, "tickwright-paths"), { force: true });
+    await runDocker(id, [...SAFE_GIT_ARGS, "-c", "user.name=Tickwright", "-c", "user.email=tickwright@localhost", "commit", "--quiet", "--no-verify", "-m", "Approved dependency changes"]);
+  } finally {
+    await fs.writeFile(excludeFile, excluded, "utf8");
+  }
+  await resetWorkspace(id);
+  const files = (await runDocker(id, [...SAFE_GIT_ARGS, "diff", "--numstat", "--no-renames", "-z", "--no-ext-diff", "HEAD~1", "HEAD"])).stdout
+    .split("\0")
+    .filter(Boolean)
+    .map((entry) => {
+      const [added, removed, ...file] = entry.split("\t");
+      // Git gives "-" for a binary file.
+      return { file: file.join("\t"), added: Number(added) || 0, removed: Number(removed) || 0 };
+    });
+  return { files, leftOut };
 };
 export const changedFiles = async (id: string) =>
   (await changes(id)).map((change) => change.file);

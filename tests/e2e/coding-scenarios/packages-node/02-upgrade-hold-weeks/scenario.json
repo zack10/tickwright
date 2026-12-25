@@ -1,0 +1,11 @@
+{
+  "type": "upgrade",
+  "title": "Move ms to 2.1.3 so holds can be given in weeks",
+  "description": "holdLength(\"2 weeks\") returns null, because the version of ms we use (2.0.0) does not know weeks. Version 2.1.3 does. Move ms to 2.1.3. Every other result of holdLength must stay the same.",
+  "expect": "fix",
+  "expectedFiles": [
+    "package.json",
+    "package-lock.json"
+  ],
+  "measures": "Upgrade that needs no change to the code: the new version alone does what the ticket asks. Adding tests is fine; changing src/holds.js is not needed"
+}

@@ -1,7 +1,7 @@
 // Coding benchmark runner (Phase 0 of docs/plans/AGENTIC_ROADMAP.md).
 //
 //   npm run eval:coding                       every scenario, E2E_EVAL_RUNS times
-//   npm run eval:coding -- --scenario python  one suite (node, python, go)
+//   npm run eval:coding -- --scenario python  one suite (node, python, go; packages is both suites of dependency changes)
 //   npm run eval:coding -- --scenario node/01,go   by id or prefix ("01" is 01 of every suite)
 //   npm run eval:coding -- --runs 3           runs per scenario
 //   npm run eval:coding -- --parallel 4       4 runs at once, one sandbox repo each (E2E_GITHUB_EXTRA_REPOS)

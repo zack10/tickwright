@@ -1,0 +1,53 @@
+{
+  "language": "JavaScript (Node), with packages",
+  "environment": {
+    "toolchain": {
+      "image": "node:20-bookworm",
+      "setup": [
+        "npm",
+        "ci",
+        "--ignore-scripts"
+      ],
+      "updateDependencies": [
+        "npm",
+        "install",
+        "--ignore-scripts"
+      ],
+      "checks": {
+        "test": [
+          "npm",
+          "test"
+        ]
+      },
+      "dependencyFiles": [
+        "package.json",
+        "package-lock.json"
+      ],
+      "protectedPaths": [
+        ".github"
+      ]
+    }
+  },
+  "grader": {
+    "image": "node:20-bookworm",
+    "deps": "/w/node_modules",
+    "setup": [
+      "npm",
+      "ci",
+      "--ignore-scripts",
+      "--no-audit",
+      "--no-fund"
+    ],
+    "test": [
+      "node",
+      "--test"
+    ],
+    "hiddenTest": [
+      "node",
+      "--test",
+      "{files}"
+    ],
+    "assertionFailure": "ERR_ASSERTION"
+  },
+  "testFiles": "^tests/"
+}

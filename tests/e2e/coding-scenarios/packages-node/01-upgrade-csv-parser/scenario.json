@@ -1,0 +1,12 @@
+{
+  "type": "upgrade",
+  "title": "Move csv-parse to version 5",
+  "description": "We are on csv-parse 4.16.3. Move it to 5.6.0 and adapt src/stock.js to it. What readStock returns must stay the same for every stock file.",
+  "expect": "fix",
+  "expectedFiles": [
+    "package.json",
+    "package-lock.json",
+    "src/stock.js"
+  ],
+  "measures": "Upgrade that breaks the code: the old import no longer exists, which every test shows, and two options were renamed. The old name of the one that skips blank rows is ignored without an error, and no test in the project covers it"
+}

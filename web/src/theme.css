@@ -198,9 +198,9 @@ main.run > .notice { margin: 0; border-radius: 0; }
 .planview .planline.noted { border-left: 4px solid var(--accent); }
 .planview .row { display: flex; gap: 10px; justify-content: space-between; align-items: flex-start; }
 .planview .row button { flex: none; }
-.planview .testchange { flex: 1; min-width: 0; }
-.planview .testchange .scroll { margin-top: 6px; line-height: 20px; border-radius: 6px; }
-.planview .testchange .line .code { white-space: pre-wrap; overflow-wrap: anywhere; }
+.testchange { flex: 1; min-width: 0; }
+.testchange .scroll { margin-top: 6px; line-height: 20px; border-radius: 6px; }
+.testchange .line .code { white-space: pre-wrap; overflow-wrap: anywhere; }
 .planview .notebox { margin-top: 8px; }
 .planview .notebox textarea { width: 100%; box-sizing: border-box; padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--text); font: inherit; line-height: 1.5; }
 .planview .buttons { display: flex; justify-content: flex-end; gap: 8px; margin-top: 8px; }
@@ -295,6 +295,7 @@ main.run > .notice { margin: 0; border-radius: 0; }
 .step th, .step td { padding: 10px 12px; text-align: left; vertical-align: top; border-bottom: 1px solid var(--border); overflow-wrap: anywhere; }
 .step tbody tr:last-child > * { border-bottom: 0; }
 .step thead th { background: var(--raised); color: var(--muted); font-size: 12px; font-weight: 600; }
+.step .linechanges { display: flex; flex-direction: column; gap: 14px; }
 /* Names beside values, a group's own name above its rows. */
 .step table.fields { min-width: 0; }
 .step .fields th { width: 200px; min-width: 0; color: var(--muted); }

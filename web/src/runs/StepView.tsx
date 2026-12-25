@@ -2,7 +2,7 @@ import { ReactNode, useMemo, useState } from "react";
 import { Icon } from "../shared/Icon";
 import { CodeLines } from "./DiffView";
 import { callOutcome, callsSummary, describeCall, editLines, exampleOf, Fact, isEmpty, isObject, layOut, planParts, PlanVersion, readLines, Review, Step, ToolCall, wordsOf } from "./model";
-import { RiskChip } from "./PlanView";
+import { LineChange, RiskChip } from "./PlanView";
 
 /** Text a model or a repository wrote, with what it put between backticks set as code. */
 const Text = ({ children }: { children: string }) => <>{children.split(/`([^`\n]+)`/).map((part, index) => (index % 2 ? <code key={index}>{part}</code> : part))}</>;
@@ -73,6 +73,15 @@ const Section = ({ title, children }: { title: string; children: ReactNode }) =>
     <h3>{title}</h3>
     {children}
   </section>
+);
+
+/** Lines the plan changes, each as in the Plan tab: the old one above the new. */
+const LineChanges = ({ changes }: { changes: ReturnType<typeof planParts>["dependencyChanges"] }) => (
+  <div className="linechanges">
+    {changes.map((change) => (
+      <LineChange key={change.note} {...change} />
+    ))}
+  </div>
 );
 
 /** Records with the same few plain fields as one table, any others one table each; a long list numbered, or as files. */
@@ -217,8 +226,8 @@ const PlanReport = ({ plan }: { plan: PlanVersion }) => {
       {other.length > 0 && <Section title={changes.length || same.length ? "Also expected" : "What it should do"}><Lines items={other} /></Section>}
       {parts.files.length > 0 && <Section title="Files it expects to change"><Files paths={parts.files} /></Section>}
       {parts.testedBy.length > 0 && <Section title="Existing tests of that code"><Lines items={parts.testedBy} /></Section>}
-      {parts.testsToChange.length > 0 && <Section title="Existing tests it needs to change"><Lines items={parts.testsToChange.map((change) => change.note)} /></Section>}
-      {parts.dependencyChanges.length > 0 && <Section title="Dependency lines it changes"><Lines items={parts.dependencyChanges.map((change) => change.note)} /></Section>}
+      {parts.testsToChange.length > 0 && <Section title="Existing tests it needs to change"><LineChanges changes={parts.testsToChange} /></Section>}
+      {parts.dependencyChanges.length > 0 && <Section title="Dependency lines it changes"><LineChanges changes={parts.dependencyChanges} /></Section>}
       {parts.tests.length > 0 && <Section title="How it will be tested"><Lines items={parts.tests} /></Section>}
       {parts.requirements.length > 0 && (
         <FoldAway title={`The ticket's requirements (${parts.requirements.length})`}>

@@ -24,6 +24,7 @@ Prompt files keep their own versions (`src/prompts/execution/*.vN.md`).
 
 - **The risk in the "Plan written" step explains itself.** Pointing at it, or tapping it on a phone, shows the same explanation as in the Plan tab.
 - **The first ticket of a new repository no longer fails on a slow connection.** Tickwright downloads a missing environment image as its own step, with up to an hour instead of 5 minutes (`EXECUTION_IMAGE_PULL_TIMEOUT_SECONDS`), and says so clearly if it cannot.
+- **A follow-up round's plan is readable in its steps.** "Internal plan" showed it as raw fields squeezed to one side; it now looks like the first run's plan. In every plan, a changed dependency or test line is shown as the old line above the new one.
 - **The Cost page's graph says "Environment setup" instead of "Other".** It is what working out how to build and test a new project used. "Other" now appears only for work that fits none of the named parts.
 
 ## [0.4.1] - 2026-12-24

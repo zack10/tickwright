@@ -4,7 +4,7 @@ import { all, createLowlight } from "lowlight";
 import { describe, expect, it } from "vitest";
 import { decisionOf, refusal } from "../../relay";
 import { colour, languageOf } from "./highlight";
-import { buildLabels, buildSteps, byTicket, callOutcome, callsSummary, criteriaOf, describeCall, editLines, exampleOf, joinFeedback, layOut, MAX_ATTEMPTS, outcomeInfo, parseDiff, pendingApproval, planParts, planRequests, pullRequestUrl, readLines, reviewOf, riskTone, RunEvent, RunRow, runStatus, shortBuild, statusInfo, summaryMark, summaryOpen, taskHelp, taskOf, taskTone, ToolCall, verdictOf } from "./model";
+import { buildLabels, buildSteps, byTicket, callOutcome, callsSummary, criteriaOf, describeCall, editLines, exampleOf, joinFeedback, layOut, MAX_ATTEMPTS, outcomeInfo, parseDiff, pendingApproval, planParts, planRequests, pullRequestUrl, readLines, reviewOf, riskTone, RunEvent, RunRow, runStatus, shortBuild, statusInfo, summaryMark, summaryOpen, taskHelp, taskOf, taskTone, ToolCall, verdictOf, withoutSharedIndent } from "./model";
 
 const at = (second: number) => `2026-01-01T00:00:${String(second).padStart(2, "0")}.000Z`;
 const event = (sequence: number, type: string, payload: Record<string, unknown> = {}): RunEvent => ({ sequence, type, payload, createdAt: at(sequence) });
@@ -379,6 +379,16 @@ describe("what a step shows instead of JSON", () => {
     expect(step.plan && planParts(step.plan)).toMatchObject({ summary: "Do it", examples: ["works"], files: ["a.txt"], requirements: ["It works", "It is fast", "2. steps remain"] });
     expect(step.facts).toEqual([]);
     expect(step.technical).toEqual([{ name: "plan version", value: 2 }]);
+  });
+  it("reads a follow-up round's plan, which holds the first change's one level down", () => {
+    const [step] = stepsOf([event(1, "GRAPH_INTERNAL_PLAN_CREATED", { internalPlan: JSON.stringify({ firstChange: { summary: "Change the PR", expectedBehaviour: ["works"] } }) })]);
+    expect(step.plan && planParts(step.plan)).toMatchObject({ summary: "Change the PR", examples: ["works"] });
+    expect(step.facts).toEqual([]);
+  });
+  it("shows a changed line without the indentation it shares, and keeps what the change does to it", () => {
+    expect(withoutSharedIndent("    <a>1</a>", "    <a>2</a>\n      <b/>")).toEqual({ before: "<a>1</a>", after: "<a>2</a>\n  <b/>" });
+    expect(withoutSharedIndent("  x", "")).toEqual({ before: "x", after: "" });
+    expect(withoutSharedIndent("", "")).toEqual({ before: "", after: "" });
   });
   it("keeps an internal plan it cannot read as a field, so nothing is lost", () => {
     for (const internalPlan of ["{ cut off", "[]", "plain words"]) {

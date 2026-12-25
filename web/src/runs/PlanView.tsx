@@ -1,5 +1,5 @@
 import { ReactNode, useState } from "react";
-import { LineNote, planParts, riskTone, Run, taskHelp, taskOf, taskTone } from "./model";
+import { LineNote, planParts, riskTone, Run, taskHelp, taskOf, taskTone, withoutSharedIndent } from "./model";
 
 type OnNote = (part: string, line: string, text: string) => void;
 
@@ -50,13 +50,28 @@ const Section = ({ title, part, numbered, items, mono, notes, canComment, onNote
   ) : null;
 
 /** A changed line as a diff: the line stays unmarked when the plan only adds others beside it. */
-const lineDiff = (before: string, after: string) => {
+const lineDiff = (line: string, changed: string) => {
+  const { before, after } = withoutSharedIndent(line, changed);
   const next = after === "" ? [] : after.split("\n");
   return [
     ...(next.includes(before) ? [] : [["del", "−", before] as const]),
     ...next.map((code) => (code === before ? (["ctx", " ", code] as const) : (["add", "+", code] as const))),
   ];
 };
+
+export const LineChange = ({ where, before, after }: { where: string; before: string; after: string }) => (
+  <div className="testchange mono">
+    <div>{where}</div>
+    <div className="scroll">
+      {lineDiff(before, after).map(([type, sign, code], row) => (
+        <div key={row} className={`line ${type}`}>
+          <span className="sign">{sign}</span>
+          <span className="code">{code}</span>
+        </div>
+      ))}
+    </div>
+  </div>
+);
 
 /** The locked lines the plan asks to change (existing tests, dependency files), each as it is now and as it would become. */
 const LineChanges = ({ title, part, changes, notes, canComment, onNote }: { title: string; part: string; changes: ReturnType<typeof planParts>["testsToChange"]; notes: LineNote[]; canComment: boolean; onNote: OnNote }) =>
@@ -68,17 +83,7 @@ const LineChanges = ({ title, part, changes, notes, canComment, onNote }: { titl
           const name = `${part} ${index + 1}`;
           return (
             <Line key={`${name}-${note}`} part={name} line={note} noted={notes.some((made) => made.part === name && made.line === note)} canComment={canComment} onNote={onNote}>
-              <div className="testchange mono">
-                <div>{where}</div>
-                <div className="scroll">
-                  {lineDiff(before, after).map(([type, sign, code], row) => (
-                    <div key={row} className={`line ${type}`}>
-                      <span className="sign">{sign}</span>
-                      <span className="code">{code}</span>
-                    </div>
-                  ))}
-                </div>
-              </div>
+              <LineChange where={where} before={before} after={after} />
             </Line>
           );
         })}

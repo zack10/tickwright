@@ -363,7 +363,9 @@ export const buildSteps = (run: Pick<Run, "events" | "plans" | "status">, calls:
       if (plan) step.plan = plan;
     }
     if (event.type === "GRAPH_INTERNAL_PLAN_CREATED") {
-      const stored = unpacked(event.payload.internalPlan) as Record<string, unknown> | null | undefined;
+      const internal = unpacked(event.payload.internalPlan) as Record<string, unknown> | null | undefined;
+      // A follow-up round keeps the first change's plan one level down.
+      const stored = (isObject(internal?.firstChange) ? internal.firstChange : internal) as Record<string, unknown> | null | undefined;
       // One that cannot be read stays a plain field.
       if (stored && typeof stored === "object" && typeof stored.summary === "string") {
         step.plan = { version: Number(event.payload.planVersion), snapshotHash: "", summary: stored.summary, acceptanceCriteria: stored.expectedBehaviour, tasks: [{ expectedOutput: stored, attempts: [] }] };
@@ -576,6 +578,14 @@ export const exampleOf = (line: string) => {
 const strings = (value: unknown): string[] => (Array.isArray(value) ? value.map(String) : []);
 
 export type PlanVersion = Run["plans"][number];
+
+/** A line before and after without the indentation all of it shares, which only pushes it to the side; what the change does to it stays visible. */
+export const withoutSharedIndent = (before: string, after: string) => {
+  const lines = [before, ...after.split("\n")].filter((line) => line.trim());
+  const shared = Math.min(...lines.map((line) => line.length - line.trimStart().length));
+  const cut = (text: string) => text.split("\n").map((line) => line.slice(shared)).join("\n");
+  return lines.length ? { before: cut(before), after: cut(after) } : { before, after };
+};
 
 /** The parts of a plan a person can read and comment on, from what the plan stored. */
 export const planParts = (plan: Run["plans"][number]) => {

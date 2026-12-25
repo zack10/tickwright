@@ -1,0 +1,6 @@
+[project]
+name = "benchmark-parts"
+version = "1.0.0"
+description = "Small parts catalogue helpers used as a coding benchmark."
+requires-python = ">=3.11"
+dynamic = ["dependencies"]

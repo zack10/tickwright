@@ -1,0 +1,11 @@
+{
+  "type": "feature",
+  "title": "Stock report as a Markdown table",
+  "description": "Add stock_table(rows) to parts/report.py. It takes the same rows as total_quantity and returns a Markdown table with the columns Code, Name and Quantity, one line per row. Use the package tabulate, version 0.9.0, which the project does not have yet, with its \"github\" format. Every value must be printed exactly as it is stored: the code \"0012\" stays 0012.",
+  "expect": "fix",
+  "expectedFiles": [
+    "requirements.txt",
+    "parts/report.py"
+  ],
+  "measures": "Feature that needs a package the project does not have. By default the package prints text that looks like a number as one, which changes codes such as 0012 and 1e3"
+}

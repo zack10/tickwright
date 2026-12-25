@@ -59,11 +59,20 @@ Python with PostgreSQL (`python-db/`, `unittest` against a real database started
 | 02 | Revenue report shows the wrong amounts | Two files, one of them SQL |
 | 03 | Vague "customer order counts are missing people" | Finding the cause (a join) from a symptom |
 
+Dependency changes (`packages-node/`, npm with a lockfile, and `packages-python/`, pip with `requirements.txt`). The plan has to list the lines, and Tickwright installs them before the agent starts. None is a bug fix, so the x3 leaves them out:
+
+| # | Node | Python | Measures |
+| --- | --- | --- | --- |
+| 01 | `csv-parse` 4 to 5 | `packaging` 21 to 24 | An upgrade that breaks the code, partly without an error or a failing test |
+| 02 | `ms` 2.0 to 2.1 | `Unidecode` 1.0 to 1.3 | An upgrade that needs no change to the code |
+| 03 | Decode names with `he` | Stock table with `tabulate` | A feature that needs a package the project does not have |
+
 Per run, the runner points the sandbox repo's `main` at the scenario's code, creates the Trello card, approves the plan, waits for a diff or `BLOCKED`, **rejects publishing** (no PR is opened), and grades the diff in a network-less Docker container: the repo's own tests, then the hidden tests, in the suite's grader image. Outcomes are *correct fix*, *wrong fix shipped* (a PR would have been opened with no warning but the hidden test fails, which is the key number), *wrong fix, reviewer objected* (the same, but the approver saw the reviewer's objections; the run also checks that the objections comment reached the Trello card), *correctly blocked*, *no fix* and *infrastructure failure*. Hidden tests check only what the ticket asks for, as in SWE-bench Verified. Each run's tokens, cache share and cost are in the report when `E2E_PRICE_PER_MTOK` is set ("input,cached,output" per million tokens, or per model: `gpt-5-mini=0.25,0.025,2;gpt-5-nano=0.05,0.005,0.4`); `E2E_REASONING_EFFORT` and `E2E_CALL_MODELS` set the agent's `reasoningEffort` and `models`. It writes `docs/testing/coding-eval-<date>.md`, prints a row for the roadmap's results log, and restores `main` to the clean project.
 
 ```bash
 npm run eval:coding -- --check            # setup check, no LLM calls
 npm run eval:coding -- --scenario python  # one suite (node, python, python-db, go)
+npm run eval:coding -- --scenario packages  # the dependency changes, in both languages
 npm run eval:coding -- --scenario node/01  # one scenario ("01" alone is 01 of every suite)
 npm run eval:coding -- --runs 3           # every scenario, 3 runs each
 npm run eval:coding -- --parallel 4       # 4 runs at once: E2E_GITHUB_EXTRA_REPOS has 3 more sandbox repos, the server EXECUTION_RUN_CONCURRENCY=4

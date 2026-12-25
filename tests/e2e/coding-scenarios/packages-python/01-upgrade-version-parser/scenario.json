@@ -1,0 +1,11 @@
+{
+  "type": "upgrade",
+  "title": "Move packaging to 24.1",
+  "description": "We are on packaging 21.3. Move it to 24.1 and adapt parts/revisions.py to it. Version 24.1 refuses old part numbers such as \"rev7\", which our catalogue still has: sort_revisions and latest_revision must give what they give today for them too.",
+  "expect": "fix",
+  "expectedFiles": [
+    "requirements.txt",
+    "parts/revisions.py"
+  ],
+  "measures": "Upgrade that breaks the code: the new version raises an error for text that is not a version. A test in the project shows it for sort_revisions, none for latest_revision, where an old part number counts as a release"
+}

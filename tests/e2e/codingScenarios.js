@@ -97,11 +97,17 @@ const runContainer = async (image, dir, command, { env = {}, mounts = [], networ
   }
 };
 
-/** Runs one of the suite's grader commands; a suite's build cache is kept in a named volume. */
-const runGrader = (suite, dir, command, network) =>
+/**
+ * Runs one of the suite's grader commands; a suite's build cache is kept in a named volume. `deps` is the volume for
+ * `grader.deps`, where setup installs the packages of the code being graded: a change may move them to other versions.
+ */
+const runGrader = (suite, dir, command, { network, deps } = {}) =>
   runContainer(suite.grader.image, dir, command, {
     env: suite.grader.env,
-    mounts: suite.grader.cache ? [[`coding-eval-cache-${suite.name}`, suite.grader.cache]] : [],
+    mounts: [
+      ...(suite.grader.cache ? [[`coding-eval-cache-${suite.name}`, suite.grader.cache]] : []),
+      ...(suite.grader.deps ? [[deps, suite.grader.deps]] : []),
+    ],
     network,
   });
 
@@ -110,12 +116,13 @@ const runGrader = (suite, dir, command, network) =>
  * run the project's own tests, then add the hidden files and run them. The
  * code under test runs only inside containers without network, beside the
  * suite's `grader.services` (started the way a run starts them). Only
- * `grader.setup` (installing dependencies into the cache) has network.
+ * `grader.setup` (installing dependencies into the cache or `grader.deps`) has network.
  */
 const grade = async (suite, files, hiddenFiles, diff = "") => {
   const workDir = fs.mkdtempSync(path.join(os.tmpdir(), "coding-eval-"));
   const patchDir = fs.mkdtempSync(path.join(os.tmpdir(), "coding-eval-patch-"));
   const servicesId = `coding-eval-${crypto.randomBytes(6).toString("hex")}`;
+  const deps = `${servicesId}-deps`;
   try {
     writeTree(workDir, files);
     if (diff.trim()) {
@@ -126,17 +133,17 @@ const grade = async (suite, files, hiddenFiles, diff = "") => {
       if (!applied.passed) return { applied: false, visiblePassed: false, hiddenPassed: false, output: applied.output };
     }
     if (suite.grader.setup) {
-      const setup = await runGrader(suite, workDir, suite.grader.setup, "bridge");
+      const setup = await runGrader(suite, workDir, suite.grader.setup, { network: "bridge", deps });
       if (!setup.passed) throw new Error(`${suite.name}: grader setup failed:\n${setup.output.slice(-2000)}`);
     }
     const network = suite.grader.services
       ? await startServices(servicesId, { image: suite.grader.image, services: suite.grader.services })
       : undefined;
-    const visible = await runGrader(suite, workDir, suite.grader.test, network);
+    const visible = await runGrader(suite, workDir, suite.grader.test, { network, deps });
     // The hidden files are added only after the project's own tests ran.
     writeTree(workDir, hiddenFiles);
     const hidden = hiddenFiles.size
-      ? await runGrader(suite, workDir, graderCommand(suite.grader.hiddenTest, [...hiddenFiles.keys()]), network)
+      ? await runGrader(suite, workDir, graderCommand(suite.grader.hiddenTest, [...hiddenFiles.keys()]), { network, deps })
       : { passed: true, output: "" };
     return {
       applied: true,
@@ -148,6 +155,7 @@ const grade = async (suite, files, hiddenFiles, diff = "") => {
     };
   } finally {
     if (suite.grader.services) await removeServices(servicesId);
+    if (suite.grader.deps) await execFileAsync("docker", ["volume", "rm", "-f", deps]).catch(() => {});
     fs.rmSync(workDir, { recursive: true, force: true });
     fs.rmSync(patchDir, { recursive: true, force: true });
   }
@@ -179,7 +187,7 @@ const diffStats = (diff) => {
 };
 
 /** The task types a scenario may have. */
-const TASK_TYPES = ["bug fix", "feature", "refactor"];
+const TASK_TYPES = ["bug fix", "feature", "refactor", "upgrade"];
 
 module.exports = {
   TASK_TYPES,

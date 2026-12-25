@@ -1,0 +1,12 @@
+{
+  "type": "feature",
+  "title": "Decode HTML entities in product names",
+  "description": "Some suppliers send names with HTML entities in them, such as \"Caf&eacute; &amp; Bar\". Make cleanName in src/names.js decode them, with the package he, version 1.2.0, which the project does not have yet. Decode a name once only: \"&amp;lt;\" becomes \"&lt;\". The spaces are cleaned as today, those that were written as &nbsp; included.",
+  "expect": "fix",
+  "expectedFiles": [
+    "package.json",
+    "package-lock.json",
+    "src/names.js"
+  ],
+  "measures": "Feature that needs a package the project does not have. Decoding after the spaces are cleaned leaves the ones written as &nbsp;"
+}

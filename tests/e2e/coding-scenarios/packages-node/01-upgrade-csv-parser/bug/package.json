@@ -1,0 +1,14 @@
+{
+  "name": "benchmark-stock",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Small stock import helpers used as a coding benchmark.",
+  "scripts": {
+    "test": "node --test"
+  },
+  "dependencies": {
+    "csv-parse": "4.16.3",
+    "he": "1.2.0",
+    "ms": "2.1.3"
+  }
+}

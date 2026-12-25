@@ -421,3 +421,17 @@ test("the planner is told which dependency files it may change, or why it may no
   assert.match(dependenciesForPlanner(null, { ...toolchain, dependencyFiles: [] }), /name no file/);
   assert.match(dependenciesForPlanner(null, { ...toolchain, setup: null }), /no command to install them/);
 });
+
+test("the person approving reads only the lines a comparison changed, and the reviewer which differences count", () => {
+  const { describeComparisonsForApprover, describeComparisonsForReviewer } = require("../dist/services/agentGraph/comparison");
+  const result = (old, now, passed = true) => ({ command: "probe", files: [], same: false, old: { passed: true, output: old }, now: { passed, output: now } });
+  const note = (...args) => describeComparisonsForApprover([result(...args)])[0];
+  assert.equal(note("a: 1\nb: none\nc: 3", "a: 1\nb: 2\nc: 3"), "Compared with the old version, different result: probe → 1 of 3 lines differ: old: b: none → new: b: 2");
+  assert.match(note("a\nb", "a"), /old: a b → new: a$/, "lines that cannot be paired are shown whole");
+  assert.match(note("a", "a broke", false), /old: a → new: failed: a broke$/);
+  assert.match(note(Array(9).fill("x").join("\n"), Array(9).fill("y").join("\n")), /^.*9 of 9 lines differ: (old: x → new: y; ){5}and 4 more$/);
+  const review = describeComparisonsForReviewer([result("b: none", "b: 2")]);
+  assert.match(review, /a result the old version gave and that is now another one is an issue, never only a suggestion/);
+  assert.match(review, /gave no result for, and that now work for that same reason.*suggestions/);
+  assert.match(review, /old version gave: b: none\n {2}this change gives: b: 2/);
+});

@@ -26,7 +26,7 @@ import {
   resolveAgentCalls,
 } from "./agentCalls";
 import type { CallModel, ReasoningEffortConfig } from "./agentCalls";
-import { ANSWER_FINDING_TOOL, Cases, RecordedTests, RequestedTest, ReviewVerdict, SANDBOX_TOOLS, agentTestCheck, describeBehaviour, describeCases, describeLocation, describeReproduction, otherTestCommands, touchesFinding } from "../sandbox/tools";
+import { ANSWER_FINDING_TOOL, COMPARE_VERSIONS_TOOL, Cases, RecordedTests, RequestedTest, ReviewVerdict, SANDBOX_TOOLS, agentTestCheck, describeBehaviour, describeCases, describeLocation, describeReproduction, otherTestCommands, touchesFinding } from "../sandbox/tools";
 import { REVIEW_MAX_TOKENS, reviewOutcome, runReviewer } from "./reviewer";
 import { describeFailedCheck, keepFailedCheck } from "./failedCheck";
 import { proveRecordedTests, recordedChecks } from "./recordedTests";
@@ -96,6 +96,7 @@ import { ensureDiskSpace } from "../environmentSweep";
 import { fileActionsError } from "./outputFormat";
 import { RepoContext, collectRepoContext, instructionsOf } from "./repoContext";
 import { describeApprovedPlan, storedPlan, untestedFiles } from "./planning";
+import { ComparisonResult, Comparisons, describeComparisonsForReviewer, oldVersionFor, repeatComparisons } from "./comparison";
 import { InstalledDependencies, describeDependenciesForApprover, describeForAgent, describeForReviewer, installDependencies } from "./dependencies";
 import { answerUnchangedRound, describeKeptAnswers, followUpTicket, onlyAnswers, replyToFindings, roundFeedback, roundFindings, saveFindingAnswers } from "../followUps";
 import { DEFAULT_SETUP_ANCESTORS, RepositoryPolicy, TestLineChange, checkExistingTests, checkPlannedFiles, checkRepositoryPolicy, dependencyFilesUnknown, describeDependencyChange, lockedPaths, onlyAddsLines, withoutApprovedLines } from "./repoPolicy";
@@ -212,6 +213,8 @@ const ExecutionGraphState = Annotation.Root({
   testCommands: Annotation<string[]>({ reducer: (_current, update) => update, default: () => [] }),
   /** Tests of today's behaviour that passed before the code changed; verification runs them on the old code (limitation 19). */
   recordedTests: Annotation<RecordedTests | null>({ reducer: (_old, value) => value, default: () => null }),
+  // What the attempt compared with the old version, when its approved lines changed a dependency.
+  comparisons: Annotation<Comparisons | null>({ reducer: (_old, value) => value, default: () => null }),
   // Attempts that finished "done" without changing a file, and the last one's summary: when every attempt did, a round answers instead of blocking (row 106).
   unchangedFinishes: Annotation<number>({ reducer: (_current, update) => update, default: () => 0 }),
   unchangedSummary: Annotation<string>({ reducer: (_current, update) => update, default: () => "" }),
@@ -632,7 +635,7 @@ const loadExecutionContext = async (
         Object.keys(failingBefore),
         "setupFailure" in setup ? setup.setupFailure : undefined,
       ),
-      ...(dependencies ? [describeForAgent(dependencies)] : []),
+      ...(dependencies ? [describeForAgent(agentMode === "tool_loop" ? dependencies : { ...dependencies, old: undefined })] : []),
     ].join("\n"),
   };
 };
@@ -801,7 +804,11 @@ const agentLoop = async (state: GraphState): Promise<typeof ExecutionGraphState.
       : {};
   // A follow-up round with review bots' findings answers each one (roadmap Phase 7, step 10).
   if (execution.parentExecutionId) ctx.findings = await roundFindings(state.executionId, state.keepChanges);
-  const tools = ctx.findings?.length ? [...SANDBOX_TOOLS, ANSWER_FINDING_TOOL] : SANDBOX_TOOLS;
+  const policy = execution.repository.executionPolicy as RepositoryPolicy | null;
+  const secrets = await testSecretsOf(execution.repository.id);
+  const old = state.dependencies?.old && oldVersionFor(state.executionId, toolchain, state.dependencies.old, policy, secrets, state.keepChanges ? state.comparisons : null);
+  ctx.oldVersion = old?.side;
+  const tools = [...SANDBOX_TOOLS, ...(ctx.findings?.length ? [ANSWER_FINDING_TOOL] : []), ...(old ? [COMPARE_VERSIONS_TOOL] : [])];
   const recorder = prismaToolCallRecorder(attempt.id);
   const prompt = renderExecutionPrompt("agent", {
     ticket,
@@ -840,12 +847,7 @@ const agentLoop = async (state: GraphState): Promise<typeof ExecutionGraphState.
         : undefined,
   };
   const steps: AgentStep[] = [];
-  await startSandbox(
-    state.executionId,
-    toolchain,
-    execution.repository.executionPolicy as RepositoryPolicy | null,
-    await testSecretsOf(execution.repository.id),
-  );
+  await startSandbox(state.executionId, toolchain, policy, secrets);
   let outcome: Awaited<ReturnType<typeof runAgentLoop>>;
   try {
     outcome = await runAgentLoop(
@@ -882,6 +884,7 @@ const agentLoop = async (state: GraphState): Promise<typeof ExecutionGraphState.
     );
   } finally {
     await stopSandbox(state.executionId);
+    await old?.stop();
   }
 
   const tokensUsed = usedBefore + outcome.usage.inputTokens + outcome.usage.outputTokens;
@@ -912,6 +915,7 @@ const agentLoop = async (state: GraphState): Promise<typeof ExecutionGraphState.
   let keepChanges = false;
   let unchanged = {};
   const recordedTests = ctx.behaviour?.recorded ?? null;
+  const comparisons = ctx.oldVersion ? { made: ctx.oldVersion.made, notNeeded: ctx.oldVersion.notNeeded } : null;
   if (outcome.stopReason === "done") {
     // Every finding answered and none needed a change: the answers are the round's result.
     if (!changed.length && onlyAnswers(ctx.findings)) {
@@ -934,7 +938,7 @@ const agentLoop = async (state: GraphState): Promise<typeof ExecutionGraphState.
           ...otherTestCommands(ctx.reproduction.passed, testFiles, reproductionCommand, changed.filter((file) => !testFiles.includes(file))),
         ]),
       ].filter((command) => command !== reproductionCommand);
-      return { attemptNumber, attemptId: attempt.id, attemptLog, keepChanges, reproduction, reproductionCommand, testCommands, recordedTests, route: "implemented" as GraphRoute };
+      return { attemptNumber, attemptId: attempt.id, attemptLog, keepChanges, reproduction, reproductionCommand, testCommands, recordedTests, comparisons, route: "implemented" as GraphRoute };
     }
     failure = `The agent called finish without changing any files: ${outcome.summary}`;
     unchanged = { unchangedFinishes: state.unchangedFinishes + 1, unchangedSummary: outcome.summary };
@@ -958,6 +962,7 @@ const agentLoop = async (state: GraphState): Promise<typeof ExecutionGraphState.
     attemptId: attempt.id,
     lastFailure: failure,
     recordedTests: keepChanges ? recordedTests : null,
+    comparisons: keepChanges ? comparisons : null,
     attemptLog,
     keepChanges,
     ...unchanged,
@@ -1310,6 +1315,19 @@ const verifyChange = async (state: typeof ExecutionGraphState.State) => {
     tests.unproven.push(...tests.rejected);
   }
 
+  const compared =
+    state.dependencies?.old &&
+    (await repeatComparisons(
+      state.executionId,
+      toolchain,
+      state.dependencies.old,
+      state.comparisons,
+      state.setupOutputs,
+      execution.repository.executionPolicy as RepositoryPolicy | null,
+      await testSecretsOf(execution.repository.id),
+      reportProgress(state.executionId),
+    ));
+
   // Passing with no checks run means unverified, and the reviewer must see that.
   await graphEvent(state.executionId, "GRAPH_VERIFICATION_PASSED", {
     attemptId: state.attemptId,
@@ -1319,12 +1337,14 @@ const verifyChange = async (state: typeof ExecutionGraphState.State) => {
     failingBefore: verification.results.filter((result) => result.failingBefore).map((result) => result.script),
     unverified: verification.checksRun === 0,
     ...(recorded.proof ? { recordedTests: recorded.proof } : {}),
+    ...(compared ? { comparisons: compared.map(({ command, same, gone }) => ({ command, same, gone })) } : {}),
   });
   return {
     verification: {
       ...verification,
       ...(tests.changed.length ? { changedTests: tests.changed, unprovenTests: tests.unproven } : {}),
       ...(recorded.proof ? { recordedTests: recorded.proof } : {}),
+      ...(compared ? { comparisons: compared } : {}),
     },
     route: "review",
   };
@@ -1502,6 +1522,8 @@ export const describeChecksRun = (verification: unknown, checks: Record<string, 
   ].join("\n");
 };
 
+const comparisonsOf = (verification: unknown) => (verification as { comparisons?: ComparisonResult[] } | undefined)?.comparisons ?? [];
+
 const reviewDiff = async (state: typeof ExecutionGraphState.State) => {
   if (!state.attemptId) throw new Error("Execution graph is missing attempt");
 
@@ -1539,7 +1561,7 @@ const reviewDiff = async (state: typeof ExecutionGraphState.State) => {
     ({ prompt, review } = await reviewWithTools(state, {
       ...reviewInput,
       ...taskTypeVariables(state.taskType),
-      verification: [describeChecksRun(state.verification, state.toolchain?.checks), ...(state.dependencies ? [describeForReviewer(state.dependencies)] : [])].join("\n"),
+      verification: [describeChecksRun(state.verification, state.toolchain?.checks), ...(state.dependencies ? [describeForReviewer(state.dependencies)] : []), ...(state.dependencies?.old ? [describeComparisonsForReviewer(comparisonsOf(state.verification), state.comparisons?.notNeeded)] : [])].join("\n"),
       instructions: state.repoContext?.instructions ?? "None are configured for this repository.",
     }, files));
   } else {
@@ -1661,7 +1683,7 @@ const createDiffArtifact = async (state: typeof ExecutionGraphState.State) => {
   const legal = addedLegalLines(state.dependencies ? await gitDiff(state.executionId) : diff);
   const unseen = new Set(await linesNotInBase(state.executionId, [...new Set(legal.map((line) => line.text))]));
   const approverNotes = [
-    ...(state.dependencies ? describeDependenciesForApprover(state.dependencies) : []),
+    ...(state.dependencies ? describeDependenciesForApprover(state.dependencies, comparisonsOf(state.verification), state.comparisons?.notNeeded) : []),
     ...describeForApprover(
       legal.filter((line) => unseen.has(line.text)),
       dependencyFilesUnknown(plan.execution.repository.executionPolicy as RepositoryPolicy | null, requireToolchain(state)),

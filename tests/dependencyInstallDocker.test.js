@@ -72,7 +72,9 @@ test("approved lines are installed and become the code the agent starts from, wh
   assert.deepEqual(describeDependenciesForApprover(installed), [
     "Dependency line approved with the plan: deps.txt line 1: `tool 1` → `tool 2` and `extra 1`",
     `Installing it (${INSTALL}) also changed deps.lock (+2 −1)`,
+    "A dependency was changed or removed, and Tickwright did not compare results with the old version: treat any statement that they stayed the same as unchecked",
   ]);
+  assert.doesNotMatch(describeDependenciesForApprover({ ...installed, lines: [line(1, "tool 1", "tool 1\nextra 1")] }).join("\n"), /did not compare/, "an added dependency has no old version");
 
   assert.equal(await workspace.gitDiff(id), "", "nothing of it is the agent's change");
   await workspace.reclaimPaths(id, ["app.sh"]);

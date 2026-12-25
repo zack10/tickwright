@@ -181,6 +181,15 @@ export const dependencyChangesOf = (value: unknown): DependencyChange[] =>
       )
     : [];
 
+/**
+ * Whether a dependency that was there is changed or removed, not only a new one added beside it. The old line kept
+ * as a whole line means added; a separator at its end does not count, since a list needs one before the next entry.
+ */
+export const replacesDependency = ({ text, after }: Pick<DependencyChange, "text" | "after">) => {
+  const entry = (line: string) => line.trim().replace(/[\s,;]+$/, "");
+  return !after.split(/\r?\n/).some((line) => entry(line) === entry(text));
+};
+
 /** The command that installs approved dependency lines; null when the repository has none. */
 export const installCommand = (toolchain: Pick<Toolchain, "setup" | "updateDependencies">) => toolchain.updateDependencies ?? toolchain.setup;
 

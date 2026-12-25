@@ -388,6 +388,18 @@ test("approved dependency lines replace exactly the lines they name and keep the
   assert.equal(withDependencyChanges(file, [change(2, "  a = 1", "  a = 2"), change(2, "  a = 1", "  a = 3")]), undefined, "a line changed twice");
 });
 
+test("a dependency line that is changed or removed replaces a dependency, and one that only gains a neighbour does not", () => {
+  const { replacesDependency } = require("../dist/services/agentGraph/repoPolicy");
+  const replaces = (text, after) => replacesDependency({ text, after });
+  assert.equal(replaces("tool>=21", "tool>=21.3"), true, "the old text inside the new one is still another version");
+  assert.equal(replaces("tool 1", ""), true);
+  assert.equal(replaces("tool 1", "tool 2\nextra 1"), true);
+  assert.equal(replaces("tool==2", "tool==2.*"), true);
+  assert.equal(replaces("tool 1", "tool 1\nextra 1"), false);
+  assert.equal(replaces("tool 1", "extra 1\r\ntool 1"), false);
+  assert.equal(replaces('    "tool": "1"', '    "tool": "1",\n    "extra": "1"'), false, "a separator before the next entry");
+});
+
 test("a plan may open dependency files, never CI files or what another rule protects", () => {
   const { opensToPlan } = require("../dist/services/agentGraph/repoPolicy");
   const toolchain = { protectedPaths: [".github", "deps.toml"], dependencyFiles: ["deps.toml", "vendor", ".github/requirements.txt", "infra/deps.lock"] };

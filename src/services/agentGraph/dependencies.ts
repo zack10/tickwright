@@ -4,7 +4,7 @@ import { findSymlink, resolveInsideRoot } from "../../utils/safePath";
 import { commandText } from "../toolchain";
 import type { Toolchain } from "../toolchain/types";
 import { SetupFailedError, commitDependencies, gitDiff, reclaimPaths, restoreClone, setupWorkspace, workspacePath } from "../workspaceService";
-import { DependencyChange, RepositoryPolicy, describeDependencyChange, installCommand, opensToPlan, withDependencyChanges } from "./repoPolicy";
+import { DependencyChange, RepositoryPolicy, describeDependencyChange, installCommand, opensToPlan, replacesDependency, withDependencyChanges } from "./repoPolicy";
 
 type SetupResult = Awaited<ReturnType<typeof setupWorkspace>>;
 
@@ -142,5 +142,9 @@ export const describeDependenciesForApprover = ({ lines, command, files, rewritt
     ...(generated.length ? [`Installing it (${command}) also changed ${counts(generated)}`] : []),
     ...(rewritten.length ? [`The install changed more in ${rewritten.join(", ")} than the approved lines: look at ${rewritten.length > 1 ? "them" : "it"} in the diff`] : []),
     ...(leftOut.length ? [`The install also changed files that the settings do not name as dependency files, so they are not in this change: ${named(leftOut)}`] : []),
+    // Three attempts said no file is read differently, and none had run the old library (dynamic-csv, a3799563; row 135).
+    ...(lines.some(replacesDependency)
+      ? ["A dependency was changed or removed, and Tickwright did not compare results with the old version: treat any statement that they stayed the same as unchecked"]
+      : []),
   ];
 };

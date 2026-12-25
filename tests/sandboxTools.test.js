@@ -185,6 +185,44 @@ test("submit_plan keeps only tests to change that name a real line of an existin
   assert.deepEqual(none.plan.testsToChange, []);
 });
 
+// Limitation 52: a person approves these lines, so each must be the real line of a real dependency file.
+test("submit_plan keeps only dependency lines that can be written exactly as given", async (t) => {
+  const { root, ctx } = workspace(t);
+  fs.writeFileSync(path.join(root, "deps.list"), "[deps]\r\n  a = 1\r\n  b = 1\r\n");
+  ctx.requirements = { list: [], refusals: 0 };
+  ctx.dependencyFile = (file) => file === "deps.list" || file === "gone.list";
+  const change = (line, text, after, file = "deps.list") => ({ file, line, text, after, why: "w" });
+  const good = change(2, "  a = 1", "  a = 2\n");
+  const plan = {
+    summary: "s", expectedBehaviour: ["e"], risk: "low",
+    dependencyChanges: [good, change(3, "b = 1", "b = 2"), change(9, "x", "y"), change(3, "  b = 1", "  b = 1"), change(2, "  a = 1", "  a = 3"), change(1, "x", "y", "src/math.js"), change(1, "x", "y", "../deps.list"), change(1, "x", "y", "gone.list")],
+  };
+  const refused = await executeTool(ctx, "submit_plan", plan, PLAN_TOOLS);
+  assert.equal(refused.status, "FAILED");
+  assert.match(refused.output, /deps\.list line 3: that line is now exactly: {3}b = 1/, "the planner is given the line, indentation included");
+  for (const part of [/line 9: the file has no such line/, /line 3: that line is listed twice/, /line 2: that line is listed twice/, /src\/math\.js line 1: a plan cannot change that file/, /\.\.\/deps\.list line 1: a plan cannot change that file/, /gone\.list line 1: the file does not exist/])
+    assert.match(refused.output, part);
+  assert.deepEqual(refused.plan.dependencyChanges, [{ ...good, after: "  a = 2" }], "a line that cannot be written is never offered for approval");
+  assert.equal(refused.plan.questions.filter((question) => question.includes("so it is not made")).length, 7, "and the person is told what was left out");
+
+  const unchanged = await executeTool(ctx, "submit_plan", { ...plan, dependencyChanges: [change(3, "  b = 1", "  b = 1")] }, PLAN_TOOLS);
+  assert.match(unchanged.output, /it changes nothing/);
+  const removed = await executeTool(ctx, "submit_plan", { ...plan, dependencyChanges: [change(3, "  b = 1", "")] }, PLAN_TOOLS);
+  assert.equal(removed.status, "COMPLETED", removed.output);
+
+  delete ctx.dependencyFile;
+  ctx.requirements.refusals = 0;
+  assert.match((await executeTool(ctx, "submit_plan", { ...plan, dependencyChanges: [good] }, PLAN_TOOLS)).output, /a plan cannot change that file/, "without a known list nothing is opened");
+});
+
+test("the agent cannot edit a dependency file and is told how to ask for another package", async (t) => {
+  const { ctx } = workspace(t);
+  ctx.dependencyFile = (file) => file === "package.json";
+  const denied = await run(ctx, "edit_file", { path: "package.json", oldText: "node --test", newText: "echo ok" });
+  assert.equal(denied.status, "DENIED");
+  assert.match(denied.output, /only lines approved with the plan[\s\S]*finish with status blocked and name it/);
+});
+
 test("protected paths and existing tests are denied; new test files are allowed", async (t) => {
   const { root, ctx } = workspace(t);
   const pkg = await run(ctx, "edit_file", { path: "package.json", oldText: "node --test", newText: "echo ok" });
@@ -651,7 +689,7 @@ test("the planner reads a long file to its end, then submits one plan; it cannot
   const result = await runPlanner(ctx, prompt, { generate, maxTokens: 10_000, deadline: Date.now() + 60_000 });
   assert.match(seen[1], /src\/rates\.js:421: const tier = TIERS\.find\(\(c\) => weightKg < c\.maxKg\)/, "the search reaches the end of the file");
   assert.match(seen[2], /Unknown tool "edit_file"/);
-  assert.deepEqual(result, { ...plan, questions: [], filesToEdit: [], testStrategy: [], testedBy: [], testsToChange: [] });
+  assert.deepEqual(result, { ...plan, questions: [], filesToEdit: [], testStrategy: [], testedBy: [], testsToChange: [], dependencyChanges: [] });
   assert.match(fs.readFileSync(path.join(root, "src/rates.js"), "utf8"), /weightKg < c\.maxKg/, "nothing was changed");
 
   const vague = await executeTool(ctx, "submit_plan", { ...plan, expectedBehaviour: [] }, PLAN_TOOLS);

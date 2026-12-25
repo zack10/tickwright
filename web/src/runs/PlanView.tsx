@@ -49,21 +49,30 @@ const Section = ({ title, part, numbered, items, mono, notes, canComment, onNote
     </>
   ) : null;
 
-/** The existing test lines the plan asks to change, each as the line it is now and the line it would become. */
-const TestChanges = ({ changes, notes, canComment, onNote }: { changes: ReturnType<typeof planParts>["testsToChange"]; notes: LineNote[]; canComment: boolean; onNote: OnNote }) =>
+/** A changed line as a diff: the line stays unmarked when the plan only adds others beside it. */
+const lineDiff = (before: string, after: string) => {
+  const next = after === "" ? [] : after.split("\n");
+  return [
+    ...(next.includes(before) ? [] : [["del", "−", before] as const]),
+    ...next.map((code) => (code === before ? (["ctx", " ", code] as const) : (["add", "+", code] as const))),
+  ];
+};
+
+/** The locked lines the plan asks to change (existing tests, dependency files), each as it is now and as it would become. */
+const LineChanges = ({ title, part, changes, notes, canComment, onNote }: { title: string; part: string; changes: ReturnType<typeof planParts>["testsToChange"]; notes: LineNote[]; canComment: boolean; onNote: OnNote }) =>
   changes.length ? (
     <>
-      <h3 className="label">Existing tests it needs to change (approving allows only these lines)</h3>
+      <h3 className="label">{title}</h3>
       <ol>
         {changes.map(({ where, before, after, note }, index) => {
-          const name = `test change ${index + 1}`;
+          const name = `${part} ${index + 1}`;
           return (
             <Line key={`${name}-${note}`} part={name} line={note} noted={notes.some((made) => made.part === name && made.line === note)} canComment={canComment} onNote={onNote}>
               <div className="testchange mono">
                 <div>{where}</div>
                 <div className="scroll">
-                  {([["del", "−", before], ["add", "+", after]] as const).map(([type, sign, code]) => (
-                    <div key={type} className={`line ${type}`}>
+                  {lineDiff(before, after).map(([type, sign, code], row) => (
+                    <div key={row} className={`line ${type}`}>
                       <span className="sign">{sign}</span>
                       <span className="code">{code}</span>
                     </div>
@@ -134,7 +143,8 @@ export const PlanView = ({ plans, taskType, canComment, notes, onNote }: { plans
       <Section title="Files it expects to change" part="file" numbered={false} items={parts.files} mono {...common} />
       <Section title="Existing tests of that code" part="existing tests" numbered={false} items={parts.testedBy} {...common} />
       <Section title="How it will be tested" part="test strategy" numbered items={parts.tests} {...common} />
-      <TestChanges changes={parts.testsToChange} {...common} />
+      <LineChanges title="Existing tests it needs to change (approving allows only these lines)" part="test change" changes={parts.testsToChange} {...common} />
+      <LineChanges title="Dependency lines it changes (approving installs only these, before the code changes)" part="dependency change" changes={parts.dependencyChanges} {...common} />
       {open && <p className="muted">Comments are sent together when you choose Request changes.</p>}
     </div>
   );

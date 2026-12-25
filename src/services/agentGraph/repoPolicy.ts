@@ -160,6 +160,56 @@ export const testChangesOf = (value: unknown): TestLineChange[] =>
       )
     : [];
 
+/** One line of a file that lists dependencies, as the approved plan changes it (limitation 52). */
+export interface DependencyChange {
+  file: string;
+  /** Line number at the base commit, from 1. */
+  line: number;
+  /** The line as it is now, indentation included. */
+  text: string;
+  /** What takes its place: the line and a new one to add beside it, "" to remove it. */
+  after: string;
+  why: string;
+}
+
+export const dependencyChangesOf = (value: unknown): DependencyChange[] =>
+  Array.isArray(value)
+    ? value.flatMap((item: Partial<DependencyChange> | null) =>
+        typeof item?.file === "string" && Number.isInteger(item.line) && typeof item.text === "string" && typeof item.after === "string"
+          ? [{ file: item.file, line: item.line as number, text: item.text, after: item.after, why: typeof item.why === "string" ? item.why : "" }]
+          : [],
+      )
+    : [];
+
+/** The command that installs approved dependency lines; null when the repository has none. */
+export const installCommand = (toolchain: Pick<Toolchain, "setup" | "updateDependencies">) => toolchain.updateDependencies ?? toolchain.setup;
+
+/**
+ * Whether an approved plan may change lines of `file`: it lists dependencies, and no other rule protects it.
+ * CI and devcontainer files are never opened, even when the list names one: they run with more rights than the change.
+ */
+export const opensToPlan = (file: string, policy: RepositoryPolicy | null | undefined, toolchain: Pick<Toolchain, "protectedPaths" | "dependencyFiles">) => {
+  const named = toolchain.dependencyFiles ?? [];
+  const others = (policy?.protectedPaths ?? toolchain.protectedPaths).filter((entry) => !named.includes(entry));
+  return isProtectedPath(file, named) && !isProtectedPath(file, [...TOOLCHAIN_PROTECTED_PATHS, ...others]);
+};
+
+/** `content` with the approved lines of one file in place, its line endings kept; undefined when a line is not the one named. */
+export const withDependencyChanges = (content: string, changes: DependencyChange[]) => {
+  const lines = content.split("\n");
+  // From the last line up, so the numbers of the ones before it still hold.
+  for (const { line, text, after } of [...changes].sort((a, b) => b.line - a.line)) {
+    const now = lines[line - 1];
+    if (now === undefined || now.replace(/\r$/, "") !== text) return undefined;
+    const end = now.endsWith("\r") ? "\r" : "";
+    lines.splice(line - 1, 1, ...(after === "" ? [] : after.split(/\r?\n/).map((next) => next + end)));
+  }
+  return lines.join("\n");
+};
+
+export const describeDependencyChange = ({ file, line, text, after }: DependencyChange) =>
+  `${file} line ${line}: \`${text.trim()}\` → ${after === "" ? "removed" : after.split(/\r?\n/).map((next) => `\`${next.trim()}\``).join(" and ")}`;
+
 /** Whether `text` is line `line` (from 1) of `content`, indentation aside. */
 export const isLine = (content: string, line: number, text: string) => content.split(/\r?\n/)[line - 1]?.trim() === text.trim();
 

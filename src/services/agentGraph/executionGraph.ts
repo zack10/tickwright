@@ -96,8 +96,9 @@ import { ensureDiskSpace } from "../environmentSweep";
 import { fileActionsError } from "./outputFormat";
 import { RepoContext, collectRepoContext, instructionsOf } from "./repoContext";
 import { describeApprovedPlan, storedPlan, untestedFiles } from "./planning";
+import { InstalledDependencies, describeDependenciesForApprover, describeForAgent, describeForReviewer, installDependencies } from "./dependencies";
 import { answerUnchangedRound, describeKeptAnswers, followUpTicket, onlyAnswers, replyToFindings, roundFeedback, roundFindings, saveFindingAnswers } from "../followUps";
-import { DEFAULT_SETUP_ANCESTORS, RepositoryPolicy, TestLineChange, checkExistingTests, checkPlannedFiles, checkRepositoryPolicy, dependencyFilesUnknown, lockedPaths, onlyAddsLines, withoutApprovedLines } from "./repoPolicy";
+import { DEFAULT_SETUP_ANCESTORS, RepositoryPolicy, TestLineChange, checkExistingTests, checkPlannedFiles, checkRepositoryPolicy, dependencyFilesUnknown, describeDependencyChange, lockedPaths, onlyAddsLines, withoutApprovedLines } from "./repoPolicy";
 import { taskTypeRules } from "../taskTypes";
 
 const MAX_ATTEMPTS = 3;
@@ -136,6 +137,8 @@ const ExecutionGraphState = Annotation.Root({
   setupOutputs: Annotation<string[]>({ reducer: (_old, value) => value, default: () => [] }),
   // Checks that failed on the unmodified code (the baseline), with the end of their output.
   failingBefore: Annotation<Record<string, string>>({ reducer: (_old, value) => value, default: () => ({}) }),
+  // The dependency lines the approved plan had installed; they are committed in the clone, so diffs start after them.
+  dependencies: Annotation<InstalledDependencies | undefined>(),
   // Set when the run uses an environment the agent proposed and nobody approved yet.
   environmentProposal: Annotation<ProposedEnvironment | undefined>(),
   // The environment as the prompts describe it (image, checks and their commands).
@@ -293,6 +296,20 @@ export const oldFailures = (
   );
 };
 
+/** What every setup of a run is given: its limits, its secrets and the repository's cached environment. */
+const setupOptionsFor = async (executionId: string, repository: { id: string; executionPolicy: unknown }) => {
+  const limits = repository.executionPolicy as RepositoryPolicy | null;
+  const timeout = limits?.setupTimeoutSeconds;
+  return {
+    cacheFor: repository.id,
+    secrets: await setupSecretsOf(repository.id),
+    testSecrets: await testSecretsOf(repository.id),
+    progress: reportProgress(executionId),
+    limits,
+    ...(timeout ? { setupTimeoutMs: timeout * 1000 } : {}),
+  };
+};
+
 const prepareEnvironment = async (
   executionId: string,
   repository: Omit<Repository, "encryptedSetupSecrets" | "encryptedTestSecrets">,
@@ -300,20 +317,12 @@ const prepareEnvironment = async (
   ask: (prompt: RenderedPrompt) => Promise<string>,
   /** The run's own commit; for a follow-up round also the pull request's first base and the target branch's head. */
   commits: { runSha: string; firstBaseSha?: string; targetSha?: string },
-): Promise<{ toolchain: Toolchain; setup: SetupResult; environmentProposal?: ProposedEnvironment } | { notFound: string }> => {
+  /** `plain`: the toolchain setup starts from; `toolchain` runs in the image it left. */
+): Promise<{ toolchain: Toolchain; plain: Toolchain; setup: SetupResult; environmentProposal?: ProposedEnvironment } | { notFound: string }> => {
   await ensureDiskSpace();
   const checksFor = (toolchain: Toolchain) => selectChecks(toolchain, repository.verificationConfig).run;
   const limits = repository.executionPolicy as RepositoryPolicy | null;
-  const timeout = limits?.setupTimeoutSeconds;
-  const progress = reportProgress(executionId);
-  const setupOptions = {
-    cacheFor: repository.id,
-    secrets: await setupSecretsOf(repository.id),
-    testSecrets: await testSecretsOf(repository.id),
-    progress,
-    limits,
-    ...(timeout ? { setupTimeoutMs: timeout * 1000 } : {}),
-  };
+  const setupOptions = await setupOptionsFor(executionId, repository);
   // Sets up on another commit, then moves back to the run's own; the fallback event says which.
   const setUpOn = async (toolchain: Toolchain, sha: string, roundSha: string, keepFailedSetup = false) => {
     await graphEvent(executionId, "GRAPH_SETUP_FALLBACK", { setupSha: sha, roundSha });
@@ -325,7 +334,7 @@ const prepareEnvironment = async (
       await checkoutCommit(executionId, roundSha);
     }
   };
-  const done = (toolchain: Toolchain, setup: SetupResult) => ({ toolchain: { ...toolchain, image: setup.image }, setup });
+  const done = (toolchain: Toolchain, setup: SetupResult) => ({ toolchain: { ...toolchain, image: setup.image }, plain: toolchain, setup });
   const setUp = async (toolchain: Toolchain) => {
     const own = await setupWorkspace(executionId, toolchain, checksFor(toolchain), { ...setupOptions, keepFailedSetup: true }).catch(async (error) => {
       // Setup that could not run at all (the container, the services) moves a round to the first base.
@@ -361,7 +370,7 @@ const prepareEnvironment = async (
       repository.id,
       resolution.toolchain.build,
       setupOptions.setupTimeoutMs,
-      progress,
+      setupOptions.progress,
     );
     await graphEvent(executionId, "GRAPH_ENVIRONMENT_BUILT", { config: resolution.toolchain.build.config, image });
     resolution = { ...resolution, toolchain: { ...resolution.toolchain, image } };
@@ -425,6 +434,7 @@ const prepareEnvironment = async (
   const toolchain = applyProposal(resolution.toolchain, result.proposal);
   return {
     toolchain: { ...toolchain, image: result.proof.image },
+    plain: toolchain,
     setup: result.proof,
     environmentProposal: { repositoryId: repository.id, hash, checks: toolchain.checks },
   };
@@ -523,7 +533,8 @@ const loadExecutionContext = async (
       : { runSha: baseSha },
   );
   if ("notFound" in prepared) return { lastFailure: prepared.notFound, route: "blocked" as GraphRoute };
-  const { toolchain, setup, environmentProposal } = prepared;
+  const { environmentProposal } = prepared;
+  let { toolchain, setup } = prepared;
   const started = execution.parentExecutionId
     ? await prisma.executionEvent.findFirst({
         where: { executionId: execution.parentExecutionId, type: "GRAPH_BASELINE_CHECKED" },
@@ -542,6 +553,31 @@ const loadExecutionContext = async (
     where: { id: execution.id },
     data: { baseSha },
   });
+  // A round's plan is the first change's, whose lines are already on its branch.
+  const lines = execution.parentExecutionId ? [] : storedPlan(approvedPlan).dependencyChanges;
+  let dependencies: InstalledDependencies | undefined;
+  if (lines.length) {
+    const result = await installDependencies(execution.id, {
+      baseSha,
+      lines,
+      toolchain: prepared.plain,
+      policy,
+      checks: selectChecks(prepared.plain, execution.repository.verificationConfig).run,
+      options: await setupOptionsFor(execution.id, execution.repository),
+      before: setup,
+    });
+    if ("failed" in result) return { lastFailure: result.failed, route: "blocked" as GraphRoute };
+    dependencies = result.installed;
+    setup = result.setup;
+    toolchain = { ...toolchain, image: setup.image };
+    await graphEvent(execution.id, "GRAPH_DEPENDENCIES_INSTALLED", {
+      command: dependencies.command,
+      lines: lines.map(describeDependencyChange),
+      files: dependencies.files.map(({ file, added, removed }) => `${file} (+${added} −${removed})`),
+      ...(dependencies.broken.length ? { nowFailing: dependencies.broken } : {}),
+      ...(dependencies.leftOut.length ? { leftOut: dependencies.leftOut.slice(0, 20) } : {}),
+    });
+  }
   // A follow-up round's ticket also carries the feedback it addresses.
   const ownTests = root?.baseSha
     ? (await committedChangesSince(execution.id, root.baseSha)).filter((change) => isTestFile(toolchain, change.file))
@@ -587,13 +623,17 @@ const loadExecutionContext = async (
     setupOutputs: setup.setupOutputs,
     failingBefore,
     environmentProposal,
-    environment: describeEnvironment(
-      toolchain,
-      selectChecks(toolchain, execution.repository.verificationConfig).run,
-      agentMode === "tool_loop",
-      Object.keys(failingBefore),
-      "setupFailure" in setup ? setup.setupFailure : undefined,
-    ),
+    dependencies,
+    environment: [
+      describeEnvironment(
+        toolchain,
+        selectChecks(toolchain, execution.repository.verificationConfig).run,
+        agentMode === "tool_loop",
+        Object.keys(failingBefore),
+        "setupFailure" in setup ? setup.setupFailure : undefined,
+      ),
+      ...(dependencies ? [describeForAgent(dependencies)] : []),
+    ].join("\n"),
   };
 };
 
@@ -878,7 +918,8 @@ const agentLoop = async (state: GraphState): Promise<typeof ExecutionGraphState.
       await prisma.taskAttempt.update({ where: { id: attempt.id }, data: { status: "COMPLETED", completedAt: new Date() } });
       return { attemptNumber, attemptId: attempt.id, attemptLog, keepChanges, route: "answered" as GraphRoute };
     }
-    if (changed.length > 0) {
+    // Approved dependency lines can be the whole change: the checks and the review then judge the code as it is.
+    if (changed.length > 0 || state.dependencies) {
       const codeChanged = changed.some((file) => !isTestFile(toolchain, file));
       const reproduction =
         describeReproduction(ctx.reproduction, codeChanged) +
@@ -1048,7 +1089,7 @@ const proveTestChanges = async (
   executionId: string,
   toolchain: Toolchain,
   checks: ReturnType<typeof selectChecks>,
-  state: { setupOutputs: string[]; failingBefore: Record<string, string> },
+  state: { setupOutputs: string[]; failingBefore: Record<string, string>; dependencies?: InstalledDependencies },
   policy: RepositoryPolicy | null,
   secrets: Record<string, string>,
   report: ProgressReporter,
@@ -1068,6 +1109,11 @@ const proveTestChanges = async (
     if (onlyAddsLines(base, now)) continue;
     changed.push(...approved.filter((change) => change.file === file));
     if (round) continue;
+    // The code as it was already has the new versions, and a line that expects their result passes there.
+    if (state.dependencies) {
+      unproven.push(file);
+      continue;
+    }
     const replaced = withoutAddedHunks(base, await zeroContextDiff(executionId, file));
     const { results } = await withPartialChange(executionId, (candidate) => candidate === file, async () => {
       await reclaimPaths(executionId, [file]);
@@ -1293,7 +1339,7 @@ const analyzeFailure = async (state: typeof ExecutionGraphState.State) => {
     lastFailure: state.attemptLog
       ? `${state.lastFailure}\n\nWhat the attempt did:\n${state.attemptLog}`
       : state.lastFailure,
-    workspace: state.keepChanges ? KEPT_CHANGES : RESET_CHANGES,
+    workspace: [state.keepChanges ? KEPT_CHANGES : RESET_CHANGES, ...(state.dependencies ? ["The dependency lines the approved plan lists stay written and installed for every attempt; the agent cannot change them or add others."] : [])].join(" "),
   });
   const raw = await askAgent(state, prompt);
   const parsed = parseJsonRecord(raw);
@@ -1410,6 +1456,7 @@ const reviewWithTools = async (
     requirements: { list: state.requirements, refusals: 0 },
     // Tests or docs work passed the planned-files rule in enforce_policy, so there is no source change to ask for.
     testsOnlyChange:
+      (state.dependencies !== undefined && files.every(isTest)) ||
       plannedTestsOnly(state.internalPlan, files, isTest) ||
       (execution.parentExecutionId !== null && requestedTestsOnly(await roundFeedback(state.executionId), files, isTest)) ||
       taskTypeGates(state.taskType, state.internalPlan).plannedFiles !== undefined,
@@ -1460,7 +1507,9 @@ const reviewDiff = async (state: typeof ExecutionGraphState.State) => {
 
   const diff = await gitDiff(state.executionId);
   const files = await changedFiles(state.executionId);
-  const deterministicReview = reviewDiffSafety(diff, files, await secretValuesOfExecution(state.executionId));
+  // Without a change by the agent there is nothing of its own to judge; the approved lines were checked when they were installed.
+  const deterministicReview =
+    state.dependencies && !diff.trim() ? { passed: true, issues: [] } : reviewDiffSafety(diff, files, await secretValuesOfExecution(state.executionId));
   if (!deterministicReview.passed) {
     const feedback = deterministicReview.issues.join("\n");
     await prisma.taskAttempt.update({
@@ -1490,7 +1539,7 @@ const reviewDiff = async (state: typeof ExecutionGraphState.State) => {
     ({ prompt, review } = await reviewWithTools(state, {
       ...reviewInput,
       ...taskTypeVariables(state.taskType),
-      verification: describeChecksRun(state.verification, state.toolchain?.checks),
+      verification: [describeChecksRun(state.verification, state.toolchain?.checks), ...(state.dependencies ? [describeForReviewer(state.dependencies)] : [])].join("\n"),
       instructions: state.repoContext?.instructions ?? "None are configured for this repository.",
     }, files));
   } else {
@@ -1585,7 +1634,8 @@ const createDiffArtifact = async (state: typeof ExecutionGraphState.State) => {
     throw new Error("Execution graph is missing successful attempt evidence");
   }
 
-  const diff = await gitDiff(state.executionId);
+  // Published on the run's own commit, so with the approved dependency lines that the agent's diff leaves out.
+  const diff = await gitDiff(state.executionId, state.dependencies && state.baseSha);
   if (!diff.trim()) throw new Error("Agent produced no repository changes");
 
   await fs.mkdir(config.artifactRoot, { recursive: true });
@@ -1607,12 +1657,16 @@ const createDiffArtifact = async (state: typeof ExecutionGraphState.State) => {
     [...new Set([...(await trackedFiles(state.executionId)), ...present])].filter((file) => !deleted.has(file)),
     recorded || plan.execution.parentExecutionId ? [] : untestedFiles(storedPlan(plan)).filter((file) => present.includes(file)),
   );
-  const legal = addedLegalLines(diff);
+  // A lockfile names every package's licence; only what the agent wrote is looked at.
+  const legal = addedLegalLines(state.dependencies ? await gitDiff(state.executionId) : diff);
   const unseen = new Set(await linesNotInBase(state.executionId, [...new Set(legal.map((line) => line.text))]));
-  const approverNotes = describeForApprover(
-    legal.filter((line) => unseen.has(line.text)),
-    dependencyFilesUnknown(plan.execution.repository.executionPolicy as RepositoryPolicy | null, requireToolchain(state)),
-  );
+  const approverNotes = [
+    ...(state.dependencies ? describeDependenciesForApprover(state.dependencies) : []),
+    ...describeForApprover(
+      legal.filter((line) => unseen.has(line.text)),
+      dependencyFilesUnknown(plan.execution.repository.executionPolicy as RepositoryPolicy | null, requireToolchain(state)),
+    ),
+  ];
 
   await prisma.$transaction([
     prisma.taskAttempt.update({

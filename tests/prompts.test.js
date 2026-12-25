@@ -290,7 +290,7 @@ test("the prompts in use name no language, package manager or file type", () => 
     renderExecutionPrompt("discover", neutral(["fixed", "files", "lastAttempt"])),
     renderExecutionPrompt("triage", neutral(["ticket", "environment", "repoContext"])),
     renderExecutionPrompt("reviewer", neutral([...Object.keys(current.review), "taskType", "doneMeans", "verification", "instructions"])),
-    renderExecutionPrompt("planner", neutral(["ticket", "taskType","environment", "repoOverview", "revisions", "instructions", "requirements"])),
+    renderExecutionPrompt("planner", neutral(["ticket", "taskType","environment", "repoOverview", "revisions", "instructions", "requirements", "dependencies"])),
     renderExecutionPrompt("requirements", neutral(["ticket"])),
   ];
   for (const prompt of rendered) {
@@ -299,7 +299,7 @@ test("the prompts in use name no language, package manager or file type", () => 
   }
   assert.deepEqual(
     rendered.map((prompt) => prompt.version),
-    ["plan.v5", "implement.v2", "analyze.v4", "review.v6", "agent.v12", "discover.v5", "triage.v1", "reviewer.v17", "planner.v9", "requirements.v1"],
+    ["plan.v5", "implement.v2", "analyze.v4", "review.v6", "agent.v12", "discover.v5", "triage.v1", "reviewer.v17", "planner.v10", "requirements.v1"],
   );
 });
 
@@ -518,4 +518,17 @@ test("discover.v5 adds only the list of dependency files to what discover.v4 ask
   const added = lines(next.system).filter((line) => !old.system.includes(line));
   assert.equal(added.length, 2);
   assert.ok(added.every((line) => line.includes("dependencyFiles")));
+});
+
+// Limitation 52.
+test("planner.v10 adds only what a plan may change in the dependency files to planner.v9", () => {
+  const vars = { ticket: "t", taskType: "k", requirements: "r", environment: "e", repoOverview: "o", instructions: "i", revisions: "v" };
+  const old = renderPromptVersion("planner.v9", vars);
+  const next = renderPromptVersion("planner.v10", { ...vars, dependencies: "DEPENDENCIES-TEXT" });
+  assert.deepEqual(lines(old.system).filter((line) => !next.system.includes(line)), []);
+  assert.deepEqual(lines(old.user).filter((line) => !next.user.includes(line)), []);
+  const added = lines(next.system).filter((line) => !old.system.includes(line));
+  assert.equal(added.length, 1);
+  assert.match(added[0], /dependencyChanges/);
+  assert.match(next.user, /Dependencies:\nDEPENDENCIES-TEXT/);
 });

@@ -34,6 +34,8 @@ const Editor = ({ project, providers, onSaved, onCancel }: { project: Project; p
   const open = detailed || (!models && error !== "");
   const keyStored = project.hasKey && project.provider === provider;
 
+  const unchanged = provider === project.provider && model === project.model && !apiKey;
+
   const attempt = async (work: () => Promise<void>) => {
     setBusy(true);
     setError("");
@@ -62,6 +64,7 @@ const Editor = ({ project, providers, onSaved, onCancel }: { project: Project; p
   };
   const save = (event: FormEvent) => {
     event.preventDefault();
+    if (unchanged) return;
     attempt(async () => {
       const next = await send<Setting>("/api/setup/model", { projectId: project.id, provider, model, apiKey: apiKey || undefined });
       onSaved(next, model);
@@ -107,7 +110,7 @@ const Editor = ({ project, providers, onSaved, onCancel }: { project: Project; p
       <td className="wide">
         <span className="rowacts">
           <button type="button" className="action" disabled={busy} onClick={onCancel}>Cancel</button>
-          <button type="submit" form="model-form" className="action primary" disabled={busy || !models || !model}>Save</button>
+          <button type="submit" form="model-form" className="action primary" disabled={busy || !models || !model || unchanged}>Save</button>
         </span>
       </td>
     </>

@@ -4,7 +4,7 @@ import { all, createLowlight } from "lowlight";
 import { describe, expect, it } from "vitest";
 import { decisionOf, refusal } from "../../relay";
 import { colour, languageOf } from "./highlight";
-import { buildLabels, buildSteps, byTicket, callOutcome, callsSummary, criteriaOf, describeCall, editLines, exampleOf, joinFeedback, layOut, MAX_ATTEMPTS, outcomeInfo, parseDiff, pendingApproval, planParts, planRequests, pullRequestUrl, readLines, reviewOf, riskTone, RunEvent, RunRow, runStatus, shortBuild, statusInfo, summaryMark, summaryOpen, taskHelp, taskOf, taskTone, ToolCall, verdictOf, withoutSharedIndent } from "./model";
+import { answersState, buildLabels, buildSteps, byTicket, callOutcome, callsSummary, criteriaOf, describeCall, editLines, exampleOf, joinFeedback, layOut, MAX_ATTEMPTS, outcomeInfo, parseDiff, pendingApproval, planParts, planRequests, pullRequestUrl, readLines, reviewOf, riskTone, RunEvent, RunRow, runStatus, shortBuild, statusInfo, summaryMark, summaryOpen, taskHelp, taskOf, taskTone, ToolCall, verdictOf, withoutSharedIndent } from "./model";
 
 const at = (second: number) => `2026-01-01T00:00:${String(second).padStart(2, "0")}.000Z`;
 const event = (sequence: number, type: string, payload: Record<string, unknown> = {}): RunEvent => ({ sequence, type, payload, createdAt: at(sequence) });
@@ -265,6 +265,17 @@ describe("the plan conversation", () => {
     expect(taskOf(null, typed(2, "feature"), typed(1, "feature")).text).toBe("feature");
     expect(taskOf(null, typed(1, "feature")).text).toBe("feature");
     expect(taskOf("refactor", typed(2, "bug fix"), typed(1, "feature")).text).toBe("refactor");
+  });
+
+  it("keeps a plan's questions open until each has an answer, and has it written again for any but the recommended one", () => {
+    const question = { question: "Q", options: [{ answer: "x", leadsTo: "" }, { answer: "y", leadsTo: "" }], recommended: 2 };
+    const state = (...answers: Array<number | string | null>) => answersState([question, question], answers);
+    expect(state(2, null)).toEqual({ open: 1, replans: false });
+    expect(state(2, "  ")).toEqual({ open: 1, replans: false });
+    expect(state(2, 2)).toEqual({ open: 0, replans: false });
+    expect(state(2, 1)).toEqual({ open: 0, replans: true });
+    expect(state(2, "my own words")).toEqual({ open: 0, replans: true });
+    expect(answersState([], [])).toEqual({ open: 0, replans: false });
   });
 
   it("reads the parts of a plan from what it stored, and leaves out what is missing", () => {

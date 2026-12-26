@@ -595,6 +595,17 @@ export interface PlanQuestion {
   recommended: number;
 }
 
+/** What the person has picked for one question: an option's number (from 1), or their own words. */
+export type Answer = number | string | null;
+
+export const isAnswered = (answer: Answer | undefined) => (typeof answer === "string" ? answer.trim() !== "" : answer != null);
+
+/** How many questions are still open, and whether the answers have the plan written again: it is written for the recommended ones. */
+export const answersState = (questions: PlanQuestion[], answers: Answer[]) => {
+  const open = questions.filter((_, index) => !isAnswered(answers[index])).length;
+  return { open, replans: !open && questions.some(({ recommended }, index) => answers[index] !== recommended) };
+};
+
 /** One question as a line of the plan. */
 export const questionLine = ({ question, options, recommended }: PlanQuestion) =>
   `${question} ${options.map(({ answer }, index) => `${String.fromCharCode(97 + index)}) ${answer}${index + 1 === recommended ? " (recommended)" : ""}`).join("; ")}`;

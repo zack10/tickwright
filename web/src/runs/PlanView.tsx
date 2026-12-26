@@ -107,7 +107,7 @@ export const RiskChip = ({ risk }: { risk: string }) => (
  * A run's plan, version by version. On the newest version, while it waits for a decision, each part can be commented on;
  * the comments go out together with the request for changes (Decision), each saying which part it is about.
  */
-export const PlanView = ({ plans, taskType, canComment, notes, onNote }: { plans: Run["plans"]; taskType: string | null; canComment: boolean; notes: LineNote[]; onNote: OnNote }) => {
+export const PlanView = ({ plans, taskType, canComment, asking, notes, onNote }: { plans: Run["plans"]; taskType: string | null; canComment: boolean; asking: boolean; notes: LineNote[]; onNote: OnNote }) => {
   const versions = [...plans].sort((a, b) => a.version - b.version);
   const newest = versions[versions.length - 1];
   const [chosen, setChosen] = useState<number | null>(null);
@@ -143,7 +143,7 @@ export const PlanView = ({ plans, taskType, canComment, notes, onNote }: { plans
         <Line part="the summary" line={parts.summary} noted={notes.some((note) => note.part === "the summary")} canComment={open} onNote={(part, _line, text) => onNote(part, "", text)} />
       </ol>
       <Section title="Kind of task it proposes" part="the kind of task" numbered={false} items={!taskType && parts.taskType ? [[parts.taskType, parts.taskTypeReason].filter(Boolean).join(": ")] : []} {...common} />
-      <Section title="Questions to answer before it starts" part="question" numbered items={parts.decisions.map(questionLine)} {...common} />
+      <Section title="Questions to answer before it starts" part="question" numbered items={asking && isNewest ? [] : parts.decisions.map(questionLine)} {...common} />
       <Section title="What you already answered" part="your answer" numbered items={parts.answered} {...common} />
       <Section title="Worth knowing" part="note" numbered items={parts.questions} {...common} />
       <Section title="What it should do" part="example" numbered items={parts.examples} {...common} />

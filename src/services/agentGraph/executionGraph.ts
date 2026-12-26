@@ -57,6 +57,7 @@ import {
   buildEnvironmentImage,
   removeWorkspace,
   resetWorkspace,
+  restoreSetAside,
   restoreClone,
   trackedFiles,
   startSandbox,
@@ -1164,8 +1165,8 @@ const contradictedAnswers = async (executionId: string) => {
   }
 };
 
-export const describeUnprovenRecord = (proof: { files: string[]; why?: string }) =>
-  `The tests you wrote before the change do not show that results stay the same: ${proof.files.join(", ")}; ${proof.why}. Each must pass on the unchanged code with one command that builds what it needs itself (only the repository's files are there), and its file must stay in the change under the same name.`;
+export const describeRemovedRecord = (proof: { why?: string }) =>
+  `The tests you wrote before the change must show that results stay the same, but ${proof.why}. Keep them there under the same name.`;
 
 export const describeUnprovenFindings = (unproven: Pick<UnprovenFinding, "number" | "test" | "why">[]) =>
   [
@@ -1242,8 +1243,10 @@ const verifyChange = async (state: typeof ExecutionGraphState.State) => {
     reportProgress(state.executionId),
   );
   if (recorded.proof && !recorded.proof.proven) {
-    // Tests that show nothing go to the person on the last attempt; a result the change altered blocks, as a failed check does.
-    const retry = canRetry(state);
+    // Tests that show nothing go to the reviewer and the person, who are told: starting over deleted a change that passed
+    // every check (d3ed414e). A result the change altered is sent back, and blocks on the last attempt, as a failed check does;
+    // so is a change whose agent removed those tests, after finish asked for them back.
+    const retry = Boolean(recorded.broken ?? recorded.removed) && canRetry(state);
     await graphEvent(state.executionId, "GRAPH_RECORDED_TESTS_UNPROVEN", {
       attemptId: state.attemptId,
       attemptNumber: state.attemptNumber,
@@ -1252,7 +1255,7 @@ const verifyChange = async (state: typeof ExecutionGraphState.State) => {
       retry,
     });
     if (retry || recorded.broken) {
-      const lastFailure = recorded.broken ?? describeUnprovenRecord(recorded.proof);
+      const lastFailure = recorded.broken ?? describeRemovedRecord(recorded.proof);
       await prisma.taskAttempt.update({
         where: { id: state.attemptId },
         data: { status: "FAILED", error: lastFailure, completedAt: new Date() },
@@ -1854,6 +1857,7 @@ export const runExecutionGraph = async (executionId: string) => {
   const saved = await graph.getState(thread);
   const resume = saved.next.length > 0 && (await workspaceExists(executionId));
   if (resume) {
+    await restoreSetAside(executionId);
     await graphEvent(executionId, "GRAPH_RESUMED", { next: saved.next });
   } else {
     await checkpointer.deleteThread(executionId);

@@ -65,6 +65,7 @@ const attempt = async (t, base, files) => {
     reproduction: { shown: false, newTest: false, notRequiredFor: "refactor" },
     behaviour: {},
     reclaimPaths: (paths) => workspace.reclaimPaths(id, paths),
+    asItIsNow: (work) => workspace.withPartialChange(id, () => true, work),
     changedFiles: () => workspace.changedFiles(id),
     changedTestFiles: async () => (await workspace.changedFiles(id)).filter(isTestFile),
     runCheck: () => workspace.keepOutputOutOfDiffs(id, () => workspace.execInSandbox(id, toolchain.checks.test, 120_000, [])),
@@ -72,6 +73,7 @@ const attempt = async (t, base, files) => {
   };
   const tool = async (name, args) => executeTool(ctx, name, args);
   return {
+    id,
     ctx,
     tool,
     command: async (command) => (await tool("run_command", { command })).output,
@@ -184,4 +186,71 @@ test("a result altered by the change is caught by a test added to the project's 
   const { proof, broken } = await run.prove();
   assert.equal(proof.proven, false);
   assert.match(broken, /3 != 2/);
+});
+
+// d3ed414e, 2026-12-26: a change that passed every check was deleted because `sed <notes in /tmp>; tail <test file>` had
+// been recorded as a test; the notes are not in verification's container.
+test("reading the new test file is not recorded as a test, and does not cancel the run that is one", { skip, timeout: 300_000 }, async (t) => {
+  const run = await attempt(t, PYTHON, PYTHON_FILES);
+  await run.edit("tests/test_keep.py", "", pythonTest("shop.tax", "tax", 11, 2));
+  assert.match(await run.check(), /\[Recorded: /);
+  await run.command("echo notes > /tmp/notes");
+  await run.command("cat /tmp/notes; tail -3 tests/test_keep.py; cat /tmp/notes");
+  assert.deepEqual([run.ctx.behaviour.recorded.commands, run.ctx.behaviour.recorded.checks], [[], ["test"]]);
+  assert.equal(await run.edit("shop/tax.py", "return n // 5", "return int(n / 5)"), "COMPLETED");
+  assert.deepEqual([(await run.prove()).proof.proven], [true]);
+});
+
+test("a command that cannot fail when the test does is not recorded, in any language, and the agent is told why", { skip, timeout: 600_000 }, async (t) => {
+  for (const [base, files, file, text, fakes, real] of [
+    [PYTHON, PYTHON_FILES, "tests/test_keep.py", pythonTest("shop.tax", "tax", 11, 2), ["cat tests/test_keep.py", "python -m unittest tests.test_keep > /tmp/log 2>&1; tail -5 /tmp/log"], "python -m unittest tests.test_keep"],
+    [GO, GO_FILES, "cut/keep_test.go", GO_TEST, ["wc -l cut/keep_test.go", "go test ./cut -run keep_test || true"], "go test ./cut/cut.go ./cut/keep_test.go"],
+  ]) {
+    const run = await attempt(t, base, files);
+    await run.edit(file, "", text);
+    for (const fake of fakes) {
+      assert.match(await run.command(fake), /\[Not recorded as today's behaviour: this still passes when/, fake);
+      assert.equal(run.ctx.behaviour.recorded, undefined, fake);
+      assert.equal(fs.readFileSync(path.join(run.ctx.root, file), "utf8"), text, "the test is back as it was");
+    }
+    assert.match(await run.command(real), /\[Recorded: /, real);
+    assert.equal(fs.readFileSync(path.join(run.ctx.root, file), "utf8"), text);
+  }
+});
+
+test("a check that does not run the new test is not recorded", { skip, timeout: 300_000 }, async (t) => {
+  const run = await attempt(t, { ...PYTHON, checks: { test: ["python", "-c", "import shop.tax"] } }, PYTHON_FILES);
+  await run.edit("tests/test_keep.py", "", pythonTest("shop.tax", "tax", 11, 2));
+  assert.match(await run.check(), /\[Not recorded as today's behaviour: this still passes when/);
+  assert.match(await run.command("python -m unittest tests.test_keep"), /\[Recorded: /);
+});
+
+test("a command that writes its own test file is recorded, as spoiling the file cannot judge it", { skip, timeout: 300_000 }, async (t) => {
+  const run = await attempt(t, PYTHON, PYTHON_FILES);
+  const text = pythonTest("shop.tax", "tax", 11, 2);
+  assert.match(await run.command(`cat > tests/test_keep.py <<'EOF'\n${text}EOF\npython -m unittest tests.test_keep`), /\[Recorded: /);
+  assert.equal(fs.readFileSync(path.join(run.ctx.root, "tests/test_keep.py"), "utf8"), text);
+});
+
+test("a change set aside when the server stopped is put back before the run continues", { skip, timeout: 300_000 }, async (t) => {
+  const run = await attempt(t, PYTHON, PYTHON_FILES);
+  await run.edit("tests/test_keep.py", "", pythonTest("shop.tax", "tax", 11, 2));
+  await run.check();
+  await run.edit("shop/tax.py", "return n // 5", "return int(n / 5)");
+  const whole = await workspace.gitDiff(run.id);
+  // The process dies while only the tests are in place and one of them is spoiled: nothing after this point runs.
+  let stopped;
+  const paused = new Promise((resolve) => (stopped = resolve));
+  void workspace.withPartialChange(run.id, (file) => file.startsWith("tests/"), async () => {
+    await workspace.reclaimPaths(run.id, ["tests/test_keep.py"]);
+    fs.writeFileSync(path.join(run.ctx.root, "tests/test_keep.py"), "spoiled");
+    stopped();
+    return new Promise(() => {});
+  });
+  await paused;
+  assert.notEqual(await workspace.gitDiff(run.id), whole);
+  await workspace.restoreSetAside(run.id);
+  assert.equal(await workspace.gitDiff(run.id), whole);
+  await workspace.restoreSetAside(run.id);
+  assert.equal(await workspace.gitDiff(run.id), whole, "nothing set aside, nothing to do");
 });

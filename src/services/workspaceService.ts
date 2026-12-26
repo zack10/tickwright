@@ -978,6 +978,32 @@ export const splitDiff = (diff: string) =>
     .filter((part) => part.startsWith("diff --git "))
     .map((text) => ({ file: /^diff --git a\/.+ b\/(.+)$/m.exec(text)?.[1] ?? "", text }));
 
+const setAside = (id: string) => {
+  const git = path.join(workspacePath(id), ".git");
+  return {
+    full: path.join(git, "tickwright-full.diff"),
+    partial: path.join(git, "tickwright-partial.diff"),
+    excluded: path.join(git, "tickwright-exclude"),
+    excludeFile: path.join(git, "info", "exclude"),
+  };
+};
+
+/**
+ * Puts back the change `withPartialChange` set aside, if one is: after its work, and before a run resumes,
+ * since a server that stopped in between left only part of the change, or a spoiled test, in the workspace.
+ */
+export const restoreSetAside = async (id: string) => {
+  const saved = setAside(id);
+  const full = await fs.readFile(saved.full, "utf8").catch(() => undefined);
+  if (full === undefined) return;
+  await fs.mkdir(path.dirname(saved.excludeFile), { recursive: true });
+  await fs.copyFile(saved.excluded, saved.excludeFile);
+  await resetWorkspace(id);
+  if (full) await runDocker(id, [...SAFE_GIT_ARGS, "apply", "--binary", ".git/tickwright-full.diff"]);
+  if ((await gitDiff(id)) !== full) throw new Error("The change did not come back exactly after running tests without it; nothing from this workspace may be published");
+  for (const file of [saved.full, saved.partial, saved.excluded]) await fs.rm(file, { force: true });
+};
+
 /**
  * Runs `work` on the checked-out commit with only the files `keep` accepts
  * of the change applied, then puts the whole change back, and throws if it
@@ -987,25 +1013,18 @@ export const splitDiff = (diff: string) =>
 export const withPartialChange = async <T>(id: string, keep: (file: string) => boolean, work: () => Promise<T>) => {
   const full = await gitDiff(id);
   const partial = splitDiff(full).filter((part) => keep(part.file)).map((part) => part.text).join("");
-  const saved = { full: path.join(workspacePath(id), ".git", "tickwright-full.diff"), partial: path.join(workspacePath(id), ".git", "tickwright-partial.diff") };
-  await fs.writeFile(saved.full, full, "utf8");
+  const saved = setAside(id);
   await fs.writeFile(saved.partial, partial, "utf8");
   // A check run in between hides what it writes from diffs (keepOutputOutOfDiffs). Were a file of the change among
   // them (a cache the agent's own command left), it could be neither cleaned nor put back.
-  const excludeFile = path.join(workspacePath(id), ".git", "info", "exclude");
-  const excluded = await fs.readFile(excludeFile, "utf8").catch(() => "");
-  const restore = async () => {
-    await fs.mkdir(path.dirname(excludeFile), { recursive: true });
-    await fs.writeFile(excludeFile, excluded, "utf8");
-    await resetWorkspace(id);
-    if (full) await runDocker(id, [...SAFE_GIT_ARGS, "apply", "--binary", ".git/tickwright-full.diff"]);
-    if ((await gitDiff(id)) !== full) throw new Error("The change did not come back exactly after running tests without it; nothing from this workspace may be published");
-    await fs.rm(saved.full, { force: true });
-    await fs.rm(saved.partial, { force: true });
-  };
-  await resetWorkspace(id);
+  await fs.writeFile(saved.excluded, await fs.readFile(saved.excludeFile, "utf8").catch(() => ""), "utf8");
+  // Under its own name only once whole: it is what says that a change is set aside.
+  await fs.writeFile(`${saved.full}.new`, full, "utf8");
+  await fs.rename(`${saved.full}.new`, saved.full);
+  const restore = () => restoreSetAside(id);
   let result: T;
   try {
+    await resetWorkspace(id);
     if (partial) await runDocker(id, [...SAFE_GIT_ARGS, "apply", "--binary", ".git/tickwright-partial.diff"]);
     result = await work();
   } catch (error) {
@@ -1264,18 +1283,22 @@ export interface RecordedProof {
   why?: string;
   /** Files that lost lines since they were recorded; the recorded copy was run, and the person compares. */
   altered?: string[];
+  /** Recorded commands that failed on the old code, where another run showed the same files. */
+  ignored?: string[];
 }
 
 /** For the reviewer and the person: what the tests of today's behaviour showed. */
 export const describeRecordedTests = (verification: unknown) => {
   const { recordedTests: proof } = (verification ?? {}) as { recordedTests?: RecordedProof };
   if (!proof) return "";
+  const ignored = proof.ignored?.length ?? 0;
+  const uncounted = ignored ? ` ${ignored} other recorded command${ignored > 1 ? "s" : ""} failed on the old code in a new container and ${ignored > 1 ? "were" : "was"} not counted: ${proof.ignored!.join(", ")}.` : "";
   const note = proof.altered?.length
     ? ` Lines of ${proof.altered.join(", ")} were changed after it first passed (a formatter does this too), so this extra run used the copy from then; the checks ran the file as it is in this change. Compare the two if the test may have become weaker.`
     : "";
   return (proof.proven
     ? `**Tests of what must stay the same:** the tests in ${proof.files.join(", ")}, as they were just before the code changed, passed on the old code and pass with the change. This was an extra run: the checks ran on the whole change, with every test file in it, the ones added later too.`
-    : `**Not shown that results stay the same:** the tests in ${proof.files.join(", ")} were meant to show it, but ${proof.why}. Check by hand what must not change.`) + note;
+    : `**Not shown that results stay the same:** the tests in ${proof.files.join(", ")} were meant to show it, but ${proof.why}. Check by hand what must not change.`) + uncounted + note;
 };
 
 /** What a verification proved, for the PR body: which checks passed, which already failed, and which did not exist. */

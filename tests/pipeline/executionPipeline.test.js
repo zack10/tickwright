@@ -112,6 +112,8 @@ const scriptedReply = (body) => {
       const steps = [
         () => call("edit_file", { path: "src/math.js", oldText: "exports.add", newText: "exports.sum" }),
         () => call("edit_file", { path: "test/keep.test.js", oldText: "", newText: KEEP_TEST }),
+        // d3ed414e: reading the test was recorded as running it, and the change was lost when it failed in a clean container (row 138).
+        () => call("run_command", { command: "echo notes > /tmp/notes; tail -2 test/keep.test.js; cat /tmp/notes" }),
         () => call("run_command", { command: "node --test test/keep.test.js" }),
         () => call("edit_file", { path: "src/math.js", oldText: "exports.add = (a, b) => a - b;", newText: "const combine = (a, b) => a - b;\nexports.add = combine;" }),
         // The first attempt removes the recorded test; the second is refused loosening it, then does so with a shell command.
@@ -885,6 +887,9 @@ test("a ticket goes from the tracker to a completed draft PR through every stage
   assert.deepEqual(sentBack.map((event) => [event.payload.retry, event.payload.why]), [[true, "test/keep.test.js is no longer in the change"]], "a shell command that removes the test is caught");
   const [passedVerification] = await refactorEvents("GRAPH_VERIFICATION_PASSED");
   assert.deepEqual(passedVerification.payload.recordedTests, { files: ["test/keep.test.js"], commands: ["node --test test/keep.test.js"], proven: true, altered: ["test/keep.test.js"] }, "the recorded copy was run on both codes");
+  const reads = await prisma.toolCall.findMany({ where: { attempt: { planTask: { plan: { executionId: refactor.id } } }, name: "run_command", input: { path: ["command"], string_starts_with: "echo notes" } } });
+  assert.equal(reads.length, 2);
+  for (const read of reads) assert.match(JSON.stringify(read.output), /Not recorded as today's behaviour: this still passes when test\/keep\.test\.js holds text that is not code/);
   const edits = await prisma.toolCall.findMany({ where: { attempt: { planTask: { plan: { executionId: refactor.id } } }, name: "edit_file", status: "DENIED" }, orderBy: { createdAt: "asc" } });
   assert.equal(edits.length, 3, "code before the test in both attempts, then loosening the recorded test in the second");
   assert.match(JSON.stringify(edits[0].output), /Record what the code does today/);

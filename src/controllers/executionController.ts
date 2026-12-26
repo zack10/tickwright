@@ -144,7 +144,7 @@ export const getSetupModel = asyncHandler(async (_req: Request, res: Response) =
 });
 
 export const listSetupModels = asyncHandler(async (req: Request, res: Response) => {
-  res.json({ models: await modelsFor(req.body.provider, req.body.apiKey) });
+  res.json({ models: await modelsFor(req.body.provider, req.body.apiKey, req.body.projectId) });
 });
 
 export const saveSetupModel = asyncHandler(async (req: Request, res: Response) => {

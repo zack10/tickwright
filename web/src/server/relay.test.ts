@@ -38,8 +38,8 @@ describe("deciding an approval through the relay", () => {
     expect(seen.at(-1)).toMatchObject({ method: "GET", url: "/api/setup" });
   });
 
-  it("sends a setup change only from the page, and only its three fields", async () => {
-    const change = { provider: "openai", model: "m", apiKey: "k" };
+  it("sends a setup change only from the page, and only its own fields", async () => {
+    const change = { projectId: "p", provider: "openai", model: "m", apiKey: "k" };
     expect((await post("/api/setup/model", JSON.stringify(change))).status).toBe(200);
     expect(JSON.parse(seen.at(-1)!.body)).toEqual(change);
     const before = seen.length;

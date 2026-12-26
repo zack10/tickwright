@@ -1,4 +1,4 @@
-// The model the web setup stores: the agent of the project the setup screens work in, with its key encrypted.
+// The model the web setup stores: the agent of the chosen project, else of the one the setup screens work in, with its key encrypted.
 // Only these three fields can be changed from the page, and a key is never read back.
 import { config } from "../config";
 import prisma from "../db";
@@ -17,27 +17,31 @@ type Config = Record<string, unknown>;
 // The agent's default mode calls tools, so a provider without them cannot run it.
 const usable = () => getProviderRegistry().list().filter((provider) => config.executionAgentMode !== "tool_loop" || provider.supportsTools);
 
-const setupProject = () => prisma.project.findFirst({ where: { name: SETUP_PROJECT }, include: { agents: true }, orderBy: { createdAt: "asc" } });
+const projectFor = async (id?: string) => {
+  const project = await prisma.project.findFirst({ where: id ? { id } : { name: SETUP_PROJECT }, include: { agents: true }, orderBy: { createdAt: "asc" } });
+  if (id && !project) throw AppError.notFound("Project not found");
+  return project;
+};
 
 const storedKey = (agent: { config: unknown } | undefined) => (agent?.config as Config | null)?.apiKey as string | undefined;
 
 export const modelSetting = async () => {
-  const project = await setupProject();
-  const agent = project?.agents[0];
+  // Each project keeps its own agent. One with neither a model nor a repository has nothing to run.
+  const projects = await prisma.project.findMany({
+    where: { OR: [{ name: SETUP_PROJECT }, { agents: { some: {} } }, { repositories: { some: {} } }] },
+    include: { agents: true },
+    orderBy: { createdAt: "asc" },
+  });
   return {
     providers: usable().map(({ key, label }) => ({ key, label })),
-    provider: agent?.provider ?? null,
-    model: agent?.model ?? null,
-    hasKey: Boolean(storedKey(agent)),
-    // Each project keeps its own agent; the screen says so when there are others.
-    otherProjects: await prisma.project.count({ where: { agents: { some: {} }, NOT: { id: project?.id ?? "" } } }),
+    projects: projects.map(({ id, name, agents: [agent] }) => ({ id, name, provider: agent?.provider ?? null, model: agent?.model ?? null, hasKey: Boolean(storedKey(agent)) })),
   };
 };
 
 /** The models a key can use: the given key, else the stored one of the same provider, else the server's. */
-export const modelsFor = async (provider: string, apiKey?: string) => {
+export const modelsFor = async (provider: string, apiKey?: string, projectId?: string) => {
   if (!usable().some((item) => item.key === provider)) throw AppError.badRequest("That provider is not configured on this server, or has no tool calling");
-  const agent = (await setupProject())?.agents[0];
+  const agent = (await projectFor(projectId))?.agents[0];
   const stored = agent?.provider === provider ? storedKey(agent) : undefined;
   try {
     const models = await llm.listModels(provider, apiKey || (stored ? decrypt(stored) : undefined));
@@ -48,9 +52,9 @@ export const modelsFor = async (provider: string, apiKey?: string) => {
   }
 };
 
-export const saveModel = async ({ provider, model, apiKey }: { provider: string; model: string; apiKey?: string }) => {
-  if (!(await modelsFor(provider, apiKey)).includes(model)) throw AppError.badRequest("The provider does not offer that model to this key");
-  const project = (await setupProject()) ?? (await prisma.project.create({ data: { name: SETUP_PROJECT }, include: { agents: true } }));
+export const saveModel = async ({ provider, model, apiKey, projectId }: { provider: string; model: string; apiKey?: string; projectId?: string }) => {
+  if (!(await modelsFor(provider, apiKey, projectId)).includes(model)) throw AppError.badRequest("The provider does not offer that model to this key");
+  const project = (await projectFor(projectId)) ?? (await prisma.project.create({ data: { name: SETUP_PROJECT }, include: { agents: true } }));
   const agent = project.agents[0];
   const next: Config = { ...((agent?.config as Config | null) ?? {}) };
   if (apiKey) next.apiKey = encrypt(apiKey);

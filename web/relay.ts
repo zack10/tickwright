@@ -25,7 +25,7 @@ const READS = [
 const DECISION = new RegExp(`^/api/executions/${ID}/approvals/(plan|publish)$`);
 // What the setup screens change, each with its own fields. A key goes in and is never read back.
 const SETUP: Array<[RegExp, string[]]> = [
-  [/^\/api\/setup\/(model|models)$/, ["provider", "model", "apiKey"]],
+  [/^\/api\/setup\/(model|models)$/, ["provider", "model", "apiKey", "projectId"]],
   [/^\/api\/setup\/github\/app$/, ["code", "appId", "privateKey"]],
   [/^\/api\/setup\/github\/repository$/, ["installationId", "owner", "name"]],
   [/^\/api\/setup\/tickets\/fields$/, ["source", "repositoryId", "values", "replaces"]],

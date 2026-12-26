@@ -77,6 +77,7 @@ main > p.muted { margin: 6px 0 20px; }
 .chip[class*="task-"] { background: color-mix(in srgb, var(--task) 12%, var(--surface)); color: var(--task); }
 .notice { border-radius: 12px; padding: 12px 16px; margin: 0 0 16px; }
 .notice.danger { background: var(--danger-soft); color: var(--danger); }
+.notice.ok { background: var(--ok-soft); color: var(--ok); }
 .notice.warn { background: var(--warn-soft); color: var(--warn); }
 .notice pre { margin: 6px 0 0; max-height: 220px; }
 

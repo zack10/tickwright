@@ -7,6 +7,7 @@ import { decrypt, encrypt } from "../utils/crypto";
 import { describeError } from "../utils/safeError";
 import { LLMService } from "./llm/LLMService";
 import { getProviderRegistry } from "./llm/registry";
+import { startOfUtcDay } from "./llm/usageLedger";
 
 export const SETUP_PROJECT = "default";
 
@@ -25,16 +26,41 @@ const projectFor = async (id?: string) => {
 
 const storedKey = (agent: { config: unknown } | undefined) => (agent?.config as Config | null)?.apiKey as string | undefined;
 
+/** Tokens each project's runs used today (UTC): the usage rows name the run, and the run its project. */
+const tokensToday = async () => {
+  const rows = await prisma.llmUsage.groupBy({ by: ["executionId"], where: { createdAt: { gte: startOfUtcDay() }, executionId: { not: null } }, _sum: { inputTokens: true, outputTokens: true } });
+  const runs = await prisma.execution.findMany({ where: { id: { in: rows.map((row) => row.executionId!) } }, select: { id: true, projectId: true } });
+  const projectOf = new Map(runs.map((run) => [run.id, run.projectId]));
+  const totals = new Map<string, number>();
+  for (const { executionId, _sum } of rows) {
+    const project = projectOf.get(executionId!);
+    if (project) totals.set(project, (totals.get(project) ?? 0) + (_sum.inputTokens ?? 0) + (_sum.outputTokens ?? 0));
+  }
+  return totals;
+};
+
 export const modelSetting = async () => {
   // Each project keeps its own agent. One with neither a model nor a repository has nothing to run.
   const projects = await prisma.project.findMany({
     where: { OR: [{ name: SETUP_PROJECT }, { agents: { some: {} } }, { repositories: { some: {} } }] },
-    include: { agents: true },
+    include: { agents: true, repositories: { select: { name: true }, orderBy: { name: "asc" } } },
     orderBy: { createdAt: "asc" },
   });
+  const { used, limit, resetsAt } = await llm.usageToday();
+  const tokens = await tokensToday();
   return {
     providers: usable().map(({ key, label }) => ({ key, label })),
-    projects: projects.map(({ id, name, agents: [agent] }) => ({ id, name, provider: agent?.provider ?? null, model: agent?.model ?? null, hasKey: Boolean(storedKey(agent)) })),
+    projects: projects.map(({ id, name, repositories, agents: [agent] }) => ({
+      id,
+      name,
+      repositories: repositories.map((repository) => repository.name),
+      provider: agent?.provider ?? null,
+      model: agent?.model ?? null,
+      hasKey: Boolean(storedKey(agent)),
+      tokensToday: tokens.get(id) ?? 0,
+    })),
+    // Set on the server, for all projects together; a run keeps the limit it was created with.
+    limits: { run: config.executionMaxTokens, day: limit, usedToday: used, resetsAt },
   };
 };
 

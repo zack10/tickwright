@@ -11,7 +11,7 @@ A new user starts one command, opens the page and finishes four steps, without e
 | Screen | Route | What it does |
 | --- | --- | --- |
 | Get started | `#/setup` (opens by itself while anything is missing) | The four steps and which are done |
-| Add a model | `#/setup/model` | The project when there are several (each has its own model), provider, API key, check the key, pick a model, daily limit |
+| Add a model | `#/setup/model` | Every project with its model and tokens today, changed in its row (provider, API key, check the key, pick a model); the limits of a run and a day, read only |
 | Connect GitHub | `#/setup/github` | Create the GitHub App, install it, pick repositories |
 | Tickets | `#/setup/tickets` | GitHub Issues or Trello, label, approvers |
 | Repositories | `#/repositories` (new menu item) | Each repository: ticket source, state, environment approval, reconnect |

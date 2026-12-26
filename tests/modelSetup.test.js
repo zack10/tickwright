@@ -7,12 +7,16 @@ const { decrypt, encrypt } = require("../dist/utils/crypto");
 
 let project;
 const sent = [];
-const other = { id: "q", name: "other", agents: [{ id: "b", provider: "openai", model: "old", config: { apiKey: encrypt("other-key") } }] };
+const other = { id: "q", name: "other", repositories: [{ name: "shop" }], agents: [{ id: "b", provider: "openai", model: "old", config: { apiKey: encrypt("other-key") } }] };
 prisma.project.findFirst = async ({ where }) => (where.id ? [other].find((item) => item.id === where.id) : project) ?? null;
 prisma.project.findMany = async () => [project, other].filter(Boolean);
-prisma.project.create = async ({ data }) => (project = { id: "p", ...data, agents: [] });
+prisma.project.create = async ({ data }) => (project = { id: "p", ...data, repositories: [], agents: [] });
 prisma.agent.create = async ({ data }) => project.agents.push({ id: "a", ...data });
 prisma.agent.update = async ({ where, data }) => Object.assign([project, other].flatMap((item) => item.agents).find((agent) => agent.id === where.id), data);
+llm.usageToday = async () => ({ used: 60, limit: 100, resetsAt: new Date(0) });
+// Two runs of "other" and one deleted since.
+prisma.llmUsage.groupBy = async () => [["r1", 10, 5], ["r2", 20, null], ["gone", 7, 7]].map(([executionId, inputTokens, outputTokens]) => ({ executionId, _sum: { inputTokens, outputTokens } }));
+prisma.execution.findMany = async ({ where }) => ["r1", "r2"].filter((id) => where.id.in.includes(id)).map((id) => ({ id, projectId: "q" }));
 llm.listModels = async (provider, key) => {
   sent.push([provider, key]);
   return [{ name: `${provider}-model` }];
@@ -20,12 +24,13 @@ llm.listModels = async (provider, key) => {
 
 test("saving a model stores its key encrypted, keeps it for the same provider only, and never returns it", async () => {
   const saved = await saveModel({ provider: "openai", model: "openai-model", apiKey: "first-key" });
-  const { providers, projects } = saved;
+  const { providers, projects, limits } = saved;
   assert.ok(providers.some((item) => item.key === "openai"));
   assert.deepStrictEqual(projects, [
-    { id: "p", name: "default", provider: "openai", model: "openai-model", hasKey: true },
-    { id: "q", name: "other", provider: "openai", model: "old", hasKey: true },
+    { id: "p", name: "default", repositories: [], provider: "openai", model: "openai-model", hasKey: true, tokensToday: 0 },
+    { id: "q", name: "other", repositories: ["shop"], provider: "openai", model: "old", hasKey: true, tokensToday: 35 },
   ]);
+  assert.deepStrictEqual([limits.day, limits.usedToday, limits.run > 0], [100, 60, true]);
   assert.equal(project.name, "default");
   assert.equal(decrypt(project.agents[0].config.apiKey), "first-key");
 

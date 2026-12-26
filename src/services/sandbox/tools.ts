@@ -28,6 +28,8 @@ export interface ToolContext {
   runCommand: (command: string, timeoutMs: number) => Promise<SandboxResult>;
   /** Gives repository-relative paths a container wrote as root back to this process; false if none can be. */
   reclaimPaths?: (paths: string[]) => Promise<boolean>;
+  /** Runs `work` on the change, then puts the change back exactly as it was before it. */
+  asItIsNow?: <T>(work: () => Promise<T>) => Promise<T>;
   /** Whether a repository-relative path is a test file, per the toolchain. */
   isTestFile: (file: string) => boolean;
   /** Whether a file is tracked at the base commit; new files are not "existing" tests. */
@@ -205,7 +207,7 @@ export const agentTestCheck = (reproduction: Pick<Reproduction, "command">) =>
     : undefined;
 
 /** Whether a command names a file, by path or by file name without its extension. */
-const namesFile = (file: string, command: string) =>
+export const namesFile = (file: string, command: string) =>
   command.includes(file) || command.includes(path.posix.basename(file).replace(/\.[^.]*$/, ""));
 
 /**
@@ -1051,7 +1053,7 @@ const linesAdded = async (ctx: ToolContext, file: string) => {
  * shortcut: a command can name a test file and pass without running it (`cat`); verification repeats it, and the
  * reviewer reads the command. Reading the test runner's output would need a rule per language.
  */
-const noteBehaviour = async (ctx: ToolContext, result: SandboxResult, ran: { command?: string; check?: string }) => {
+const noteBehaviour = async (ctx: ToolContext, result: SandboxResult, ran: { command?: string; check?: string }, again: () => Promise<SandboxResult>) => {
   const { behaviour } = ctx;
   if (!behaviour || behaviour.open || ctx.reproduction.skipped || result.timedOut) return "";
   const testFiles = (await ctx.changedTestFiles?.()) ?? [];
@@ -1081,6 +1083,10 @@ const noteBehaviour = async (ctx: ToolContext, result: SandboxResult, ran: { com
   const files = ran.command === undefined ? added : added.filter((file) => namesFile(file, ran.command as string));
   if (!files.length)
     return behaviour.recorded ? "" : "\n[Not recorded as today's behaviour: this command does not name the test file you added to. Use one that does, or run_check.]";
+  if (await passesSpoiled(ctx, files, again))
+    return behaviour.recorded
+      ? ""
+      : `\n[Not recorded as today's behaviour: this still passes when ${files.join(", ")} holds text that is not code, so it does not show that your tests pass. Run them with a command that names the file and exits with an error when a test fails: nothing after the tests that hides their exit code, such as "; tail".]`;
   const kept = behaviour.recorded ?? { files: {}, beside: {}, commands: [], checks: [] };
   // A deleted test file is in the change too, and has no text.
   const text = (file: string) => (fs.existsSync(path.join(ctx.root, file)) ? fs.readFileSync(path.join(ctx.root, file), "utf8") : undefined);
@@ -1090,6 +1096,24 @@ const noteBehaviour = async (ctx: ToolContext, result: SandboxResult, ran: { com
   if (ran.check !== undefined && !kept.checks.includes(ran.check)) kept.checks.push(ran.check);
   behaviour.recorded = kept;
   return `\n[Recorded: ${files.join(", ")} passes on the code as it is now, so you can change the code. Verification runs it again on the old code and on your change, each in a new container with only the repository's files, and it must pass on both.]`;
+};
+
+/**
+ * Whether a run still passes when the tests it should run are not code: it read the file (`tail`), hid the tests' exit
+ * code (`; tail log`) or left the file out. d3ed414e: such a command was recorded, failed in verification's container,
+ * and a finished change was deleted for it. A command that writes the file itself cannot be judged this way.
+ */
+const SPOILED = '@@ this is not code @@ ((( "\n';
+const passesSpoiled = async (ctx: ToolContext, files: string[], again: () => Promise<SandboxResult>) => {
+  const present = files.map((file) => path.join(ctx.root, file)).filter((file) => fs.existsSync(file));
+  if (!ctx.asItIsNow || !present.length) return false;
+  return ctx.asItIsNow(async () => {
+    await ctx.reclaimPaths?.(files.filter((file) => fs.existsSync(path.join(ctx.root, file))));
+    for (const file of present) fs.writeFileSync(file, SPOILED);
+    const result = await again();
+    const judged = present.every((file) => fs.existsSync(file) && fs.readFileSync(file, "utf8") === SPOILED);
+    return judged && result.exitCode === 0 && !result.timedOut;
+  });
 };
 
 /** A failing run after a new test was written opens the gate; says so in the output. A timeout shows nothing. */
@@ -1253,7 +1277,7 @@ const runCheck = async (ctx: ToolContext, args: z.infer<typeof ARGS.run_check>) 
   const before = ctx.failingBefore?.[args.check];
   const note =
     noteReproduction(ctx, result) +
-    (await noteBehaviour(ctx, result, { check: args.check })) +
+    (await noteBehaviour(ctx, result, { check: args.check }, () => ctx.runCheck(args.check))) +
     (before === undefined
       ? ""
       : `\n[This check already failed before your change, on the unmodified code. Only failures that were not there before come from your change. The end of that earlier output:]\n${before.slice(-1500)}`);
@@ -1276,7 +1300,7 @@ const runCommand = async (ctx: ToolContext, args: z.infer<typeof ARGS.run_comman
     return failed(`Invalid arguments for run_command: timeoutSeconds must be at most ${most}.`);
   const timeoutMs = (args.timeoutSeconds ?? most) * 1000;
   const result = await ctx.runCommand(args.command, timeoutMs);
-  const note = noteReproduction(ctx, result, args.command) + (await noteBehaviour(ctx, result, { command: args.command }));
+  const note = noteReproduction(ctx, result, args.command) + (await noteBehaviour(ctx, result, { command: args.command }, () => ctx.runCommand(args.command, timeoutMs)));
   const passed = result.exitCode === 0 && !result.timedOut;
   ctx.reproduction.lastPassed = passed ? args.command : undefined;
   if (passed) ctx.reproduction.passed = [...(ctx.reproduction.passed ?? []).filter((command) => command !== args.command), args.command];

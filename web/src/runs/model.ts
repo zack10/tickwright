@@ -183,6 +183,9 @@ const TITLES: Record<string, string> = {
   GRAPH_FINDINGS_ANSWERED: "Findings answered",
   GRAPH_FINDING_TESTS_UNPROVEN: "Finding tests did not prove the fix",
   GRAPH_TEST_CHANGE_UNPROVEN: "Changed tests did not fail on the old code",
+  GRAPH_RECORDED_TESTS_UNPROVEN: "Not shown that the old behaviour stayed the same",
+  TICKET_EDITED_DURING_CHANGE: "Ticket edited while the change was being built",
+  TICKET_EDITED_AFTER_PULL_REQUEST: "Ticket edited after the pull request opened",
 };
 
 const SETUP = new Set(["GRAPH_TOOLCHAIN_RESOLVED", "GRAPH_ENVIRONMENT_DISCOVERED", "GRAPH_SETUP_FALLBACK", "GRAPH_DEPENDENCIES_INSTALLED", "GRAPH_CONTEXT_LOADED"]);

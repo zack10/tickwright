@@ -35,7 +35,8 @@ const prove = async (t, { now = { "spec/keep": "a\nb\n", "spec/list": "keep\n" }
     verifyWorkspace: async (_id, _toolchain, { run }) => {
       for (const file of Object.keys(record.files)) seen.files[`${seen.onOldCode ? "old" : "new"} ${file}`] = fs.readFileSync(path.join(root, file), "utf8");
       seen.ran.push(...run.map((check) => `${seen.onOldCode ? "old" : "new"}: ${check.name}`));
-      return { results: run.map(({ name: script }) => ({ script, passed: seen.onOldCode ? oldCode : again, output: "expected 1, got 2" })) };
+      const passes = (script) => (seen.onOldCode ? (typeof oldCode === "function" ? oldCode(script) : oldCode) : again);
+      return { results: run.map(({ name: script }) => ({ script, passed: passes(script), output: "expected 1, got 2" })) };
     },
   })) t.mock.method(workspace, name, fake);
   const result = await proveRecordedTests("recorded-tests-unit", { image: "i" }, record, [{ script: NAME, passed: withChange, output: "" }], [{ name: "all", command: ["all"] }], [], null, {}, async () => {});
@@ -63,10 +64,31 @@ test("a recorded test that failed once with the change and passes when run again
 
 test("a recorded test that fails on the old code too shows nothing, and is no fault of the change", async (t) => {
   for (const withChange of [true, false]) {
-    const { proof, broken } = await prove(t, { withChange, oldCode: false });
-    assert.equal(broken, undefined);
+    const { proof, broken, removed } = await prove(t, { withChange, oldCode: false });
+    assert.deepEqual([broken, removed], [undefined, undefined], "so the change is not sent back for it");
     assert.match(proof.why, /^on the code before the change, in a new container, this fails: agent's test/);
   }
+});
+
+// d3ed414e, 2026-12-26: one command that only worked in the agent's sandbox outweighed the check that proved the change.
+test("a recorded command that fails on the old code does not cancel another run that shows the same tests", async (t) => {
+  const { proof, broken } = await prove(t, { record: recorded({ checks: ["all"] }), oldCode: (script) => script === "all" });
+  assert.deepEqual([proof.proven, proof.why, broken, proof.ignored], [true, undefined, undefined, [NAME]]);
+  assert.match(workspace.describeRecordedTests({ recordedTests: proof }), /1 other recorded command failed on the old code in a new container and was not counted/);
+});
+
+test("a recorded test file that no counted run covers is named, whatever the other files show", async (t) => {
+  const record = recorded({ files: { "spec/keep": "a\nb\n", "spec/other": "c\n" }, commands: [COMMAND, "runner spec/other"] });
+  const { proof } = await prove(t, { now: { "spec/keep": "a\nb\n", "spec/other": "c\n", "spec/list": "keep\n" }, record, oldCode: (script) => script === NAME });
+  assert.equal(proof.proven, false);
+  assert.match(proof.why, /fails: agent's test \(runner spec\/other\)/);
+  assert.deepEqual(proof.files, ["spec/other"]);
+});
+
+test("a changed result is still caught beside a command that shows nothing", async (t) => {
+  const record = recorded({ commands: [COMMAND, "runner spec/keep /tmp/x"] });
+  const { broken } = await prove(t, { record, withChange: false, oldCode: (script) => script === NAME });
+  assert.match(broken, /passes on the old code and fails with your change/);
 });
 
 // go/06, 2026-12-22: gofmt re-spaced the recorded test and 3 of 10 correct runs were sent back.
@@ -85,7 +107,8 @@ test("loosening a recorded test hides nothing: its recorded copy still fails on 
 });
 
 test("a recorded test file that is gone from the change proves nothing", async (t) => {
-  const { proof, seen } = await prove(t, { now: { "spec/list": "keep\n" } });
+  const { proof, removed, seen } = await prove(t, { now: { "spec/list": "keep\n" } });
+  assert.equal(removed, true, "the agent took it out, so the change is sent back");
   assert.match(proof.why, /spec\/keep is no longer in the change/);
   assert.deepEqual(seen.ran, []);
   assert.deepEqual(alteredRecords(recorded(), { "spec/keep": "a\nnew\nb\n" }), [], "added lines alter nothing");

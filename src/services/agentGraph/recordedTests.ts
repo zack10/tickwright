@@ -1,6 +1,6 @@
 import fs from "node:fs/promises";
 import path from "node:path";
-import { RecordedTests, agentTestCheck } from "../sandbox/tools";
+import { RecordedTests, agentTestCheck, namesFile } from "../sandbox/tools";
 import { Toolchain } from "../toolchain";
 import { ProgressReporter, RecordedProof, prepareVerification, reclaimPaths, verifyWorkspace, withPartialChange, workspacePath } from "../workspaceService";
 import { describeFailedCheck } from "./failedCheck";
@@ -34,7 +34,9 @@ export const describeBrokenRecord = (script: string, output: string) =>
 /**
  * Runs the tests of today's behaviour on the old code, exactly as they were when they were recorded,
  * after verification ran them with the change (limitation 19). `broken` is a result the change
- * altered; a proof that is not `proven` says nothing about the change, only that the tests show nothing.
+ * altered, `removed` that the agent took its own tests out; a proof that is not `proven` says nothing about the change, only that the tests show nothing.
+ * Every recorded file needs one run that passes on both codes; a command that fails on the old code cancels no
+ * other run (d3ed414e: `sed <notes in /tmp>; tail <test file>` outweighed the project's own check).
  */
 export const proveRecordedTests = async (
   executionId: string,
@@ -46,7 +48,7 @@ export const proveRecordedTests = async (
   policy: RepositoryPolicy | null,
   secrets: Record<string, string>,
   report: ProgressReporter,
-): Promise<{ proof?: RecordedProof; broken?: string }> => {
+): Promise<{ proof?: RecordedProof; broken?: string; removed?: boolean }> => {
   if (!recorded) return {};
   const files = Object.keys(recorded.files);
   const root = workspacePath(executionId);
@@ -56,7 +58,7 @@ export const proveRecordedTests = async (
   const proof = (why?: string): { proof: RecordedProof } => ({ proof: { files, commands: [...recorded.commands, ...recorded.checks], proven: !why, ...(why ? { why } : {}), ...(altered.length ? { altered } : {}) } });
   // Not put back beside the change: a renamed copy may define the same tests twice, which stops some projects from building.
   const gone = files.filter((file) => now[file] === undefined);
-  if (gone.length) return proof(`${gone.join(", ")} is no longer in the change`);
+  if (gone.length) return { ...proof(`${gone.join(", ")} is no longer in the change`), removed: true };
   altered = alteredRecords(recorded, now);
 
   const putBack = async (changed: string[], contents: Record<string, string>) => {
@@ -95,8 +97,13 @@ export const proveRecordedTests = async (
   const passedBefore = (script: string) => onOldCode.some((result) => result.script === script && result.passed);
   const broken = stillFailing.find((result) => passedBefore(result.script));
   if (broken) return { ...proof("the change alters a result they check"), broken: describeBrokenRecord(broken.script, broken.output) };
-  const unshown = onOldCode.filter((result) => !result.passed);
-  if (unshown.length)
-    return proof(`on the code before the change, in a new container, this fails: ${unshown.map((result) => result.script).join(", ")}`);
-  return proof();
+  const ignored = onOldCode.filter((result) => !result.passed).map((result) => result.script);
+  const shows = (file: string) =>
+    recorded.checks.some(passedBefore) || recorded.commands.some((command, index) => namesFile(file, command) && passedBefore(commands[index].name));
+  const unshown = files.filter((file) => !shows(file));
+  if (unshown.length) {
+    const { proof: missing } = proof(`on the code before the change, in a new container, this fails: ${ignored.join(", ")}`);
+    return { proof: { ...missing, files: unshown } };
+  }
+  return ignored.length ? { proof: { ...proof().proof, ignored } } : proof();
 };

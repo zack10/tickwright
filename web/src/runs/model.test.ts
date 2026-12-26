@@ -1,5 +1,5 @@
 // All data here is made up: the repository is public, and real runs hold other projects' tickets and code.
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import { all, createLowlight } from "lowlight";
 import { describe, expect, it } from "vitest";
 import { decisionOf, refusal } from "../../relay";
@@ -9,6 +9,18 @@ import { answersState, buildLabels, buildSteps, byTicket, callOutcome, canRetry,
 const at = (second: number) => `2026-01-01T00:00:${String(second).padStart(2, "0")}.000Z`;
 const event = (sequence: number, type: string, payload: Record<string, unknown> = {}): RunEvent => ({ sequence, type, payload, createdAt: at(sequence) });
 const call = (over: Partial<ToolCall>): ToolCall => ({ id: "c", attemptId: "one", name: "run_command", status: "COMPLETED", input: {}, output: "", truncated: false, createdAt: at(0), ...over });
+
+describe("a run's events", () => {
+  // GRAPH_RECORDED_TESTS_UNPROVEN was shown as its code name (2026-12-26).
+  it("every event the server writes has words, not its code name", () => {
+    const src = new URL("../../../src/services/", import.meta.url);
+    const code = (readdirSync(src, { recursive: true }) as string[]).filter((file) => file.endsWith(".ts")).map((file) => readFileSync(new URL(file.replaceAll("\\", "/"), src), "utf8")).join("\n");
+    const types = new Set([...code.matchAll(/\b(?:graphEvent|appendEvent|event)\(\s*[^;"]*?(?:"([A-Z]+(?:_[A-Z]+)+)"(?: : "([A-Z_]+)")?)/g)].flatMap(([, one, other]) => (other ? [one, other] : [one])));
+    for (const type of ["GRAPH_RECORDED_TESTS_UNPROVEN", "TICKET_EDITED_DURING_CHANGE", "PLAN_WRITTEN"]) expect(types).toContain(type);
+    const unnamed = [...types].filter((type) => buildSteps({ events: [event(1, type)], plans: [], status: "RUNNING" }, []).some((group) => group.steps.some((step) => step.label === type)));
+    expect(unnamed).toEqual([]);
+  });
+});
 
 describe("the relay", () => {
   const id = "00000000-0000-4000-8000-000000000000";

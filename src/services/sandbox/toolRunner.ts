@@ -3,7 +3,7 @@ import { RepositoryPolicy, lockedPaths, opensToPlan, testChangesOf } from "../ag
 import { ToolCall, ToolDefinition } from "../llm/types";
 import { Toolchain, isTestFile, selectChecks } from "../toolchain";
 import { testSecretsOf } from "../setupSecrets";
-import { baseFileContent, changedFiles, changedLines, execInSandbox, keepOutputOutOfDiffs, reclaimPaths, removeStaleCopies, trackedFiles, workspacePath } from "../workspaceService";
+import { baseFileContent, changedFiles, changedLines, execInSandbox, keepOutputOutOfDiffs, reclaimPaths, removeStaleCopies, trackedFiles, withPartialChange, workspacePath } from "../workspaceService";
 import { CHECK_TIMEOUT_MS, ToolContext, ToolOutcome, ToolStatus, executeTool } from "./tools";
 
 // Stored output is capped; the full output already went to the model.
@@ -130,6 +130,7 @@ export const executionToolContext = async (
       return execInSandbox(executionId, ["sh", "-c", command], timeoutMs, secrets);
     },
     reclaimPaths: (paths) => reclaimPaths(executionId, paths),
+    asItIsNow: (work) => withPartialChange(executionId, () => true, work),
     isTestFile: (file) => isTestFile(toolchain, file),
     isBaseFile: (file) => lockedFiles.has(file),
     baseContent: (file) => baseFileContent(executionId, file, lockedAt),

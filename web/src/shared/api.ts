@@ -32,6 +32,9 @@ export const decide = async (executionId: string, type: "plan" | "publish", deci
   await send(`/api/executions/${executionId}/approvals/${type}`, decision);
 };
 
+/** Plans a ticket again after its run failed or was blocked; answers the new run. */
+export const retryRun = (executionId: string) => send<{ id: string }>(`/api/executions/${executionId}/retry`, {});
+
 /**
  * The last answer for `key`, kept while the next one is read: turning a page must not blank the screen.
  * A new key (another repository, another period) starts from nothing.

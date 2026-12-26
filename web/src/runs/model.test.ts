@@ -4,7 +4,7 @@ import { all, createLowlight } from "lowlight";
 import { describe, expect, it } from "vitest";
 import { decisionOf, refusal } from "../../relay";
 import { colour, languageOf } from "./highlight";
-import { buildLabels, buildSteps, byTicket, callOutcome, callsSummary, criteriaOf, describeCall, editLines, exampleOf, joinFeedback, layOut, MAX_ATTEMPTS, outcomeInfo, parseDiff, pendingApproval, planParts, planRequests, pullRequestUrl, readLines, reviewOf, riskTone, RunEvent, RunRow, runStatus, shortBuild, statusInfo, summaryMark, summaryOpen, taskHelp, taskOf, taskTone, ToolCall, verdictOf, withoutSharedIndent } from "./model";
+import { buildLabels, buildSteps, byTicket, callOutcome, canRetry, callsSummary, criteriaOf, describeCall, editLines, exampleOf, joinFeedback, layOut, MAX_ATTEMPTS, outcomeInfo, parseDiff, pendingApproval, planParts, planRequests, pullRequestUrl, readLines, reviewOf, riskTone, RunEvent, RunRow, runStatus, shortBuild, statusInfo, summaryMark, summaryOpen, taskHelp, taskOf, taskTone, ToolCall, verdictOf, withoutSharedIndent } from "./model";
 
 const at = (second: number) => `2026-01-01T00:00:${String(second).padStart(2, "0")}.000Z`;
 const event = (sequence: number, type: string, payload: Record<string, unknown> = {}): RunEvent => ({ sequence, type, payload, createdAt: at(sequence) });
@@ -41,11 +41,12 @@ describe("the relay", () => {
     ])
       expect(refusal("GET", url, "localhost:5180")?.status).toBe(404);
   });
-  it("refuses every write except deciding an approval", () => {
+  it("refuses every write to a run except deciding an approval and retrying it", () => {
     for (const method of ["POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS", undefined])
       expect(refusal(method, "/api/executions", "127.0.0.1:5180")?.status).toBe(405);
     for (const method of ["PUT", "PATCH", "DELETE"]) expect(refusal(method, `/api/executions/${id}/approvals/plan`, "localhost:5180", "http://localhost:5180", "application/json")?.status).toBe(405);
-    for (const url of [`/api/executions/${id}/cancel`, `/api/executions/${id}/retry`, `/api/executions/${id}/approvals/other`, `/api/executions/${id}/approvals/plan/x`, "/api/integrations"])
+    for (const url of [`/api/executions/${id}/retry`, `/api/executions/${id}/retry/x`]) expect(refusal("POST", url, "localhost:5180", "http://localhost:5180", "application/json")?.status).toBe(url.endsWith("retry") ? undefined : 405);
+    for (const url of [`/api/executions/${id}/cancel`, `/api/executions/${id}/approvals/other`, `/api/executions/${id}/approvals/plan/x`, "/api/integrations"])
       expect(refusal("POST", url, "localhost:5180", "http://localhost:5180", "application/json")?.status).toBe(405);
   });
   it("passes a decision only from this page, as JSON", () => {
@@ -443,6 +444,17 @@ describe("the collapsed summary", () => {
     expect(summaryOpen("plan-2", "plan-1", false)).toBe(true);
     expect(summaryOpen(null, "plan-1", false)).toBe(false);
     expect(summaryOpen(null, "plan-1", true)).toBe(true);
+  });
+  it("offers a retry only on a ticket's newest run that failed or was blocked, never on one a person stopped", () => {
+    const row = (id: string, status: string, second: number, parentExecutionId: string | null = null): RunRow => ({ id, workItemId: "w", status, ticketTitle: null, parentExecutionId, createdAt: at(second), updatedAt: at(second) });
+    const failed = row("a", "FAILED", 1);
+    expect(canRetry(failed, [failed])).toBe(true);
+    expect(canRetry({ ...failed, status: "BLOCKED" }, [failed])).toBe(true);
+    expect(canRetry({ ...failed, status: "CANCELED" }, [failed])).toBe(false);
+    expect(canRetry(failed, [row("b", "PLANNING", 2), failed])).toBe(false);
+    expect(canRetry(row("r", "FAILED", 3, "a"), [failed])).toBe(false);
+    // Until the ticket's runs are read, nothing says it is the newest.
+    expect(canRetry(failed, [])).toBe(false);
   });
   it("says that something waits before anything else, and never that checks passed when one failed or none ran", () => {
     const mark = (status: string, checks: boolean[] = []) => summaryMark(runStatus({ status, events: [] }), checks.map((passed) => ({ passed }))).label;

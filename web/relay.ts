@@ -1,5 +1,5 @@
 // The only way the page reaches the API. The token stays in this Node process. The page reads, and
-// it makes two kinds of change: deciding an approval, and the setup screens' model, GitHub, tickets and environment approval. Nothing
+// it makes three kinds of change: deciding an approval, retrying a failed run, and the setup screens' model, GitHub, tickets and environment approval. Nothing
 // else is passed on, even if its code tries.
 import type { IncomingMessage, ServerResponse } from "node:http";
 
@@ -35,6 +35,8 @@ const SETUP: Array<[RegExp, string[]]> = [
   [/^\/api\/setup\/tickets\/edit$/, ["id"]],
   [/^\/api\/setup\/repositories\/people$/, ["repositoryId"]],
   [/^\/api\/setup\/repositories\/reviewers$/, ["repositoryId", "reviewers", "reviewBots"]],
+  // Retrying a failed or blocked run: nothing is sent with it.
+  [new RegExp(`^/api/executions/${ID}/retry$`), []],
   // Approving the environment a run proposed: only the hash of what the page showed.
   [/^\/api\/repositories\/[0-9a-f-]{36}\/environment\/approve$/, ["proposalHash"]],
 ];

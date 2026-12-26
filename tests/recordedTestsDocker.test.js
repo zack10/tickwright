@@ -241,7 +241,8 @@ test("a change set aside when the server stopped is put back before the run cont
   // The process dies while only the tests are in place and one of them is spoiled: nothing after this point runs.
   let stopped;
   const paused = new Promise((resolve) => (stopped = resolve));
-  void workspace.withPartialChange(run.id, (file) => file.startsWith("tests/"), () => {
+  void workspace.withPartialChange(run.id, (file) => file.startsWith("tests/"), async () => {
+    await workspace.reclaimPaths(run.id, ["tests/test_keep.py"]);
     fs.writeFileSync(path.join(run.ctx.root, "tests/test_keep.py"), "spoiled");
     stopped();
     return new Promise(() => {});

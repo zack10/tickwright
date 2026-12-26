@@ -9,6 +9,7 @@ import { StoredProposal } from "../services/toolchain/discovery";
 import {
   cancelExecution,
   createExecution,
+  approvePlan,
   decideApproval,
   requestChangeRevision,
   requestPlanRevision,
@@ -407,6 +408,10 @@ export const approve = asyncHandler(async (req: Request, res: Response) => {
     // A change revised: a round's is made again by a new round, a first change goes back to planning.
     const revise = req.params.type === "plan" ? requestPlanRevision : requestChangeRevision;
     res.json(await revise(req.params.id, req.body.snapshotHash, config.apiAuthActor, req.body.comment));
+    return;
+  }
+  if (req.params.type === "plan" && req.body.approved) {
+    res.json(await approvePlan(req.params.id, req.body.snapshotHash, config.apiAuthActor, req.body.comment, req.body.answers));
     return;
   }
   res.json(

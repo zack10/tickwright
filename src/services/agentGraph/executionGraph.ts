@@ -215,6 +215,10 @@ const ExecutionGraphState = Annotation.Root({
   recordedTests: Annotation<RecordedTests | null>({ reducer: (_old, value) => value, default: () => null }),
   // What the attempt compared with the old version, when its approved lines changed a dependency.
   comparisons: Annotation<Comparisons | null>({ reducer: (_old, value) => value, default: () => null }),
+  /** What the ticket demands and the agent says this change does not meet; the person accepts it or not (row 136). */
+  unmet: Annotation<string[]>({ reducer: (_old, value) => value, default: () => [] }),
+  /** The agent ended "blocked" and left a change: it is checked and shown, but not tried again. */
+  gaveUp: Annotation<boolean>({ reducer: (_old, value) => value, default: () => false }),
   // Attempts that finished "done" without changing a file, and the last one's summary: when every attempt did, a round answers instead of blocking (row 106).
   unchangedFinishes: Annotation<number>({ reducer: (_current, update) => update, default: () => 0 }),
   unchangedSummary: Annotation<string>({ reducer: (_current, update) => update, default: () => "" }),
@@ -246,7 +250,7 @@ const positive = (value: unknown, fallback: number) =>
     : fallback;
 
 const canRetry = (state: typeof ExecutionGraphState.State) =>
-  state.attemptNumber < MAX_ATTEMPTS;
+  state.attemptNumber < MAX_ATTEMPTS && !state.gaveUp;
 
 /** An unapproved environment the run uses, for the PR body. */
 export interface ProposedEnvironment {
@@ -916,7 +920,10 @@ const agentLoop = async (state: GraphState): Promise<typeof ExecutionGraphState.
   let unchanged = {};
   const recordedTests = ctx.behaviour?.recorded ?? null;
   const comparisons = ctx.oldVersion ? { made: ctx.oldVersion.made, notNeeded: ctx.oldVersion.notNeeded } : null;
-  if (outcome.stopReason === "done") {
+  // Giving up with changed code used to delete it, however near it was (725cdd76, 80 of 81 files right). Only a test left behind is no change to show.
+  const gaveUp = outcome.stopReason === "blocked" && changed.some((file) => !isTestFile(toolchain, file));
+  const unmet = outcome.notMet?.length ? outcome.notMet : gaveUp ? [outcome.summary] : [];
+  if (outcome.stopReason === "done" || gaveUp) {
     // Every finding answered and none needed a change: the answers are the round's result.
     if (!changed.length && onlyAnswers(ctx.findings)) {
       await prisma.taskAttempt.update({ where: { id: attempt.id }, data: { status: "COMPLETED", completedAt: new Date() } });
@@ -928,7 +935,8 @@ const agentLoop = async (state: GraphState): Promise<typeof ExecutionGraphState.
       const reproduction =
         describeReproduction(ctx.reproduction, codeChanged) +
         describeBehaviour(ctx, codeChanged) +
-        (ctx.cases.report ? `\n${ctx.cases.report}` : "");
+        (ctx.cases.report ? `\n${ctx.cases.report}` : "") +
+        describeUnmetForReviewer(unmet);
       // Continuing from kept changes, the command that showed the problem may be the last attempt's.
       const reproductionCommand = ctx.reproduction.command ?? (state.keepChanges ? state.reproductionCommand : "");
       const testFiles = changed.filter((file) => isTestFile(toolchain, file));
@@ -938,7 +946,7 @@ const agentLoop = async (state: GraphState): Promise<typeof ExecutionGraphState.
           ...otherTestCommands(ctx.reproduction.passed, testFiles, reproductionCommand, changed.filter((file) => !testFiles.includes(file))),
         ]),
       ].filter((command) => command !== reproductionCommand);
-      return { attemptNumber, attemptId: attempt.id, attemptLog, keepChanges, reproduction, reproductionCommand, testCommands, recordedTests, comparisons, route: "implemented" as GraphRoute };
+      return { attemptNumber, attemptId: attempt.id, attemptLog, keepChanges, reproduction, reproductionCommand, testCommands, recordedTests, comparisons, unmet, gaveUp, route: "implemented" as GraphRoute };
     }
     failure = `The agent called finish without changing any files: ${outcome.summary}`;
     unchanged = { unchangedFinishes: state.unchangedFinishes + 1, unchangedSummary: outcome.summary };
@@ -965,6 +973,8 @@ const agentLoop = async (state: GraphState): Promise<typeof ExecutionGraphState.
     comparisons: keepChanges ? comparisons : null,
     attemptLog,
     keepChanges,
+    unmet: [],
+    gaveUp: false,
     ...unchanged,
     route: (final ? "blocked" : "retry") as GraphRoute,
   };
@@ -1216,7 +1226,7 @@ const verifyChange = async (state: typeof ExecutionGraphState.State) => {
     return {
       lastFailure,
       verification,
-      route: state.attemptNumber < MAX_ATTEMPTS ? "retry" : "blocked",
+      route: canRetry(state) ? "retry" : "blocked",
     };
   }
 
@@ -1233,7 +1243,7 @@ const verifyChange = async (state: typeof ExecutionGraphState.State) => {
   );
   if (recorded.proof && !recorded.proof.proven) {
     // Tests that show nothing go to the person on the last attempt; a result the change altered blocks, as a failed check does.
-    const retry = state.attemptNumber < MAX_ATTEMPTS;
+    const retry = canRetry(state);
     await graphEvent(state.executionId, "GRAPH_RECORDED_TESTS_UNPROVEN", {
       attemptId: state.attemptId,
       attemptNumber: state.attemptNumber,
@@ -1261,7 +1271,7 @@ const verifyChange = async (state: typeof ExecutionGraphState.State) => {
   );
   if (unproven.length) {
     const lastFailure = describeUnprovenFindings(unproven);
-    const retry = state.attemptNumber < MAX_ATTEMPTS;
+    const retry = canRetry(state);
     await graphEvent(state.executionId, "GRAPH_FINDING_TESTS_UNPROVEN", {
       attemptId: state.attemptId,
       attemptNumber: state.attemptNumber,
@@ -1295,7 +1305,7 @@ const verifyChange = async (state: typeof ExecutionGraphState.State) => {
     Boolean(execution.parentExecutionId),
   );
   if (tests.rejected.length) {
-    const retry = state.attemptNumber < MAX_ATTEMPTS;
+    const retry = canRetry(state);
     await graphEvent(state.executionId, "GRAPH_TEST_CHANGE_UNPROVEN", {
       attemptId: state.attemptId,
       attemptNumber: state.attemptNumber,
@@ -1522,6 +1532,12 @@ export const describeChecksRun = (verification: unknown, checks: Record<string, 
   ].join("\n");
 };
 
+/** The gap as the reviewer reads it: a claim to check, and no reason to pass anything else. */
+export const describeUnmetForReviewer = (unmet: string[]) =>
+  unmet.length
+    ? `\nThe agent says this change does not fully meet the ticket (its claim, not proof):\n${unmet.map((gap) => `- ${gap}`).join("\n")}\nA person decides whether to accept that. Judge the change as always, and when a gap could be met or is described wrongly, say so as an issue.`
+    : "";
+
 const comparisonsOf = (verification: unknown) => (verification as { comparisons?: ComparisonResult[] } | undefined)?.comparisons ?? [];
 
 const reviewDiff = async (state: typeof ExecutionGraphState.State) => {
@@ -1575,7 +1591,8 @@ const reviewDiff = async (state: typeof ExecutionGraphState.State) => {
       summary: String(parsed.summary ?? "Diff reviewer approved the change."),
     };
   }
-  const outcome = reviewOutcome(review, canRetry(state));
+  // Another attempt would drop the change and meet the same limit: the person decides, with the reviewer's objections beside it.
+  const outcome = reviewOutcome(review, canRetry(state) && !state.unmet.length);
   if (!review.approved) {
     const issues = review.issues.length ? review.issues : [review.summary];
     if (outcome.route === "retry")
@@ -1613,7 +1630,7 @@ const blockExecution = async (state: typeof ExecutionGraphState.State) => {
     where: { id: state.executionId, status: { not: "CANCELED" } },
     data: {
       status: "BLOCKED",
-      lastError: state.lastFailure,
+      lastError: state.gaveUp ? `${LOOP_FAILURES.blocked}: ${state.unmet.join("\n")}\n\nIts change was not kept, because it did not pass:\n${state.lastFailure}` : state.lastFailure,
       completedAt: new Date(),
     },
   });
@@ -1705,6 +1722,7 @@ const createDiffArtifact = async (state: typeof ExecutionGraphState.State) => {
         sha256,
         metadata: {
           ...state.verification,
+          ...(state.unmet.length ? { unmet: state.unmet } : {}),
           testCoverage: coverage,
           ...(approverNotes.length ? { approverNotes } : {}),
           ...(state.environmentProposal ? { environmentProposal: state.environmentProposal } : {}),
@@ -1728,6 +1746,7 @@ const createDiffArtifact = async (state: typeof ExecutionGraphState.State) => {
   await graphEvent(state.executionId, "GRAPH_DIFF_ARTIFACT_CREATED", {
     attemptId: state.attemptId,
     sha256,
+    ...(state.unmet.length ? { unmet: state.unmet } : {}),
     ...(approverNotes.length ? { approverNotes } : {}),
   });
   return {};

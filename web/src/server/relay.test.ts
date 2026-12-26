@@ -125,6 +125,15 @@ describe("deciding an approval through the relay", () => {
     expect(JSON.parse(seen.at(-1)!.body)).toEqual({ approved: false, snapshotHash: hash, comment: "no", revise: true });
   });
 
+  it("passes the answers to a plan's questions, and only numbers and texts", async () => {
+    const url = `/api/executions/${id}/approvals/plan`;
+    expect((await post(url, JSON.stringify({ approved: true, snapshotHash: hash, answers: [1, "stop there"] }))).status).toBe(200);
+    expect(JSON.parse(seen.at(-1)!.body).answers).toEqual([1, "stop there"]);
+    const before = seen.length;
+    for (const answers of ["1", [{ pick: 1 }], ["x".repeat(1001)], [null]]) expect((await post(url, JSON.stringify({ approved: true, snapshotHash: hash, answers }))).status).toBe(400);
+    expect(seen.length).toBe(before);
+  });
+
   it("sends nothing on when the request is not a decision from this page", async () => {
     const before = seen.length;
     const url = `/api/executions/${id}/approvals/plan`;

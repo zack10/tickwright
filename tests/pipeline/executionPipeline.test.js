@@ -83,6 +83,8 @@ let needlessEdits = 0;
 const REFACTOR_TITLE = "Give the arithmetic in add() a named helper";
 const KEEP_TEST = 'const test = require("node:test");\nconst assert = require("node:assert");\nconst { add } = require("../src/math");\ntest("five and three", () => assert.equal(add(5, 3), 2));\n';
 let removedKeepTest = false;
+// Row 136: the agent gives up with its change made. One passes the checks and is shown, the other does not and is dropped.
+const GAP_TITLE = "Never lose a fraction in add(), try";
 // Phase 6 step 4: dependency lines approved with the plan. Version 2 breaks the code, version 3 breaks nothing, version 9 does not exist.
 const DEPENDENCY_TITLE = "Move the greeting package to version";
 const GREET_TEST = 'const test = require("node:test");\nconst assert = require("node:assert");\nconst { greet } = require("../src/greet");\ntest("greets", () => assert.equal(greet("Ann"), "Hello Ann"));\n';
@@ -128,6 +130,21 @@ const scriptedReply = (body) => {
       ];
       if (steps[done]) return steps[done]();
     }
+  }
+  const gap = new RegExp(`${GAP_TITLE.replace(/[()]/g, "\\$&")} (\\w+)`).exec(user)?.[1];
+  if (gap) {
+    if (tools.includes("submit_plan"))
+      return call("submit_plan", { summary: "Keep fractions.", expectedBehaviour: ["given add(5, 3), now 2; after the change still 2"], filesToEdit: ["src/math.js"], risk: "low", testStrategy: ["test"], testedBy: [{ file: "src/math.js", answer: "tests", tests: ["test/zero.test.js"] }] });
+    if (tools.includes("verdict")) {
+      const yes = (evidence) => ({ answer: "yes", evidence });
+      return call("verdict", { sourceChanged: yes("src/math.js:1"), newCodeCalled: { answer: "none added", evidence: "the diff adds no names" }, testsCallExistingCode: yes("test/zero.test.js calls add"), exampleWorks: yes("add(5, 3) is 2"), casesCovered: { answer: "no", evidence: "no test uses a fraction" }, issues: ["Whole cents would keep every fraction."], summary: "The gap could be closed." });
+    }
+    const steps = [
+      () => call("skip_reproduction", { reason: "The rounding is in the number format; no test shows it." }),
+      () => call("edit_file", { path: "src/math.js", oldText: "exports.add = (a, b) => a - b;", newText: gap === "kept" ? "exports.add = (a, b) => Number((a - b).toFixed(12));" : "exports.add = () => { throw new Error('unfinished'); };" }),
+      () => call("finish", { status: "blocked", summary: "0.1 + 0.2 still loses a fraction past the 12th digit." }),
+    ];
+    if (tools.includes("finish") && steps[done]) return steps[done]();
   }
   const version = new RegExp(`${DEPENDENCY_TITLE} (\\d)`).exec(user)?.[1];
   if (version) {
@@ -252,6 +269,10 @@ const scriptedReply = (body) => {
       taskTypeReason: "add() gives a wrong sum.",
       expectedBehaviour: ["given add(2, 3), the code now gives -1; after the change it gives 5"],
       questions: [],
+      // Asked on the first plan of the edited ticket only: the answer must reach the plan written for it, and the agent.
+      decisions: /Keep add\(\) pure/.test(user) && /None: this is the first plan/.test(user)
+        ? [{ question: "What should add() do with one number?", options: [{ answer: "Throw", leadsTo: "add(2) fails" }, { answer: "Leave it", leadsTo: "add(2) stays NaN" }], recommended: 1 }]
+        : [],
       filesToEdit: ["src/math.js"],
       risk: "low",
       testStrategy: ["test"],
@@ -387,7 +408,7 @@ test("a ticket goes from the tracker to a completed draft PR through every stage
   const { registerSourceControlAdapter } = require("../../dist/integrations/sourceControl");
   const { sealIntegrationConfig } = require("../../dist/services/integrationConfigService");
   const { syncIntegrationConnection } = require("../../dist/services/ingestionService");
-  const { decideApproval, requestChangeRevision } = require("../../dist/services/executionService");
+  const { approvePlan, decideApproval, requestChangeRevision } = require("../../dist/services/executionService");
   const { startExecutionWorkers, stopExecutionWorkers } = require("../../dist/services/executionWorker");
   const { startOutbox, stopOutbox } = require("../../dist/services/outboxService");
   const { recordPullRequestOutcomes } = require("../../dist/services/pullRequestOutcomes");
@@ -548,9 +569,18 @@ test("a ticket goes from the tracker to a completed draft PR through every stage
   assert.equal(await prisma.execution.count({ where: firstRound }), 2, "a second poll of the same text starts nothing");
   firstRound.id = replacement.id;
   execution = await waitFor(["AWAITING_PLAN_APPROVAL"], 3);
+  // The plan asks something only the person can settle: refused unanswered, written again for an answer it did not recommend.
+  const asked = await prisma.plan.findFirstOrThrow({ where: { executionId: execution.id } });
+  await assert.rejects(approvePlan(execution.id, asked.snapshotHash, "pipeline-test"), /needs an answer[\s\S]*one number/);
+  assert.deepEqual(await approvePlan(execution.id, asked.snapshotHash, "pipeline-test", undefined, [2]), { revised: true });
+  execution = await waitFor(["AWAITING_PLAN_APPROVAL"], 3);
+  const rewritten = await prisma.plan.findFirstOrThrow({ where: { executionId: execution.id, version: 2 }, include: { tasks: true } });
+  assert.deepEqual(rewritten.tasks[0].expectedOutput.answered, ["What should add() do with one number? → Leave it (add(2) stays NaN)"]);
+  const before = model.prompts.length;
   await approve(execution, "PLAN");
 
   execution = await waitFor(["AWAITING_PUBLISH_APPROVAL"], 10);
+  assert.ok(model.prompts.slice(before).some((text) => /answersToEarlierQuestions[\s\S]*Leave it \(add\(2\) stays NaN\)/.test(text)), "the agent reads what the person settled on the earlier plan");
   // Row 96: an edit while the change waits leaves it, tells the ticket once, and a revision plans from the new text.
   Object.assign(ticket, { description: `${ticket.description}\nadd() takes two numbers.`, revisionHash: "r3" });
   await syncIntegrationConnection(connection.id);
@@ -610,9 +640,9 @@ test("a ticket goes from the tracker to a completed draft PR through every stage
   // twice from the plan on, since the first change was rejected with feedback (row 79).
   const events = (await prisma.executionEvent.findMany({ where: { executionId: execution.id }, orderBy: { sequence: "asc" } })).map((event) => event.type);
   const run = ["PLAN_WRITTEN", "GRAPH_BASELINE_CHECKED", "GRAPH_AGENT_FINISHED", "GRAPH_POLICY_PASSED", "GRAPH_VERIFICATION_PASSED", "GRAPH_DIFF_REVIEW_PASSED", "GRAPH_DIFF_ARTIFACT_CREATED"];
-  // The loosened test was refused, then the harmless edit; the third attempt goes to the person, told.
+  // The first plan was written again for the person's answer. The loosened test was refused, then the harmless edit; the third attempt goes to the person, told.
   const attempt = [...run.slice(2, 4), "GRAPH_TEST_CHANGE_UNPROVEN"];
-  const refused = [...run.slice(0, 2), ...attempt, ...attempt, ...attempt, ...run.slice(4)];
+  const refused = ["PLAN_WRITTEN", ...run.slice(0, 2), ...attempt, ...attempt, ...attempt, ...run.slice(4)];
   assert.match(ticketComments.join("\n"), /Not shown to test the new behaviour:\*\* test\/same\.test\.js\./);
   assert.match(ticketComments.join("\n"), /Check before approving:\*\*\n- This repository's settings do not name its dependency files/);
   const stages = ["GRAPH_TICKET_TRIAGED", ...refused, "CHANGE_REVISION_REQUESTED", ...run];
@@ -865,6 +895,31 @@ test("a ticket goes from the tracker to a completed draft PR through every stage
   const refactorDiff = fs.readFileSync((await prisma.artifact.findFirstOrThrow({ where: { executionId: refactor.id, type: "DIFF" } })).storagePath, "utf8");
   assert.match(refactorDiff, /\+exports\.add = combine;/, "the change came back whole after the run on the old code");
   assert.match(refactorDiff, /\+test\("five and three", \(\) => assert\.ok\(add\(5, 3\)\)\);/, "with the agent's own version of the test, not the copy that was run");
+
+  // Row 136: giving up used to delete the change. It is checked and reviewed once, then shown with what it does not meet.
+  const giveUp = async (gap, wanted) => {
+    const title = `${GAP_TITLE} ${gap}`;
+    Object.assign(ticket, { id: `${path.basename(scratch)}-gap-${gap}`, title, description: "No fraction is ever lost.", revisionHash: `gap-${gap}` });
+    await syncIntegrationConnection(connection.id);
+    await settle();
+    await syncIntegrationConnection(connection.id);
+    const where = { projectId: project.id, ticketTitle: title };
+    await approve(await waitFor(["AWAITING_PLAN_APPROVAL"], 3, where), "PLAN");
+    const ended = await waitFor([wanted], 10, where);
+    const attempts = await prisma.executionEvent.count({ where: { executionId: ended.id, type: "GRAPH_ATTEMPT_STARTED" } });
+    return { ended, attempts };
+  };
+  const kept = await giveUp("kept", "AWAITING_PUBLISH_APPROVAL");
+  assert.equal(kept.attempts, 1, "a rejection does not drop the change for another attempt: the person decides");
+  const { metadata: shown } = await prisma.artifact.findFirstOrThrow({ where: { executionId: kept.ended.id, type: "DIFF" } });
+  assert.deepEqual(shown.unmet, ["0.1 + 0.2 still loses a fraction past the 12th digit."]);
+  assert.match(shown.reviewObjections.join("\n"), /Whole cents would keep every fraction/);
+  assert.match(model.prompts.findLast((text) => text.includes(`${GAP_TITLE} kept`)), /does not fully meet the ticket \(its claim, not proof\):\n- 0\.1 \+ 0\.2/);
+  for (let i = 0; i < 30 && !ticketComments.at(-1).includes("does not meet everything"); i++) await new Promise((resolve) => setTimeout(resolve, 500));
+  assert.match(ticketComments.at(-1), /\*\*This does not meet everything the ticket asks:\*\*\n- 0\.1 \+ 0\.2/);
+  const dropped = await giveUp("broken", "BLOCKED");
+  assert.equal(dropped.attempts, 1, "giving up is still the agent's decision");
+  assert.match(dropped.ended.lastError, /declined the ticket: 0\.1 \+ 0\.2[\s\S]*not kept, because it did not pass/);
 
   // Limitation 52: the plan's dependency lines are installed before the agent starts. The "package manager" is a few shell lines.
   const write = (file, text) => fs.writeFileSync(path.join(sourceRepo, file), text);

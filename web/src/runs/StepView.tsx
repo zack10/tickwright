@@ -1,7 +1,7 @@
 import { ReactNode, useMemo, useState } from "react";
 import { Icon } from "../shared/Icon";
 import { CodeLines } from "./DiffView";
-import { callOutcome, callsSummary, describeCall, editLines, exampleOf, Fact, isEmpty, isObject, layOut, planParts, PlanVersion, readLines, Review, Step, ToolCall, wordsOf } from "./model";
+import { callOutcome, callsSummary, describeCall, editLines, exampleOf, Fact, isEmpty, isObject, layOut, planParts, questionLine, PlanVersion, readLines, Review, Step, ToolCall, wordsOf } from "./model";
 import { LineChange, RiskChip } from "./PlanView";
 
 /** Text a model or a repository wrote, with what it put between backticks set as code. */
@@ -202,7 +202,9 @@ const PlanReport = ({ plan }: { plan: PlanVersion }) => {
           <RiskChip risk={parts.risk} />
         </div>
       )}
-      {parts.questions.length > 0 && <Section title="Questions for you"><Lines items={parts.questions} /></Section>}
+      {parts.decisions.length > 0 && <Section title="Questions to answer before it starts"><Lines items={parts.decisions.map(questionLine)} /></Section>}
+      {parts.answered.length > 0 && <Section title="What you already answered"><Lines items={parts.answered} /></Section>}
+      {parts.questions.length > 0 && <Section title="Worth knowing"><Lines items={parts.questions} /></Section>}
       {changes.length > 0 && (
         <Section title={`What will change (${changes.length} ${changes.length === 1 ? "example" : "examples"})`}>
           <Table

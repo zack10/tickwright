@@ -689,7 +689,7 @@ test("the planner reads a long file to its end, then submits one plan; it cannot
   const result = await runPlanner(ctx, prompt, { generate, maxTokens: 10_000, deadline: Date.now() + 60_000 });
   assert.match(seen[1], /src\/rates\.js:421: const tier = TIERS\.find\(\(c\) => weightKg < c\.maxKg\)/, "the search reaches the end of the file");
   assert.match(seen[2], /Unknown tool "edit_file"/);
-  assert.deepEqual(result, { ...plan, questions: [], filesToEdit: [], testStrategy: [], testedBy: [], testsToChange: [], dependencyChanges: [] });
+  assert.deepEqual(result, { ...plan, questions: [], decisions: [], filesToEdit: [], testStrategy: [], testedBy: [], testsToChange: [], dependencyChanges: [] });
   assert.match(fs.readFileSync(path.join(root, "src/rates.js"), "utf8"), /weightKg < c\.maxKg/, "nothing was changed");
 
   const vague = await executeTool(ctx, "submit_plan", { ...plan, expectedBehaviour: [] }, PLAN_TOOLS);

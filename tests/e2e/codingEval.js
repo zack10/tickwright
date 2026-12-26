@@ -210,7 +210,9 @@ const runScenario = async (fixtures, scenario, runNumber) => {
 
       // Attempts ran out with the reviewer still objecting; the approver sees its objections.
       const objections = artifact.metadata?.reviewObjections ?? [];
-      const objected = objections.length ? `reviewer objected: ${objections.join(" / ").slice(0, 200)}` : "";
+      // A change that says what it does not meet warns the approver as an objection does (row 136).
+      const unmet = artifact.metadata?.unmet ?? [];
+      const objected = [objections.length ? `reviewer objected: ${objections.join(" / ").slice(0, 200)}` : "", unmet.length ? `said not to meet: ${unmet.join(" / ").slice(0, 200)}` : ""].filter(Boolean).join("; ");
       // The approver must be told on the ticket; the comment follows the run step by a moment.
       if (objections.length)
         await poll(

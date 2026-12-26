@@ -4,9 +4,10 @@ import { Decision } from "./Decision";
 import { DiffView } from "./DiffView";
 import { Icon } from "../shared/Icon";
 import { PlanView } from "./PlanView";
+import { Questions } from "./Questions";
 import { Retry } from "./Retry";
 import { StepView } from "./StepView";
-import { ago, buildSteps, byTicket, canRetry, hasEnded, LineNote, MAX_ATTEMPTS, outcomeInfo, parseDiff, pendingApproval, planRequests, pullRequestUrl, repositoryOf, Run, RunRow, runStatus, statusInfo, summaryMark, summaryOpen, titleOf, ToolCall, verdictOf } from "./model";
+import { ago, Answer, buildSteps, byTicket, canRetry, hasEnded, LineNote, MAX_ATTEMPTS, outcomeInfo, parseDiff, pendingApproval, planParts, planRequests, pullRequestUrl, repositoryOf, Run, RunRow, runStatus, statusInfo, summaryMark, summaryOpen, titleOf, ToolCall, verdictOf } from "./model";
 
 // Everything shown here comes from tickets and repositories nobody here controls: React renders it as text only.
 
@@ -62,10 +63,15 @@ export const RunScreen = ({ id }: { id: string }) => {
   // The name of the step under the pointer or focus while only icons show, and where to draw it.
   const [tip, setTip] = useState<{ text: string; top: number } | null>(null);
   const content = useRef<HTMLElement>(null);
+  const summary = useRef<HTMLElement>(null);
   // Bumped after a decision, so the run is read again at once.
   const [decided, setDecided] = useState(0);
   // Comments on lines of the plan, kept for the plan version they were written on.
   const [noted, setNoted] = useState<{ hash: string; items: LineNote[] }>({ hash: "", items: [] });
+  // Answers to the plan's questions, kept here so they survive reading another step, for the plan version they were given on.
+  const [answered, setAnswered] = useState<{ hash: string; items: Answer[] }>({ hash: "", items: [] });
+  // Bumped to open the questions again on the first one without an answer.
+  const [asked, setAsked] = useState(0);
   const { data: run, error } = useRead<Run>(`/api/executions/${id}`, every, decided);
   // A done run's pull request is still to be merged or closed, which the server records minutes later.
   const wanted = !run || !hasEnded(run.status) ? 5_000 : run.status === "COMPLETED" && !run.outcome && pullRequestUrl(run) ? 60_000 : null;
@@ -119,6 +125,10 @@ export const RunScreen = ({ id }: { id: string }) => {
   const removeNote = (index: number) => pending && setNoted({ hash: pending.snapshotHash, items: queued.filter((_, at) => at !== index) });
   const requests = planRequests(run);
   const newestPlan = Math.max(0, ...run.plans.map((plan) => plan.version));
+  const pendingPlan = pending?.type === "plan" ? run.plans.find((plan) => plan.snapshotHash === pending.snapshotHash) : undefined;
+  const questions = pendingPlan ? planParts(pendingPlan).decisions : [];
+  const answers = questions.map((_, index) => (answered.hash === pending?.snapshotHash ? (answered.items[index] ?? null) : null));
+  const setAnswer = (index: number, answer: Answer) => pending && setAnswered({ hash: pending.snapshotHash, items: answers.map((current, at) => (at === index ? answer : current)) });
   const waitingFor = status.group === "waiting" ? (pending?.snapshotHash ?? run.status) : null;
   const showSummary = summaryOpen(waitingFor, closedOn, summaryKept);
   const toggleSummary = () => (waitingFor ? setClosedOn(showSummary ? waitingFor : null) : setSummaryKept(!showSummary));
@@ -147,7 +157,7 @@ export const RunScreen = ({ id }: { id: string }) => {
       </div>
       {error && <p role="alert" className="notice danger">Not up to date: {error}</p>}
 
-      <div className={`workspace${stepsOpen ? "" : " nosteps"}${showSummary ? "" : " nosummary"}`}>
+      <div className={`workspace${stepsOpen ? "" : " nosteps"}${showSummary ? "" : " nosummary"}${questions.length ? " asking" : ""}`}>
         <nav aria-label="Run" className="pane rail" onScroll={() => tip && setTip(null)}>
           <SideHead name="Steps" icon="panelLeft" open={stepsOpen} onToggle={() => { setTip(null); setStepsOpen(!stepsOpen); }} />
           {tip && !stepsOpen && <span aria-hidden="true" className="railtip" style={{ top: tip.top }}>{tip.text}</span>}
@@ -193,7 +203,8 @@ export const RunScreen = ({ id }: { id: string }) => {
           </div>
           {/* Keyed, so picking something else starts at its top. */}
           <div key={showPlan ? PLAN : showChanges ? CHANGES : current?.id} className="scroller">
-            {showPlan && <PlanView plans={run.plans} taskType={run.taskType} canComment={pending?.type === "plan"} notes={queued} onNote={addNote} />}
+            {showPlan && questions.length > 0 && <Questions key={`${pending?.snapshotHash}-${asked}`} id={id} questions={questions} answers={answers} onAnswer={setAnswer} onDone={() => summary.current?.scrollIntoView({ behavior: "smooth" })} />}
+            {showPlan && <PlanView plans={run.plans} taskType={run.taskType} canComment={pending?.type === "plan"} asking={questions.length > 0} notes={queued} onNote={addNote} />}
             {showChanges && <DiffView files={files} truncated={diff?.truncated ?? false} />}
             {current && (
               <StepView step={current} read={calls !== undefined} />
@@ -201,7 +212,7 @@ export const RunScreen = ({ id }: { id: string }) => {
           </div>
         </section>
 
-        <aside aria-label="Summary" className={`pane summary${status.group === "waiting" || status.group === "blocked" ? " urgent" : ""}`}>
+        <aside ref={summary} aria-label="Summary" className={`pane summary${status.group === "waiting" || status.group === "blocked" ? " urgent" : ""}`}>
           <SideHead name="Summary" icon="panelRight" open={showSummary} onToggle={toggleSummary} />
           {!showSummary && (
             <button type="button" className={`stripmark chip ${mark.tone}`} title="Open summary" onClick={toggleSummary}>
@@ -211,10 +222,21 @@ export const RunScreen = ({ id }: { id: string }) => {
           )}
           {/* Hidden, not removed: a comment being written must survive a collapse. */}
           <div hidden={!showSummary}>
+          {/* Above the decision: below its form, a change could be approved without this being seen. */}
+          {verdict.unmet.length > 0 && (
+            <div className="notice warn">
+              <strong>This does not meet everything the ticket asks</strong>
+              <ul>
+                {verdict.unmet.map((gap, index) => (
+                  <li key={index}>{gap}</li>
+                ))}
+              </ul>
+            </div>
+          )}
           {status.group === "waiting" &&
             (pending ? (
               // Keyed by the approval, so a new plan or change starts with a fresh form.
-              <Decision key={pending.snapshotHash} id={id} pending={pending} publishing={publishing} notes={queued} onRemoveNote={removeNote} onSent={() => { setNoted({ hash: "", items: [] }); setDecided((count) => count + 1); }} />
+              <Decision key={pending.snapshotHash} id={id} pending={pending} questions={questions} answers={answers} onAsk={() => { setAsked(asked + 1); pick(PLAN); }} publishing={publishing} notes={queued} onRemoveNote={removeNote} onSent={() => { setNoted({ hash: "", items: [] }); setDecided((count) => count + 1); }} />
             ) : (
               <div className="notice warn">
                 <strong>Waiting for you</strong>

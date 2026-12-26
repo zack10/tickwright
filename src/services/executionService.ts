@@ -3,6 +3,7 @@ import crypto from "crypto";
 import { config } from "../config";
 import prisma from "../db";
 import { AppError } from "../errors/AppError";
+import { DecisionAnswers, readDecisions, settleDecisions } from "./planDecisions";
 
 const json = (value: unknown) => value as Prisma.InputJsonValue;
 export const hashSnapshot = (value: unknown) =>
@@ -596,6 +597,31 @@ export const decideApproval = async (
     );
     return decided;
   });
+
+/**
+ * Approves a plan, with the person's answer to each decision it asks for. Refused while one is open.
+ * An answer other than the recommended one sends the plan back to be written for it, and it is approved again.
+ */
+export const approvePlan = async (
+  executionId: string,
+  snapshotHash: string,
+  actor: string,
+  comment?: string,
+  answers: DecisionAnswers = [],
+) => {
+  const plan = await prisma.plan.findFirst({
+    where: { executionId, snapshotHash, status: "PENDING_APPROVAL" },
+    include: { tasks: true },
+  });
+  const { decisions } = readDecisions((plan?.tasks[0]?.expectedOutput as { decisions?: unknown } | null)?.decisions);
+  const { open, replan, text } = settleDecisions(decisions, answers);
+  if (open.length)
+    throw AppError.conflict(`The plan needs an answer before it can be approved: ${open.map(({ question }) => question).join(" ")}`);
+  const note = [text, comment].filter(Boolean).join("\n\n") || undefined;
+  return replan
+    ? requestPlanRevision(executionId, snapshotHash, actor, note ?? "")
+    : decideApproval(executionId, "PLAN", true, snapshotHash, actor, note);
+};
 
 /**
  * Rejects a follow-up round's change with feedback, without ending the work

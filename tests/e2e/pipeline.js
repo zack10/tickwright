@@ -104,8 +104,12 @@ const waitForAnyStatus = (executionId, targets, timeoutMs) =>
 const approvePlan = async (executionId, timeoutMs) => {
   const planned = await waitForAnyStatus(executionId, ["AWAITING_PLAN_APPROVAL", ...FAILED_STATES], timeoutMs);
   if (planned.status !== "AWAITING_PLAN_APPROVAL") return false;
+  // Nobody is there to answer the plan's decisions, so each gets the option the plan was written for.
+  const newest = planned.plans.reduce((latest, plan) => (plan.version > latest.version ? plan : latest));
+  const answers = (newest.tasks[0]?.expectedOutput?.decisions ?? []).map((decision) => decision.recommended);
+  if (answers.length) console.log(`plan of ${executionId} asks ${answers.length} question(s); taking the recommended answers`);
   await api("POST", `/api/executions/${executionId}/approvals/plan`, {
-    body: { approved: true, snapshotHash: pendingApproval(planned, "PLAN").snapshotHash },
+    body: { approved: true, snapshotHash: pendingApproval(planned, "PLAN").snapshotHash, ...(answers.length ? { answers } : {}) },
     expectStatus: 200,
   });
   return true;

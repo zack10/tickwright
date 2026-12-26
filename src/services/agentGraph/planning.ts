@@ -5,6 +5,7 @@ import { sourceControlFor } from "../../integrations/sourceControl";
 import { renderExecutionPrompt } from "../../prompts";
 import { NonRetryableError } from "../../utils/safeError";
 import { submitPlan, ticketOf } from "../executionService";
+import { PlanDecision, describeDecision, earlierAnswers, readDecisions } from "../planDecisions";
 import { FileTests, ToolContext } from "../sandbox/tools";
 import { TaskType, isTaskType, taskTypeForPlanner } from "../taskTypes";
 import {
@@ -30,8 +31,12 @@ export interface AgentPlan {
   summary: string;
   /** Concrete "given ..., the result is ..." examples: how the person checks the reading. */
   expectedBehaviour: string[];
-  /** Other readings of the ticket, each with the result it would give instead. */
+  /** Notes the person reads but need not answer: other readings of the ticket, what the plan leaves out. */
   questions: string[];
+  /** What only the person can settle; the plan is not approved while one is open. */
+  decisions: PlanDecision[];
+  /** What the person settled on earlier versions of this plan, which their approval no longer carries. */
+  answered: string[];
   filesToEdit: string[];
   risk: string;
   testStrategy: string[];
@@ -87,6 +92,8 @@ export const planFromReply = (parsed: Record<string, unknown>, title: string): A
   summary: typeof parsed.summary === "string" && parsed.summary.trim() ? parsed.summary.trim() : `Investigate and change: ${title}`,
   expectedBehaviour: strings(parsed.expectedBehaviour),
   questions: strings(parsed.questions),
+  decisions: readDecisions(parsed.decisions).decisions,
+  answered: [],
   filesToEdit: strings(parsed.filesToEdit),
   risk: typeof parsed.risk === "string" && ["low", "medium", "high"].includes(parsed.risk) ? parsed.risk : "unknown",
   testStrategy: strings(parsed.testStrategy),
@@ -110,6 +117,8 @@ export const storedPlan = (plan: Plan & { tasks: PlanTask[] }): AgentPlan => {
     summary: plan.summary,
     expectedBehaviour: strings(written?.expectedBehaviour ?? plan.acceptanceCriteria),
     questions: strings(written?.questions),
+    decisions: readDecisions(written?.decisions).decisions,
+    answered: strings(written?.answered),
     filesToEdit: strings(written?.filesToEdit),
     risk: written?.risk ?? "unknown",
     testStrategy: strings(written?.testStrategy),
@@ -130,7 +139,7 @@ export const describeRevisions = (plans: Array<Plan & { tasks: PlanTask[] }>, ap
   plans
     .map((plan, index) => {
       const decision = approvals.find((approval) => approval.snapshotHash === plan.snapshotHash);
-      const { summary, expectedBehaviour, taskType } = storedPlan(plan);
+      const { summary, expectedBehaviour, taskType, decisions } = storedPlan(plan);
       // A change made from this plan and rejected with feedback (row 79): asked for before the next plan.
       const next = plans[index + 1];
       const changes = approvals.filter(
@@ -142,6 +151,7 @@ export const describeRevisions = (plans: Array<Plan & { tasks: PlanTask[] }>, ap
         `Plan version ${plan.version}: ${summary}`,
         ...(taskType ? [`Kind of task proposed: ${taskType}`] : []),
         ...expectedBehaviour.map((example) => `- ${example}`),
+        ...(decisions.length ? ["Decisions it asked for:", ...decisions.map(describeDecision)] : []),
         `Feedback from ${decision?.actor ?? "the person"}: ${decision?.comment ?? "none"}`,
         ...changes.map((change) => `The change made from this plan was rejected by ${change.actor ?? "the person"}: ${change.comment}`),
       ].join("\n");
@@ -271,7 +281,13 @@ export const planExecution = async (executionId: string): Promise<PlanningOutcom
             }),
         }))
       : parseJsonRecord(await askAgent(ctx, prompt));
-    const written = { ...requireExamples(planFromReply(reply, workItem.title)), requirements };
+    const answered = earlierAnswers(
+      execution.approvals
+        .filter((approval) => approval.type === "PLAN")
+        .sort((a, b) => a.requestedAt.getTime() - b.requestedAt.getTime())
+        .map((approval) => approval.comment),
+    );
+    const written = { ...requireExamples(planFromReply(reply, workItem.title)), requirements, answered };
     // A label wins over whatever the planner proposed.
     const plan = execution.taskType ? { ...written, ...proposedType(null) } : written;
     const coverage = testCoverage(toolchain, await trackedFiles(executionId), untestedFiles(plan));
@@ -313,8 +329,8 @@ const listRequirements = async (ctx: CallContext, ticket: string) => {
 
 /** The approved plan as the run's agent, analysis and reviewer read it, with the approver's note. */
 export const describeApprovedPlan = (plan: Plan & { tasks: PlanTask[] }, approval: Approval | undefined, followUpRound = false) => {
-  // The questions were for the person; approving the plan settled them.
-  const { summary, expectedBehaviour, filesToEdit, risk, testStrategy, requirements, testsToChange, dependencyChanges } = storedPlan(plan);
+  // The questions were for the person; their answers are the approver's note and what was answered before.
+  const { answered, summary, expectedBehaviour, filesToEdit, risk, testStrategy, requirements, testsToChange, dependencyChanges } = storedPlan(plan);
   const described = {
     summary,
     expectedBehaviour,
@@ -324,6 +340,7 @@ export const describeApprovedPlan = (plan: Plan & { tasks: PlanTask[] }, approva
     ...(testsToChange.length ? { testsToChange } : {}),
     ...(dependencyChanges.length ? { dependencyChanges } : {}),
     ...(requirements.length ? { requirements: requirements.map((requirement, index) => `${index + 1}. ${requirement}`) } : {}),
+    ...(answered.length ? { answersToEarlierQuestions: answered } : {}),
     ...(approval?.comment ? { approverNote: approval.comment } : {}),
   };
   // A round's plan is the first change's, already on the PR: kept out of the top level so its

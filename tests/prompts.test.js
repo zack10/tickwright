@@ -299,7 +299,7 @@ test("the prompts in use name no language, package manager or file type", () => 
   }
   assert.deepEqual(
     rendered.map((prompt) => prompt.version),
-    ["plan.v5", "implement.v2", "analyze.v4", "review.v6", "agent.v12", "discover.v5", "triage.v1", "reviewer.v17", "planner.v10", "requirements.v1"],
+    ["plan.v5", "implement.v2", "analyze.v4", "review.v6", "agent.v13", "discover.v5", "triage.v1", "reviewer.v17", "planner.v11", "requirements.v1"],
   );
 });
 
@@ -353,6 +353,28 @@ test("agent.v10, planner.v8 and reviewer.v16 add only today's behaviour first, a
     assert.equal(fresh.length, added.length, after);
     added.forEach((rule, index) => assert.match(fresh[index], rule));
   }
+});
+
+// Row 136: 725cdd76 was told "do not change anything" for a ticket it had met but for rare inputs, and put its change back.
+test("agent.v13 keeps a change that cannot fully meet the ticket and names the gap, and an unsafe ticket still changes nothing", () => {
+  const read = (version) => lines(require("node:fs").readFileSync(require.resolve(`../dist/prompts/execution/${version}.md`), "utf8"));
+  const lost = read("agent.v12").filter((line) => !read("agent.v13").includes(line));
+  const fresh = read("agent.v13").filter((line) => !read("agent.v12").includes(line));
+  assert.equal(lost.length, 1);
+  assert.equal(fresh.length, 2);
+  assert.match(fresh.join("\n"), /list in notMet each thing[\s\S]*never for a case you did not check, a check that fails/);
+  assert.match(fresh.join("\n"), /^If the ticket is unclear, unsafe, cannot be done at all.*do not change anything/m);
+});
+
+// 725cdd76 (2026-12-26): over a dollar of work ended with nothing, over a rule the plan could have asked about.
+test("planner.v11 changes only what the person is asked: the decisions that must be answered before the work starts", () => {
+  const read = (version) => lines(require("node:fs").readFileSync(require.resolve(`../dist/prompts/execution/${version}.md`), "utf8"));
+  const lost = read("planner.v10").filter((line) => !read("planner.v11").includes(line));
+  assert.deepEqual(lost.map((line) => line.slice(0, 20)).sort(), ["The ticket's stated ", "Where the ticket's w"]);
+  const fresh = read("planner.v11").filter((line) => !read("planner.v10").includes(line)).join("\n");
+  assert.match(fresh, /ask now, in submit_plan's decisions/);
+  assert.match(fresh, /ask whether to stop there or to keep the change and name what it does not meet/);
+  assert.match(fresh, /Most tickets need no decision/);
 });
 
 // Limitation 65: 226 retries in December 2026 were only over untested cases.

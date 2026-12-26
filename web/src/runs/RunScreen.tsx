@@ -5,8 +5,9 @@ import { DiffView } from "./DiffView";
 import { Icon } from "../shared/Icon";
 import { PlanView } from "./PlanView";
 import { Questions } from "./Questions";
+import { Retry } from "./Retry";
 import { StepView } from "./StepView";
-import { ago, Answer, buildSteps, byTicket, hasEnded, LineNote, MAX_ATTEMPTS, outcomeInfo, parseDiff, pendingApproval, planParts, planRequests, pullRequestUrl, repositoryOf, Run, RunRow, runStatus, statusInfo, summaryMark, summaryOpen, titleOf, ToolCall, verdictOf } from "./model";
+import { ago, Answer, buildSteps, byTicket, canRetry, hasEnded, LineNote, MAX_ATTEMPTS, outcomeInfo, parseDiff, pendingApproval, planParts, planRequests, pullRequestUrl, repositoryOf, Run, RunRow, runStatus, statusInfo, summaryMark, summaryOpen, titleOf, ToolCall, verdictOf } from "./model";
 
 // Everything shown here comes from tickets and repositories nobody here controls: React renders it as text only.
 
@@ -263,6 +264,7 @@ export const RunScreen = ({ id }: { id: string }) => {
               <pre>{run.lastError}</pre>
             </div>
           )}
+          {canRetry(run, ofTicket ?? []) && <Retry id={id} />}
           {(pullRequest || became) && (
             <p className="check">
               {pullRequest ? (

@@ -10,7 +10,7 @@ const LIMIT = 2000;
 const OPTIONS: Array<{ id: Choice; label: string; plan: string; publish: string }> = [
   { id: "approve", label: "Approve", plan: "Start the run. Nothing is published yet.", publish: "Publish the change" },
   { id: "changes", label: "Request changes", plan: "The agent writes a new plan, then asks you again", publish: "The agent revises, then asks you again" },
-  { id: "reject", label: "Reject", plan: "Stop the run; the ticket can be retried", publish: "Stop the run; the ticket can be retried" },
+  { id: "reject", label: "Reject", plan: "End the run; it cannot be restarted", publish: "End the run; it cannot be restarted" },
 ];
 
 /** Decides the approval a run waits on: the same decisions as /approve, /reject or feedback on the ticket. */
@@ -103,7 +103,7 @@ export const Decision = ({ id, pending, questions, answers, onAsk, publishing, n
       </fieldset>
       {confirming ? (
         <div role="alertdialog" aria-label="Confirm reject" className="confirm">
-          <p>This stops the run. You can retry the ticket later.</p>
+          <p>This ends the run. It cannot be restarted.</p>
           <div className="buttons">
             <button type="button" className="danger" disabled={busy} onClick={send}>Yes, reject the run</button>
             <button type="button" disabled={busy} onClick={() => setConfirming(false)}>Back</button>

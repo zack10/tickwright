@@ -21,6 +21,7 @@ Prompt files keep their own versions (`src/prompts/execution/*.vN.md`).
 - **An upgrade can be compared with the old version.** When a ticket changes or removes a dependency, Tickwright keeps the project as it was, and the agent can run the same command on both. Before you approve the change you read what each version gave on the final code, or that nothing was compared, so a statement that nothing else changed is not taken as checked.
 - **The agent asks what only you can settle, before it starts.** A plan can carry up to three questions, each with choices and room for your own answer, and it cannot be approved until each is answered: on the run's page, one question at a time, on the ticket (`/approve 1a 2b`) or through the API (`answers`). An answer other than the recommended one has the plan rewritten first. An API client that approves plans must now send `answers` when a plan has questions.
 - **A change that cannot meet everything is shown to you instead of deleted.** When the agent cannot fully meet something the ticket demands, it keeps its work and names what falls short. If the checks pass, you see that first, on the run's page and on the ticket, and nothing is published unless you approve; the pull request then names it too.
+- **You can retry a failed or blocked run from its page.** It does what replying `/retry` on the ticket does: it plans the same ticket again and waits for your approval. A run you canceled or rejected has ended and has no button.
 
 ### Fixed
 
@@ -29,6 +30,7 @@ Prompt files keep their own versions (`src/prompts/execution/*.vN.md`).
 - **A repository you give the GitHub App access to appears without a refresh.** The setup page's list is read again when you come back from GitHub.
 - **A follow-up round's plan is readable in its steps.** "Internal plan" showed it as raw fields squeezed to one side; it now looks like the first run's plan. In every plan, a changed dependency or test line is shown as the old line above the new one.
 - **The Cost page's graph says "Environment setup" instead of "Other".** It is what working out how to build and test a new project used. "Other" now appears only for work that fits none of the named parts.
+- **Rejecting a run no longer promises a retry.** The confirmation said you could retry the ticket later; a run a person stops has ended and cannot be restarted.
 
 ## [0.4.1] - 2026-12-24
 

@@ -93,6 +93,10 @@ export const runStatus = (run: Pick<Run, "status" | "events">) => {
 
 export const hasEnded = (status: string) => ["COMPLETED", "BLOCKED", "FAILED", "CANCELED"].includes(status);
 
+/** Whether the server would retry this run: the ticket's newest one, not a follow-up round, that failed or was blocked. One a person stopped has ended. */
+export const canRetry = (run: RunRow, ofTicket: RunRow[]) =>
+  ["FAILED", "BLOCKED"].includes(run.status) && !run.parentExecutionId && ofTicket.length > 0 && ofTicket.every((other) => other.id === run.id || other.parentExecutionId || other.createdAt <= run.createdAt);
+
 export const titleOf = (run: RunRow) => run.ticketTitle || run.workItem?.title || "(no title)";
 export const repositoryOf = (run: RunRow) => (run.repository ? `${run.repository.owner}/${run.repository.name}` : "");
 

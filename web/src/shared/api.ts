@@ -17,6 +17,8 @@ export interface Decision {
   snapshotHash: string;
   comment?: string;
   revise?: boolean;
+  /** One per question of the plan: an option's number, or the person's own words. */
+  answers?: Array<number | string | null>;
 }
 
 /** One of the few changes the relay passes on. */

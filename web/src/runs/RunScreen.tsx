@@ -5,7 +5,7 @@ import { DiffView } from "./DiffView";
 import { Icon } from "../shared/Icon";
 import { PlanView } from "./PlanView";
 import { StepView } from "./StepView";
-import { ago, buildSteps, byTicket, hasEnded, LineNote, MAX_ATTEMPTS, outcomeInfo, parseDiff, pendingApproval, planRequests, pullRequestUrl, repositoryOf, Run, RunRow, runStatus, statusInfo, summaryMark, summaryOpen, titleOf, ToolCall, verdictOf } from "./model";
+import { ago, buildSteps, byTicket, hasEnded, LineNote, MAX_ATTEMPTS, outcomeInfo, parseDiff, pendingApproval, planParts, planRequests, pullRequestUrl, repositoryOf, Run, RunRow, runStatus, statusInfo, summaryMark, summaryOpen, titleOf, ToolCall, verdictOf } from "./model";
 
 // Everything shown here comes from tickets and repositories nobody here controls: React renders it as text only.
 
@@ -118,6 +118,7 @@ export const RunScreen = ({ id }: { id: string }) => {
   const removeNote = (index: number) => pending && setNoted({ hash: pending.snapshotHash, items: queued.filter((_, at) => at !== index) });
   const requests = planRequests(run);
   const newestPlan = Math.max(0, ...run.plans.map((plan) => plan.version));
+  const pendingPlan = pending?.type === "plan" ? run.plans.find((plan) => plan.snapshotHash === pending.snapshotHash) : undefined;
   const waitingFor = status.group === "waiting" ? (pending?.snapshotHash ?? run.status) : null;
   const showSummary = summaryOpen(waitingFor, closedOn, summaryKept);
   const toggleSummary = () => (waitingFor ? setClosedOn(showSummary ? waitingFor : null) : setSummaryKept(!showSummary));
@@ -213,7 +214,7 @@ export const RunScreen = ({ id }: { id: string }) => {
           {status.group === "waiting" &&
             (pending ? (
               // Keyed by the approval, so a new plan or change starts with a fresh form.
-              <Decision key={pending.snapshotHash} id={id} pending={pending} publishing={publishing} notes={queued} onRemoveNote={removeNote} onSent={() => { setNoted({ hash: "", items: [] }); setDecided((count) => count + 1); }} />
+              <Decision key={pending.snapshotHash} id={id} pending={pending} questions={pendingPlan ? planParts(pendingPlan).decisions : []} publishing={publishing} notes={queued} onRemoveNote={removeNote} onSent={() => { setNoted({ hash: "", items: [] }); setDecided((count) => count + 1); }} />
             ) : (
               <div className="notice warn">
                 <strong>Waiting for you</strong>
@@ -221,6 +222,16 @@ export const RunScreen = ({ id }: { id: string }) => {
                 Answer on the ticket with /approve or /reject.
               </div>
             ))}
+          {verdict.unmet.length > 0 && (
+            <div className="notice warn">
+              <strong>This does not meet everything the ticket asks</strong>
+              <ul>
+                {verdict.unmet.map((gap, index) => (
+                  <li key={index}>{gap}</li>
+                ))}
+              </ul>
+            </div>
+          )}
           <Notes title="Check before approving" items={verdict.notes} />
           {requests.length > 0 && (
             <>

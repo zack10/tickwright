@@ -1288,11 +1288,13 @@ export const describeVerification = (verification: unknown) => {
   // An optional agent test that failed (row 113) is neither passed nor failing before.
   const passed = (results ?? []).filter((result) => !result.unavailable && result.passed).map((result) => result.script);
   const unavailable = (results ?? []).filter((result) => result.unavailable).map((result) => result.script);
+  const { unmet = [] } = (verification ?? {}) as { unmet?: string[] };
   const objections = describeReviewObjections(verification);
   const failing = describeFailingBefore(verification);
   const flaky = describeFlaky(verification);
   // Artifacts from before toolchains have results but no checksRun.
   const lines = [
+    ...(unmet.length ? [["**This does not meet everything the ticket asks:**", ...unmet.map((gap) => `- ${gap}`)].join("\n"), ""] : []),
     ...(objections ? [objections, ""] : []),
     !(checksRun ?? ran.length)
       ? "**Unverified:** no checks are available for this repository, so nothing was run against this change."

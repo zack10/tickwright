@@ -345,7 +345,7 @@ test("the agent prompt gets the environment and keeps ticket text out of the sys
     lastFailure: "None",
     instructions: "None are configured for this repository.",
   });
-  assert.equal(prompt.version, "agent.v12");
+  assert.equal(prompt.version, "agent.v13");
   assert.match(prompt.user, /Cases to account for:\n1\. adds/);
   assert.match(prompt.user, /Today's behaviour first: Not asked for on this ticket\./);
   assert.match(prompt.user, /Kind of task: refactor\. Done means: every result stays the same\./);

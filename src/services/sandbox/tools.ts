@@ -5,6 +5,7 @@ import { config } from "../../config";
 import { findSymlink, isGitPath, resolveInsideRoot } from "../../utils/safePath";
 import { DEFAULT_MAX_TEST_CHANGE_LINES, DependencyChange, TestLineChange, checkPlannedFiles, describeDependencyChange, isLine, isProtectedPath, addedLines, droppedLine, onlyAddsLines, withoutApprovedLines } from "../agentGraph/repoPolicy";
 import { ToolDefinition } from "../llm/types";
+import { MAX_DECISIONS, readDecisions } from "../planDecisions";
 import { TASK_TYPES } from "../taskTypes";
 import { SandboxResult } from "../workspaceService";
 
@@ -262,7 +263,7 @@ export interface ToolOutcome {
   status: ToolStatus;
   output: string;
   /** Set by finish: the agent's own verdict on the run. */
-  finish?: { status: "done" | "blocked"; summary: string };
+  finish?: { status: "done" | "blocked"; summary: string; /** What the ticket demands and the change does not meet, for the person to accept or not (row 136). */ notMet?: string[] };
   /** Set by verdict: the reviewer's decision on the diff. */
   verdict?: ReviewVerdict;
   /** Set by submit_plan: the plan as the planner gave it. */
@@ -399,7 +400,7 @@ export const SANDBOX_TOOLS: ToolDefinition[] = [
   {
     name: "finish",
     description:
-      'End the run. Use status "done" when the change is complete, or "blocked" when the ticket cannot or should not be done (unclear, impossible or unsafe); explain why in the summary.',
+      'End the run. Use status "done" when the change is complete, or "blocked" when the ticket cannot or should not be done at all (unclear, impossible or unsafe); explain why in the summary. A change that does everything but one demand it cannot fully meet is "done" with notMet.',
     parameters: {
       type: "object",
       properties: {
@@ -418,6 +419,11 @@ export const SANDBOX_TOOLS: ToolDefinition[] = [
             },
             required: ["case"],
           },
+        },
+        notMet: {
+          type: "array",
+          items: { type: "string" },
+          description: 'What the ticket demands that this change does not fully meet, after you tried: one entry each, with its words, the exact input or situation, the result before and now, and why. A person decides on it before anything is published. Leave it out when everything is met',
         },
       },
       required: ["status", "summary"],
@@ -494,6 +500,9 @@ const noneOrNumber = z.number().int().nonnegative().nullish().transform((n) => n
 const caseText = z.string().trim().transform((text) => text.slice(0, 500)).nullish().catch(undefined);
 const CASE_ANSWER = z.object({ case: z.coerce.number().int().positive(), test: caseText, file: caseText, reason: caseText });
 const MAX_CASE_CHARS = 300;
+const MAX_NOT_MET = 10;
+const notMetOf = (given: unknown[]) =>
+  given.filter((entry): entry is string => typeof entry === "string" && entry.trim() !== "").slice(0, MAX_NOT_MET).map((entry) => entry.replace(/\s+/g, " ").trim().slice(0, 1000));
 
 const ARGS = {
   list_files: z.object({ path: z.string().optional() }),
@@ -527,7 +536,7 @@ const ARGS = {
     command: z.string().trim().min(1).max(1000).optional(),
   }),
   // cases is read entry by entry (CASE_ANSWER): a badly filled list must not cost the finish itself.
-  finish: z.object({ status: z.enum(["done", "blocked"]), summary: z.string().min(1), cases: z.array(z.unknown()).default([]).catch([]) }),
+  finish: z.object({ status: z.enum(["done", "blocked"]), summary: z.string().min(1), cases: z.array(z.unknown()).default([]).catch([]), notMet: z.array(z.unknown()).default([]).catch([]) }),
   submit_plan: z.object({
     summary: z.string().trim().min(1),
     // Anything else, "change" included, is no type: a guess must never cost the plan (row 83).
@@ -535,6 +544,8 @@ const ARGS = {
     taskTypeReason: z.string().optional().catch(undefined),
     expectedBehaviour: z.array(z.string()).min(1),
     questions: z.array(z.string()).default([]),
+    // Read by readDecisions: a badly formed one must not cost the plan.
+    decisions: z.array(z.unknown()).default([]).catch([]),
     filesToEdit: z.array(z.string()).default([]),
     risk: z.enum(["low", "medium", "high"]),
     testStrategy: z.array(z.string()).default([]),
@@ -557,7 +568,7 @@ const ARGS = {
       )
       .default([]),
     requirements: z
-      .array(z.object({ requirement: z.number().int().positive(), example: noneOrNumber, question: noneOrNumber }))
+      .array(z.object({ requirement: z.number().int().positive(), example: noneOrNumber, question: noneOrNumber, decision: noneOrNumber }))
       .default([]),
   }),
   verdict: z.object({
@@ -677,7 +688,31 @@ export const PLAN_TOOLS: ToolDefinition[] = [
         questions: {
           type: "array",
           items: { type: "string" },
-          description: 'Other readings of the ticket, each "if you meant ..., then given ... the result would be ... instead". Empty if none',
+          description: 'Notes the person should read but need not answer, such as another reading of the ticket: "if you meant ..., then given ... the result would be ... instead". Empty if none',
+        },
+        decisions: {
+          type: "array",
+          description: `What only the person can settle and changes the work (see the prompt). They must answer each before the work starts. At most ${MAX_DECISIONS}; empty if none`,
+          items: {
+            type: "object",
+            properties: {
+              question: { type: "string", description: "One question, in plain words" },
+              options: {
+                type: "array",
+                description: "Two to four answers to choose from. The person can also write their own, so do not add one for that",
+                items: {
+                  type: "object",
+                  properties: {
+                    answer: { type: "string", description: "The answer, in a few words" },
+                    leadsTo: { type: "string", description: "What the change does with this answer, in one line" },
+                  },
+                  required: ["answer", "leadsTo"],
+                },
+              },
+              recommended: { type: "integer", description: "Number of the option the plan is written for, from 1" },
+            },
+            required: ["question", "options", "recommended"],
+          },
         },
         filesToEdit: { type: "array", items: { type: "string" }, description: "Relative paths" },
         risk: { type: "string", enum: ["low", "medium", "high"] },
@@ -729,13 +764,14 @@ export const PLAN_TOOLS: ToolDefinition[] = [
         },
         requirements: {
           type: "array",
-          description: "One entry per numbered requirement of the ticket: the expectedBehaviour example that shows it, or the question that raises it (both numbered from 1). Required when requirements are listed",
+          description: "One entry per numbered requirement of the ticket: the expectedBehaviour example that shows it, or the question or decision that raises it (each list numbered from 1). Required when requirements are listed",
           items: {
             type: "object",
             properties: {
               requirement: { type: "integer" },
               example: { type: "integer" },
               question: { type: "integer" },
+              decision: { type: "integer" },
             },
             required: ["requirement"],
           },
@@ -1357,12 +1393,14 @@ const dependencyProblem = (ctx: ToolContext, change: DependencyChange, index: nu
  */
 const submitPlan = (ctx: ToolContext, args: z.infer<typeof ARGS.submit_plan>): ToolOutcome => {
   const { requirements: mapping, ...plan } = args;
+  const { decisions, unasked } = readDecisions(plan.decisions);
   const covered = (number: number) =>
     mapping.some(
       (entry) =>
         entry.requirement === number &&
         ((entry.example !== undefined && entry.example <= plan.expectedBehaviour.length) ||
-          (entry.question !== undefined && entry.question <= plan.questions.length)),
+          (entry.question !== undefined && entry.question <= plan.questions.length) ||
+          (entry.decision !== undefined && entry.decision <= decisions.length)),
     );
   const stated = ctx.requirements?.list ?? [];
   const gaps = stated.map((requirement, index) => ({ requirement, number: index + 1 })).filter(({ number }) => !covered(number));
@@ -1382,16 +1420,21 @@ const submitPlan = (ctx: ToolContext, args: z.infer<typeof ARGS.submit_plan>): T
     testedBy,
     testsToChange: allowed,
     dependencyChanges: dependencies.filter(({ problem }) => !problem).map(({ change }) => change),
+    decisions,
     questions: [
       ...plan.questions,
+      ...unasked.filter(Boolean),
       ...gaps.map(({ requirement }) => `The ticket says "${requirement}"; this plan does not cover it yet.`),
       ...dropped.map((change) => `I may also need to change ${change.file} line ${change.line} ("${change.text}"), but this plan does not include it, so it cannot change.`),
       ...unwritable.map(({ change }) => `This may also need a dependency line changed (${describeDependencyChange(change)}), but this plan does not include it, so it is not made.`),
     ],
   };
   const problems = [
+    unasked.length
+      ? `${unasked.length} of the decisions cannot be asked. Each needs a question, two to four options with an answer, and the number of the recommended one, and a plan has at most ${MAX_DECISIONS}: keep those that change the work most.`
+      : "",
     gaps.length
-      ? `These requirements of the ticket are not mapped to an expectedBehaviour example or a question:\n${gaps.map(({ requirement, number }) => `${number}. ${requirement}`).join("\n")}\nAdd an example for each, or a question if you think it is wrong or unclear, and list it under requirements (numbers start at 1).`
+      ? `These requirements of the ticket are not mapped to an expectedBehaviour example, a question or a decision:\n${gaps.map(({ requirement, number }) => `${number}. ${requirement}`).join("\n")}\nAdd an example for each, or a question if you think it is wrong or unclear, and list it under requirements (numbers start at 1).`
       : "",
     wrong.length
       ? `These testsToChange entries are not a line of an existing test file:\n${wrong.map((change) => `- ${change.file} line ${change.line}: ${change.text}`).join("\n")}\nRead the file and give the line number and the line exactly as it is now.`
@@ -1468,7 +1511,8 @@ export const executeTool = async (
         const args = parsed.data as z.infer<typeof ARGS.finish>;
         const refusal = args.status === "done" ? unconfirmedTest(ctx) || missingRecordedFile(ctx) || (await missingNewTest(ctx)) || [await accountForCases(ctx, args.cases), missingComparison(ctx)].filter(Boolean).join("\n\n") : "";
         if (refusal) return failed(refusal);
-        return { ...completed(`Finished (${args.status}).`), finish: { status: args.status, summary: args.summary } };
+        const notMet = notMetOf(args.notMet);
+        return { ...completed(`Finished (${args.status}).`), finish: { status: args.status, summary: args.summary, ...(notMet.length ? { notMet } : {}) } };
       }
     }
   } catch (error) {

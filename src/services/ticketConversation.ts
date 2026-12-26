@@ -6,7 +6,8 @@ import type { AgentPlan } from "./agentGraph/planning";
 import { describeDependencyChange } from "./agentGraph/repoPolicy";
 import { PlanVerification, TestCoverage, describeTestCoverage } from "./toolchain";
 import { TaskType, describeTaskType } from "./taskTypes";
-import { RETRYABLE, decideApproval, requestChangeRevision, requestPlanRevision, retryExecution } from "./executionService";
+import { DecisionAnswers, answersIn, describeDecision, readDecisions, settleDecisions } from "./planDecisions";
+import { RETRYABLE, approvePlan, decideApproval, requestChangeRevision, requestPlanRevision, retryExecution } from "./executionService";
 
 /**
  * The conversation about an execution on its ticket: the agent posts its plan
@@ -26,6 +27,8 @@ export const isAgentComment = (text: string) =>
   [AGENT_SIGNATURE, ...EARLIER_SIGNATURES].some((signature) => text.trimEnd().endsWith(signature));
 
 const COMMANDS = "Reply `/approve` to go ahead, `/reject` to stop, or write what should change (or `/reject <what should change>`) and I'll revise the plan.";
+
+const DECISION_COMMANDS = "Reply `/approve` with your answers, such as `/approve 1a 2b`. To answer in your own words, put it on its own line, such as `1: your answer`. Reply `/reject` to stop, or write what should change and I'll revise the plan.";
 
 // The approver should know before approving when nothing will test the change.
 const VERIFICATION_NOTES: Record<PlanVerification, string> = {
@@ -58,6 +61,10 @@ export const formatPlanComment = (
     plan.expectedBehaviour.length
       ? ["**What I understood the change must do:**", ...plan.expectedBehaviour.map((example) => `- ${example}`)].join("\n")
       : "",
+    plan.answered?.length ? ["**What you already answered:**", ...plan.answered.map((answer) => `- ${answer}`)].join("\n") : "",
+    plan.decisions?.length
+      ? ["**I need your answer before I can start** (an answer I don't recommend means I revise the plan first):", ...plan.decisions.map(describeDecision)].join("\n")
+      : "",
     plan.questions.length
       ? ["**I'm not sure about this; if you meant something else, say so:**", ...plan.questions.map((question) => `- ${question}`)].join("\n")
       : "",
@@ -79,7 +86,7 @@ export const formatPlanComment = (
     VERIFICATION_NOTES[verification],
     // With no checks at all the note above already says nothing will test it.
     verification === "none" ? "" : describeTestCoverage(coverage),
-    COMMANDS,
+    plan.decisions?.length ? DECISION_COMMANDS : COMMANDS,
   ]
     .filter(Boolean)
     .join("\n\n");
@@ -222,6 +229,7 @@ export const handleTicketReplies = async (adapter: IssueTrackerAdapter, trackerC
     },
     include: {
       workItem: true,
+      plans: { orderBy: { version: "desc" }, take: 1, include: { tasks: true } },
       approvals: { where: { status: "PENDING" }, orderBy: { requestedAt: "desc" }, take: 1 },
     },
   });
@@ -264,7 +272,20 @@ export const handleTicketReplies = async (adapter: IssueTrackerAdapter, trackerC
         } else {
           const approved = action.kind === "approve";
           const note = approved ? action.note : action.reason;
-          await decideApproval(execution.id, approval.type, approved, approval.snapshotHash, actor, note);
+          if (approved && approval.type === "PLAN") {
+            const { decisions } = readDecisions((execution.plans[0]?.tasks[0]?.expectedOutput as { decisions?: unknown } | null)?.decisions);
+            const said: { answers: DecisionAnswers; rest?: string } = decisions.length ? answersIn(note ?? "", decisions.length) : { answers: [], rest: note };
+            const { open, replan } = settleDecisions(decisions, said.answers);
+            if (open.length) {
+              await say(["I can't start yet. I still need your answer to:", ...open.map((decision) => describeDecision(decision, decisions.indexOf(decision))), "", DECISION_COMMANDS].join("\n"));
+              continue;
+            }
+            await approvePlan(execution.id, approval.snapshotHash, actor, said.rest, said.answers);
+            if (replan) {
+              await say("Thanks. Your answers change the plan, so I'm revising it; I'll ask you to approve the new one before I start.");
+              break;
+            }
+          } else await decideApproval(execution.id, approval.type, approved, approval.snapshotHash, actor, note);
           await say(
             approved
               ? approval.type === "PLAN" ? "Plan approved. I'm starting on the change." : publishing

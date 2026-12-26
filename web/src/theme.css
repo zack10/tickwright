@@ -156,6 +156,10 @@ main.run > .notice { margin: 0; border-radius: 0; }
 .decision .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .decision .opt { display: flex; align-items: flex-start; gap: 10px; min-height: 44px; box-sizing: border-box; margin-bottom: 8px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px; cursor: pointer; }
 .decision .opt.on { border: 2px solid var(--accent); padding: 9px 11px; }
+.decision .questions { margin-bottom: 12px; padding-bottom: 6px; border-bottom: 1px solid var(--border); }
+.decision .questions fieldset { margin-top: 12px; }
+.decision .questions legend { padding: 0; margin-bottom: 8px; font-weight: 600; overflow-wrap: anywhere; }
+.decision .questions textarea { min-height: 4rem; }
 .decision .opt.bad.on { border-color: var(--danger); }
 .decision .opt input { margin-top: 3px; accent-color: var(--accent); }
 .decision .opt .sub { display: block; font-size: 12px; color: var(--muted); }

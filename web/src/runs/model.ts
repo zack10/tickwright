@@ -417,6 +417,7 @@ export const verdictOf = (events: RunEvent[]) => {
     checks,
     summary: typeof review.summary === "string" ? review.summary : "",
     // Only the change on the table has one: an earlier attempt never got this far.
+    unmet: list(current.find((event) => event.type === "GRAPH_DIFF_ARTIFACT_CREATED")?.payload.unmet),
     notes: list(current.find((event) => event.type === "GRAPH_DIFF_ARTIFACT_CREATED")?.payload.approverNotes),
     objections: list(review.issues),
     suggestions: list(review.suggestions),
@@ -587,12 +588,26 @@ export const withoutSharedIndent = (before: string, after: string) => {
   return lines.length ? { before: cut(before), after: cut(after) } : { before, after };
 };
 
+/** A question only the person can settle; `recommended` is the number (from 1) of the option the plan is written for. */
+export interface PlanQuestion {
+  question: string;
+  options: Array<{ answer: string; leadsTo: string }>;
+  recommended: number;
+}
+
+/** One question as a line of the plan. */
+export const questionLine = ({ question, options, recommended }: PlanQuestion) =>
+  `${question} ${options.map(({ answer }, index) => `${String.fromCharCode(97 + index)}) ${answer}${index + 1 === recommended ? " (recommended)" : ""}`).join("; ")}`;
+
 /** The parts of a plan a person can read and comment on, from what the plan stored. */
 export const planParts = (plan: Run["plans"][number]) => {
   const stored = (plan.tasks[0]?.expectedOutput ?? {}) as Record<string, unknown>;
   return {
     summary: plan.summary,
     questions: strings(stored.questions),
+    // Checked by the server before it is stored. Plans from before 2026-12-26 have none.
+    decisions: (Array.isArray(stored.decisions) ? stored.decisions : []) as PlanQuestion[],
+    answered: strings(stored.answered),
     examples: criteriaOf(plan),
     files: strings(stored.filesToEdit),
     tests: strings(stored.testStrategy),

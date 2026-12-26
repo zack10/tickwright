@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { decide } from "../shared/api";
-import { joinFeedback, LineNote } from "./model";
+import { joinFeedback, LineNote, PlanQuestion } from "./model";
+import { Answer, isAnswered, Questions } from "./Questions";
 
 type Choice = "approve" | "changes" | "reject";
 
@@ -14,9 +15,10 @@ const OPTIONS: Array<{ id: Choice; label: string; plan: string; publish: string 
 ];
 
 /** Decides the approval a run waits on: the same decisions as /approve, /reject or feedback on the ticket. */
-export const Decision = ({ id, pending, publishing, notes, onRemoveNote, onSent }: { id: string; pending: { type: "plan" | "publish"; snapshotHash: string }; publishing: string; notes: LineNote[]; onRemoveNote: (index: number) => void; onSent: () => void }) => {
+export const Decision = ({ id, pending, questions, publishing, notes, onRemoveNote, onSent }: { id: string; pending: { type: "plan" | "publish"; snapshotHash: string }; questions: PlanQuestion[]; publishing: string; notes: LineNote[]; onRemoveNote: (index: number) => void; onSent: () => void }) => {
   const [choice, setChoice] = useState<Choice | null>(null);
   const [comment, setComment] = useState("");
+  const [answers, setAnswers] = useState<Answer[]>(() => questions.map(() => null));
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
   const [sent, setSent] = useState(false);
@@ -25,8 +27,11 @@ export const Decision = ({ id, pending, publishing, notes, onRemoveNote, onSent 
   // Line comments on the plan go out with a request for changes only.
   const text = choice === "changes" ? joinFeedback(notes, comment) : comment.trim();
   const tooLong = text.length > LIMIT;
-  const ready = choice === "approve" || choice === "reject" || (choice === "changes" && text !== "" && !tooLong);
-  const submitLabel = { approve: pending.type === "plan" ? "Approve the plan" : "Approve and publish", changes: "Send feedback", reject: "Reject the run" }[choice ?? "approve"];
+  const open = answers.filter((answer) => !isAnswered(answer)).length;
+  // The plan is written for the recommended answers; any other one has it written again.
+  const replans = !open && answers.some((answer, index) => answer !== questions[index].recommended);
+  const ready = (choice === "approve" && !open) || choice === "reject" || (choice === "changes" && text !== "" && !tooLong);
+  const submitLabel = { approve: pending.type === "plan" ? (open ? `Answer ${open} more ${open === 1 ? "question" : "questions"}` : replans ? "Send answers for a new plan" : "Approve the plan") : "Approve and publish", changes: "Send feedback", reject: "Reject the run" }[choice ?? "approve"];
 
   const send = async () => {
     if (!choice || !ready) return;
@@ -37,6 +42,7 @@ export const Decision = ({ id, pending, publishing, notes, onRemoveNote, onSent 
         approved: choice === "approve",
         snapshotHash: pending.snapshotHash,
         ...(choice === "changes" ? { revise: true } : {}),
+        ...(choice === "approve" && answers.length ? { answers } : {}),
         ...(text ? { comment: text } : {}),
       });
       setSent(true);
@@ -66,17 +72,18 @@ export const Decision = ({ id, pending, publishing, notes, onRemoveNote, onSent 
         <h2>Your decision</h2>
         <span className="chip warn">Waiting for you</span>
       </div>
-      <p className="sub">{pending.type === "plan" ? "Approving starts the run." : publishing}</p>
+      <p className="sub">{pending.type === "plan" ? questions.length ? "The plan has questions only you can answer." : "Approving starts the run." : publishing}</p>
       {error && <p role="alert" className="notice danger">{error}</p>}
       {choice === "changes" && tooLong && <p role="alert" className="notice danger">That is {text.length - LIMIT} characters over what one request can carry. Shorten a comment.</p>}
       <fieldset disabled={busy}>
         <legend className="sr">Decision</legend>
+        {questions.length > 0 && choice !== "changes" && choice !== "reject" && <Questions id={id} questions={questions} answers={answers} onAnswer={(index, answer) => { setChoice("approve"); setAnswers(answers.map((current, at) => (at === index ? answer : current))); }} />}
         {OPTIONS.map((option) => (
           <label key={option.id} className={`opt${choice === option.id ? " on" : ""}${option.id === "reject" ? " bad" : ""}`}>
             <input type="radio" name={`decision-${id}`} checked={choice === option.id} onChange={() => pick(option.id)} />
             <span>
               <strong>{option.label}</strong>
-              <span className="sub">{option[pending.type]}</span>
+              <span className="sub">{option.id === "approve" && open ? "Answer the questions first" : option.id === "approve" && replans ? "Your answers change the plan: the agent rewrites it, then asks you again" : option[pending.type]}</span>
             </span>
           </label>
         ))}

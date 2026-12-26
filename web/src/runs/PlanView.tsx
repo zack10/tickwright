@@ -1,5 +1,5 @@
 import { ReactNode, useState } from "react";
-import { LineNote, planParts, riskTone, Run, taskHelp, taskOf, taskTone, withoutSharedIndent } from "./model";
+import { LineNote, planParts, questionLine, riskTone, Run, taskHelp, taskOf, taskTone, withoutSharedIndent } from "./model";
 
 type OnNote = (part: string, line: string, text: string) => void;
 
@@ -143,7 +143,9 @@ export const PlanView = ({ plans, taskType, canComment, notes, onNote }: { plans
         <Line part="the summary" line={parts.summary} noted={notes.some((note) => note.part === "the summary")} canComment={open} onNote={(part, _line, text) => onNote(part, "", text)} />
       </ol>
       <Section title="Kind of task it proposes" part="the kind of task" numbered={false} items={!taskType && parts.taskType ? [[parts.taskType, parts.taskTypeReason].filter(Boolean).join(": ")] : []} {...common} />
-      <Section title="Questions for you"part="question" numbered items={parts.questions} {...common} />
+      <Section title="Questions to answer before it starts" part="question" numbered items={parts.decisions.map(questionLine)} {...common} />
+      <Section title="What you already answered" part="your answer" numbered items={parts.answered} {...common} />
+      <Section title="Worth knowing" part="note" numbered items={parts.questions} {...common} />
       <Section title="What it should do" part="example" numbered items={parts.examples} {...common} />
       <Section title="Files it expects to change" part="file" numbered={false} items={parts.files} mono {...common} />
       <Section title="Existing tests of that code" part="existing tests" numbered={false} items={parts.testedBy} {...common} />

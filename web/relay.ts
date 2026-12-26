@@ -66,11 +66,12 @@ export const decisionOf = (raw: string) => {
     return null;
   }
   if (!body || typeof body !== "object" || Array.isArray(body)) return null;
-  const { approved, snapshotHash, comment, revise, ...rest } = body as Record<string, unknown>;
+  const { approved, snapshotHash, comment, revise, answers, ...rest } = body as Record<string, unknown>;
   if (Object.keys(rest).length || typeof approved !== "boolean" || typeof snapshotHash !== "string" || !/^[a-f0-9]{64}$/.test(snapshotHash)) return null;
   if (comment !== undefined && (typeof comment !== "string" || comment.length > 2000)) return null;
   if (revise !== undefined && typeof revise !== "boolean") return null;
-  return { approved, snapshotHash, comment, revise };
+  if (answers !== undefined && !(Array.isArray(answers) && answers.length <= 10 && answers.every((answer) => typeof answer === "number" || (typeof answer === "string" && answer.length <= 1000)))) return null;
+  return { approved, snapshotHash, comment, revise, answers };
 };
 
 // A tracker's answers: one level of names, each a text or a list of texts.

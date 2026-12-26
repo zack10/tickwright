@@ -42,6 +42,8 @@ export interface AgentLoopResult {
   stopReason: AgentStopReason;
   /** The agent's summary for done/blocked; what ran out otherwise. */
   summary: string;
+  /** What finish said the change does not meet. */
+  notMet?: string[];
   steps: number;
   usage: { inputTokens: number; outputTokens: number };
 }
@@ -337,7 +339,7 @@ export const runAgentLoop = async (
       });
     }
     await deps.onStep?.({ step: steps, text: turn.text, toolCalls: ran, usage: stepUsage });
-    if (finish) return result(finish.status, finish.summary);
+    if (finish) return { ...result(finish.status, finish.summary), notMet: finish.notMet };
     // The refusal or the "not run" note is the last tool result, so the retry can read it.
     if (finalOnly && !finalRetry) finalRetry = "pending";
 

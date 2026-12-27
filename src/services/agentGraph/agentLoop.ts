@@ -70,6 +70,9 @@ const budgetWarning = (used: string) =>
   `[Budget: ${used}. If the change is complete and its checks pass, call finish now; otherwise finish with what you have and say what is left.]`;
 
 const DEFAULT_GRACE_STEPS = 3;
+// A finish refused on the last step loses finished work (a09d14a8): answering it takes a run and a finish. Given once.
+const STEPS_AFTER_REFUSAL = 2;
+const refusedAtTheEnd = `[This was your last step. You have ${STEPS_AFTER_REFUSAL} more, only to answer this refusal: do what it asks, then call finish.]`;
 const wrapUp = (steps: number) =>
   `[This attempt has used its share of the budget. You have ${steps} more steps: do not explore further. Run the checks on your change and call finish; if it is not complete, finish with what you have and say what is left.]`;
 
@@ -254,13 +257,23 @@ export const runAgentLoop = async (
   // a tool it did not offer (deepseek-flash read files instead of submit_plan: e8528e7b), or a refused one
   // (`"question": 0` lost a whole plan: e7c759ab, row 83).
   let finalRetry: "pending" | "used" | undefined;
+  let finishRefused = false;
+  // Steps past the attempt's share or its step limit, never past the run's tokens or time.
+  let extraSteps: number | undefined;
 
   for (; ;) {
     // Budgets are checked before each model call, so a call that is
     // started always gets to finish and record its tool results.
     const retrying = finalRetry === "pending";
     if (retrying) finalRetry = "used";
-    if (!retrying && steps >= budget.maxSteps)
+    const stepsSpent = steps >= budget.maxSteps || (graceLeft !== undefined && graceLeft <= 0);
+    if (stepsSpent && finishRefused && extraSteps === undefined) {
+      extraSteps = STEPS_AFTER_REFUSAL;
+      messages[messages.length - 1].content += `\n\n${refusedAtTheEnd}`;
+    }
+    const extra = stepsSpent && (extraSteps ?? 0) > 0;
+    if (extra) extraSteps!--;
+    if (!retrying && !extra && steps >= budget.maxSteps)
       return result("max_steps", `Stopped after ${budget.maxSteps} steps without calling finish.`);
     if (!retrying && usage.inputTokens + usage.outputTokens >= budget.maxTokens)
       return result("max_tokens", `Stopped after using ${usage.inputTokens + usage.outputTokens} of ${budget.maxTokens} tokens.`);
@@ -283,7 +296,7 @@ export const runAgentLoop = async (
       }
     }
     if (softStop && graceLeft !== undefined) {
-      if (graceLeft <= 0)
+      if (graceLeft <= 0 && !extra)
         return result(softStop.reason, `${softStop.summary} The ${budget.soft?.graceSteps ?? DEFAULT_GRACE_STEPS} wrap-up steps ended without finish.`);
       graceLeft--;
     }
@@ -306,6 +319,7 @@ export const runAgentLoop = async (
     usage.outputTokens += turn.usage?.outputTokens ?? 0;
     lastStepTokens = (turn.usage?.inputTokens ?? 0) + (turn.usage?.outputTokens ?? 0);
     messages.push(turn.message);
+    finishRefused = false;
     const stepUsage = { inputTokens: turn.usage?.inputTokens ?? 0, outputTokens: turn.usage?.outputTokens ?? 0 };
 
     if (turn.toolCalls.length === 0) {
@@ -340,6 +354,7 @@ export const runAgentLoop = async (
     }
     await deps.onStep?.({ step: steps, text: turn.text, toolCalls: ran, usage: stepUsage });
     if (finish) return { ...result(finish.status, finish.summary), notMet: finish.notMet };
+    finishRefused = ran[ran.length - 1]?.call.name === "finish";
     // The refusal or the "not run" note is the last tool result, so the retry can read it.
     if (finalOnly && !finalRetry) finalRetry = "pending";
 

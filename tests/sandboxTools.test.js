@@ -413,7 +413,7 @@ test("code can change only after a new test has failed, or with a reason to skip
   const failing = await run(ctx, "run_check", { check: "test" });
   assert.match(failing.output, /The failing test shows the problem/);
   assert.equal((await run(ctx, "edit_file", fix)).status, "COMPLETED");
-  assert.deepEqual(ctx.reproduction, { shown: true, newTest: true });
+  assert.deepEqual(ctx.reproduction, { shown: true, newTest: true, checked: false });
 });
 
 test("the reviewer can only read and give a verdict; the implementer cannot give one", async (t) => {
@@ -556,10 +556,78 @@ test("a kind of task that needs no failing test may change code right away, and 
   const red = await run(ctx, "run_command", { command: "run tests" });
   assert.match(red.output, /This command is run again/, "a test that failed is still replayed by verification");
   assert.doesNotMatch(red.output, /shows the problem/);
-  assert.equal((await run(ctx, "finish", { status: "done", summary: "s" })).status, "FAILED", "and must pass before finish");
+  assert.equal((await run(ctx, "finish", { status: "done", summary: "s" })).status, "FAILED", "and must pass before finish, as no project check has passed");
   const told = describeReproduction(ctx.reproduction, true);
   assert.match(told, /^Not required: the approved kind of task is "refactor"/);
   assert.doesNotMatch(told, /failed before the code changed\./);
+});
+
+test("where no test has to fail first, a command that never passed does not hold up a finish the project's checks support (limitation 131)", async (t) => {
+  const done = { status: "done", summary: "s" };
+  const start = async (kind = "refactor") => {
+    const { ctx } = workspace(t, { reproduction: { shown: false, newTest: false, ...(kind ? { notRequiredFor: kind } : {}) } });
+    const exits = { "look inside a library": 1, "go test ./money": 1 };
+    ctx.runCommand = async (command) => ({ exitCode: exits[command] ?? 0, timedOut: false, output: "" });
+    ctx.runCheck = async () => ({ exitCode: exits.check ?? 0, timedOut: false, output: "" });
+    ctx.checkScripts = ["test"];
+    await run(ctx, "edit_file", { path: "tests/add.test.js", oldText: "", newText: "x\n" });
+    return { ctx, exits };
+  };
+  // a09d14a8: the agent read a library's code, and that command was "the test" its finish was refused for.
+  const { ctx } = await start();
+  await run(ctx, "run_command", { command: "look inside a library" });
+  await run(ctx, "run_check", { check: "test" });
+  assert.equal((await run(ctx, "finish", done)).finish?.status, "done");
+  assert.equal(agentTestCheck(ctx.reproduction), undefined, "verification does not run it");
+  assert.match(describeReproduction(ctx.reproduction, true), /never passed, and verification does not run it again.*look inside a library/, "the reviewer is told");
+
+  const edited = await start();
+  await run(edited.ctx, "run_command", { command: "look inside a library" });
+  await run(edited.ctx, "run_check", { check: "test" });
+  await run(edited.ctx, "edit_file", { path: "tests/add.test.js", oldText: "x\n", newText: "y\n" });
+  assert.equal((await run(edited.ctx, "finish", done)).status, "FAILED", "a check from before the last edit supports nothing");
+
+  const red = await start();
+  await run(red.ctx, "run_command", { command: "look inside a library" });
+  red.exits.check = 1;
+  await run(red.ctx, "run_check", { check: "test" });
+  assert.equal((await run(red.ctx, "finish", done)).status, "FAILED", "nor does a check that failed");
+
+  // A real test: seen to pass once, it is held, whether or not it names its file.
+  const real = await start("feature");
+  await run(real.ctx, "run_command", { command: "go test ./money" });
+  real.exits["go test ./money"] = 0;
+  await run(real.ctx, "run_command", { command: "go test ./money" });
+  await run(real.ctx, "run_check", { check: "test" });
+  assert.equal((await run(real.ctx, "finish", done)).finish?.status, "done");
+  assert.equal(agentTestCheck(real.ctx.reproduction).command[2], "go test ./money", "verification runs it again");
+  real.exits["go test ./money"] = 1;
+  await run(real.ctx, "run_command", { command: "go test ./money" });
+  assert.equal((await run(real.ctx, "finish", done)).status, "FAILED", "a test that passed and fails again is a problem, whatever the checks say");
+
+  const bug = await start("");
+  await run(bug.ctx, "run_command", { command: "go test ./money" });
+  await run(bug.ctx, "run_check", { check: "test" });
+  assert.equal((await run(bug.ctx, "finish", done)).status, "FAILED", "a bug fix still has to see its test pass");
+});
+
+test("a command that could not start is never taken for the test (limitation 131)", async (t) => {
+  for (const exitCode of [126, 127]) {
+    const { ctx } = workspace(t, { reproduction: { shown: false, newTest: false } });
+    ctx.runCommand = async (command) => ({ exitCode: command === "real test" ? 1 : exitCode, timedOut: false, output: "sh: 1: git: not found" });
+    await run(ctx, "edit_file", { path: "tests/add.test.js", oldText: "", newText: "x\n" });
+    assert.match((await run(ctx, "run_command", { command: "git diff -- tests/add.test.js" })).output, /shows nothing about the ticket/);
+    const early = await run(ctx, "edit_file", { path: "src/math.js", oldText: "a - b", newText: "a + b" });
+    assert.equal(early.status, "DENIED", "the code of a bug fix stays closed");
+    await run(ctx, "run_command", { command: "real test" });
+    assert.equal(ctx.reproduction.command, "real test");
+    assert.equal((await run(ctx, "edit_file", { path: "src/math.js", oldText: "a - b", newText: "a + b" })).status, "COMPLETED");
+  }
+  const { ctx } = workspace(t, { reproduction: { shown: false, newTest: false, notRequiredFor: "refactor" } });
+  ctx.runCommand = async () => ({ exitCode: 127, timedOut: false, output: "" });
+  await run(ctx, "edit_file", { path: "tests/add.test.js", oldText: "", newText: "x\n" });
+  await run(ctx, "run_command", { command: "git diff" });
+  assert.equal((await run(ctx, "finish", { status: "done", summary: "s" })).finish?.status, "done", "nothing to ask about");
 });
 
 test("a feature finishes only with a test in its change, or with the reason no test can show it", async (t) => {

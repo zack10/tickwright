@@ -34,6 +34,9 @@ Prompt files keep their own versions (`src/prompts/execution/*.vN.md`).
 - **A finished refactor is no longer thrown away over a command that was never a test.** Tickwright records tests before a refactor and runs them again on the old and the new code. It now records only runs that notice when those tests are broken, so looking at the test file, or hiding its result with `; tail`, no longer counts. One failing extra command no longer cancels tests that passed, and when nothing is proven the change reaches you with a warning instead of being started over.
 - **A server that stops in the middle of these checks no longer leaves part of a change behind.** The whole change is put back before the run continues.
 - **Every step on a run's page has a readable name.** "GRAPH_RECORDED_TESTS_UNPROVEN" now says "Not shown that the old behaviour stayed the same", and two notes about edited tickets have names too.
+- **A finished change is less often held up over something that is not a test.** On a refactor or a feature, Tickwright took the first command that failed after a new test was written for that test, even `git diff` where git is not installed, and refused to finish until it passed. A command that could not start no longer counts, and one that never passed is not waited for once the project's own check has passed. On a bug fix the test must still fail first and then pass.
+- **Work is not lost when Tickwright asks a question on the last step.** An attempt that has used its share gets two more steps, once, to answer it.
+- **The agent is told when git is missing in its workspace.** About 3 in 10 attempts tried it and got an error.
 - **Rejecting a run no longer promises a retry.** The confirmation said you could retry the ticket later; a run a person stops has ended and cannot be restarted.
 
 ## [0.4.1] - 2026-12-24

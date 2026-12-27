@@ -1412,6 +1412,12 @@ export interface SandboxResult {
   output: string;
 }
 
+/** Whether the sandbox's image lacks git: 3 in 10 attempts tried it, and it is only there when the image has it. */
+export const gitIsMissing = async (id: string) => {
+  const found = await execInSandbox(id, ["sh", "-c", "command -v git"], 30_000);
+  return found.exitCode !== 0 && !found.timedOut;
+};
+
 /**
  * Runs a command in the run's sandbox. A non-zero exit is a result, not an
  * error (a failing test is information for the agent). The time limit is

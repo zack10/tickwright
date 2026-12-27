@@ -1,4 +1,5 @@
-import { useMemo, useRef, useState } from "react";
+import { useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { flushSync } from "react-dom";
 import { useRead } from "../shared/api";
 import { Decision } from "./Decision";
 import { DiffView } from "./DiffView";
@@ -37,6 +38,12 @@ const useKept = (key: string) => {
   return [open, keep] as const;
 };
 
+const NARROW = window.matchMedia("(max-width: 999px)");
+const watchNarrow = (changed: () => void) => {
+  NARROW.addEventListener("change", changed);
+  return () => NARROW.removeEventListener("change", changed);
+};
+
 /** The top of a side: its name, and the button that collapses it to a strip (on a narrow screen, folds it). */
 const SideHead = ({ name, icon, open, onToggle }: { name: string; icon: "panelLeft" | "panelRight"; open: boolean; onToggle: () => void }) => {
   const action = `${open ? "Collapse" : "Open"} ${name.toLowerCase()}`;
@@ -56,12 +63,16 @@ const SideHead = ({ name, icon, open, onToggle }: { name: string; icon: "panelLe
 export const RunScreen = ({ id }: { id: string }) => {
   const [picked, setPicked] = useState<string | null>(null);
   const [every, setEvery] = useState<number | null>(5_000);
-  const [stepsOpen, setStepsOpen] = useKept("run-steps");
+  // One column: the steps are a menu that slides in, opened from a bar that stays on screen.
+  const narrow = useSyncExternalStore(watchNarrow, () => NARROW.matches);
+  const [stepsKept, setStepsOpen] = useKept("run-steps");
+  const stepsOpen = narrow || stepsKept;
   const [summaryKept, setSummaryKept] = useKept("run-summary");
   // The decision the summary was closed on. Not kept: a reload shows what waits again.
   const [closedOn, setClosedOn] = useState<string | null>(null);
   // The name of the step under the pointer or focus while only icons show, and where to draw it.
   const [tip, setTip] = useState<{ text: string; top: number } | null>(null);
+  const rail = useRef<HTMLElement>(null);
   const content = useRef<HTMLElement>(null);
   const summary = useRef<HTMLElement>(null);
   // Bumped after a decision, so the run is read again at once.
@@ -141,10 +152,25 @@ export const RunScreen = ({ id }: { id: string }) => {
     return { "aria-label": text, onMouseEnter: show, onFocus: show, onMouseLeave: hide, onBlur: hide };
   };
   const pick = (choice: string) => {
-    setPicked(choice);
-    // On a narrow screen the content is below the list, so a tap would look like it did nothing.
-    if (window.matchMedia("(max-width: 999px)").matches) content.current?.scrollIntoView({ behavior: "smooth" });
+    // Drawn before scrolling: the step being left may be too short to scroll far enough.
+    flushSync(() => setPicked(choice));
+    if (!narrow) return;
+    rail.current?.hidePopover?.();
+    content.current?.scrollIntoView();
   };
+  const goToSummary = () => {
+    rail.current?.hidePopover?.();
+    if (!showSummary) flushSync(toggleSummary);
+    summary.current?.scrollIntoView();
+  };
+  // Everything the menu lists, in its order, for the arrows beside it.
+  const places = [
+    ...(run.plans.length > 0 ? [{ id: PLAN, name: "Plan", group: "Overview" }] : []),
+    ...(files.length > 0 ? [{ id: CHANGES, name: "Changes", group: "Overview" }] : []),
+    ...groups.flatMap((group) => group.steps.map((step) => ({ id: step.id, name: step.label, group: group.name }))),
+  ];
+  const shown = showPlan ? PLAN : showChanges ? CHANGES : current?.id;
+  const at = places.findIndex((place) => place.id === shown);
 
   return (
     <main className="run">
@@ -157,9 +183,52 @@ export const RunScreen = ({ id }: { id: string }) => {
       </div>
       {error && <p role="alert" className="notice danger">Not up to date: {error}</p>}
 
+      {narrow && (
+        <div className="stepbar">
+          <button type="button" className="open" popoverTarget="run-steps">
+            <Icon name="list" size={18} />
+            Steps
+          </button>
+          <div className="where">
+            <strong>{places[at]?.name ?? "Nothing yet"}</strong>
+            {places[at] && <span className="sub">{places[at].group} · {at + 1} of {places.length}</span>}
+          </div>
+          <button type="button" className="back" aria-label="Previous step" disabled={at <= 0} onClick={() => pick(places[at - 1].id)}>
+            <Icon name="chevron" size={20} />
+          </button>
+          <button type="button" aria-label="Next step" disabled={at < 0 || at === places.length - 1} onClick={() => pick(places[at + 1].id)}>
+            <Icon name="chevron" size={20} />
+          </button>
+        </div>
+      )}
+
       <div className={`workspace${stepsOpen ? "" : " nosteps"}${showSummary ? "" : " nosummary"}${questions.length ? " asking" : ""}`}>
-        <nav aria-label="Run" className="pane rail" onScroll={() => tip && setTip(null)}>
-          <SideHead name="Steps" icon="panelLeft" open={stepsOpen} onToggle={() => { setTip(null); setStepsOpen(!stepsOpen); }} />
+        <nav
+          ref={rail}
+          id="run-steps"
+          aria-label="Run"
+          className="pane rail"
+          popover={narrow ? "auto" : undefined}
+          onToggle={(event) => event.newState === "open" && event.currentTarget.querySelector('[aria-pressed="true"]')?.scrollIntoView({ block: "nearest" })}
+          onScroll={() => tip && setTip(null)}
+        >
+          {narrow ? (
+            <>
+              <div className="sidehead">
+                <strong>Steps</strong>
+                <button type="button" aria-label="Close steps" popoverTarget="run-steps" popoverTargetAction="hide">
+                  <Icon name="cross" size={20} />
+                </button>
+              </div>
+              <button type="button" onClick={goToSummary}>
+                <span className="mark strip"><Icon name="flag" /></span>
+                <span className="name">Summary</span>
+                <span className="sub">{mark.label}</span>
+              </button>
+            </>
+          ) : (
+            <SideHead name="Steps" icon="panelLeft" open={stepsOpen} onToggle={() => { setTip(null); setStepsOpen(!stepsOpen); }} />
+          )}
           {tip && !stepsOpen && <span aria-hidden="true" className="railtip" style={{ top: tip.top }}>{tip.text}</span>}
           {(files.length > 0 || run.plans.length > 0) && (
             <>
@@ -202,7 +271,7 @@ export const RunScreen = ({ id }: { id: string }) => {
             <span className="muted">{showPlan ? `${run.plans.length} ${run.plans.length === 1 ? "version" : "versions"}` : showChanges ? `${fileCount} · +${added} −${removed}` : current && new Date(current.at).toLocaleString()}</span>
           </div>
           {/* Keyed, so picking something else starts at its top. */}
-          <div key={showPlan ? PLAN : showChanges ? CHANGES : current?.id} className="scroller">
+          <div key={shown} className="scroller">
             {showPlan && questions.length > 0 && <Questions key={`${pending?.snapshotHash}-${asked}`} id={id} questions={questions} answers={answers} onAnswer={setAnswer} onDone={() => summary.current?.scrollIntoView({ behavior: "smooth" })} />}
             {showPlan && <PlanView plans={run.plans} taskType={run.taskType} canComment={pending?.type === "plan"} asking={questions.length > 0} notes={queued} onNote={addNote} />}
             {showChanges && <DiffView files={files} truncated={diff?.truncated ?? false} />}

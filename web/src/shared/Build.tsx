@@ -11,12 +11,18 @@ export const Build = () => {
   const { label, short, differ } = buildLabels(data, __PAGE_BUILD__);
   if (!label) return null;
   return (
-    <span
-      className={`chip build${differ ? " warn" : ""}`}
-      title={differ ? `The page (${__PAGE_BUILD__}) and the backend (${label}) were built from different commits. Rebuild both.` : `Full build: ${label}`}
-    >
-      {short}
-      {differ ? " · page differs" : ""}
+    <span className="chipinfo">
+      {/* Focusable, so a tap opens it on a phone, where a title never shows. */}
+      <span className={`chip build${differ ? " warn" : ""}`} tabIndex={0} aria-describedby="build-help">
+        {short}
+        {differ ? " · page differs" : ""}
+      </span>
+      <span id="build-help" role="tooltip" className="tip">
+        <b>{differ ? "The page and the app don't match" : "Tickwright's version"}</b>
+        {differ && <span className="built">Page <code>{__PAGE_BUILD__}</code></span>}
+        <span className="built">{differ ? "App" : "Build"} <code>{label}</code></span>
+        {differ && <span className="quiet">They were built from different commits. Rebuild both.</span>}
+      </span>
     </span>
   );
 };

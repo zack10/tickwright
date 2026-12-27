@@ -46,7 +46,13 @@ header nav a { padding: 10px 12px; border-radius: 8px; text-decoration: none; }
 header nav a[aria-current] { background: var(--accent-soft); color: var(--accent-text); font-weight: 600; }
 @media (max-width: 420px) { header nav { gap: 0; } header nav a { padding: 10px 7px; font-size: 13px; } }
 /* A build's name can be of any length; the whole of it is in the tooltip. */
-.brand .build { margin-left: 8px; min-width: 0; max-width: min(260px, 40vw); overflow: hidden; text-overflow: ellipsis; font-weight: 600; cursor: help; }
+.brand .chipinfo { margin-left: 8px; }
+.brand .build { min-width: 0; max-width: min(260px, 40vw); overflow: hidden; text-overflow: ellipsis; font-weight: 600; }
+.brand .chipinfo .tip { width: 320px; max-width: calc(100vw - 82px); padding: 12px 14px; border-radius: 10px; font-weight: 400; letter-spacing: normal; }
+.brand .tip b { margin-bottom: 8px; }
+.brand .tip .built { display: grid; grid-template-columns: 40px 1fr; align-items: baseline; padding: 3px 0; color: var(--muted); }
+.brand .tip code { color: var(--text); font: 12px "JetBrains Mono", monospace; font-variant-ligatures: none; overflow-wrap: anywhere; }
+.brand .tip .quiet { display: block; margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--border); }
 /* Phone and tablet: the name and the buttons share the first row, the sections take the whole second one. */
 @media (max-width: 900px) { .brandrow { display: contents; } .brand { flex: 1; min-width: 0; } header nav { order: 3; flex-basis: 100%; } }
 .themebutton { width: 44px; height: 44px; display: inline-flex; align-items: center; justify-content: center; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); }

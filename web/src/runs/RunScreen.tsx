@@ -302,6 +302,17 @@ export const RunScreen = ({ id }: { id: string }) => {
               </ul>
             </div>
           )}
+          {verdict.unfinished && (
+            <div className="notice warn">
+              <strong>The reviewer objected, and the run could not go on</strong>
+              <p>{verdict.unfinished}</p>
+              <ul>
+                {verdict.objections.map((objection, index) => (
+                  <li key={index}>{objection}</li>
+                ))}
+              </ul>
+            </div>
+          )}
           {status.group === "waiting" &&
             (pending ? (
               // Keyed by the approval, so a new plan or change starts with a fresh form.
@@ -363,7 +374,7 @@ export const RunScreen = ({ id }: { id: string }) => {
               <p>{verdict.summary}</p>
             </>
           )}
-          <Notes title="Reviewer objected" items={verdict.objections} />
+          <Notes title="Reviewer objected" items={verdict.unfinished ? [] : verdict.objections} />
           <Notes title="Reviewer suggests" items={verdict.suggestions} />
           {ofTicket && ofTicket.length > 1 && (
             <>

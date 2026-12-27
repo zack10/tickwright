@@ -193,6 +193,10 @@ export interface Reproduction {
   passed?: string[];
   /** The command that showed the problem, when it never passed and another took its place. */
   replaced?: string;
+  /** A project check passed and nothing was edited since. */
+  checked?: boolean;
+  /** A command that failed after the test was written, never passed and was not held to be the test. */
+  notHeld?: string;
 }
 
 /**
@@ -239,7 +243,7 @@ export const describeReproduction = (reproduction: Reproduction, codeChanged: bo
     ? `Skipped by the agent: ${reproduction.skipped}`
     : reproduction.notRequiredFor
       ? // Not "failed before the code changed": without the gate nothing says when it failed.
-        `Not required: the approved kind of task is "${reproduction.notRequiredFor}", where no test has to fail before the code changes.${reproduction.replaced ? ` The agent's test command never passed (${reproduction.replaced.slice(0, 200)}); it confirmed its change with another, which verification ran again (${(reproduction.command ?? "").slice(0, 200)}). Check that this command really runs the new test.` : ""}`
+        `Not required: the approved kind of task is "${reproduction.notRequiredFor}", where no test has to fail before the code changes.${reproduction.notHeld ? ` A command that failed after the new test was written never passed, and verification does not run it again: it may not be a test (${reproduction.notHeld.slice(0, 200)}).` : ""}${reproduction.replaced ? ` The agent's test command never passed (${reproduction.replaced.slice(0, 200)}); it confirmed its change with another, which verification ran again (${(reproduction.command ?? "").slice(0, 200)}). Check that this command really runs the new test.` : ""}`
     : reproduction.replaced
       ? `A new test failed before the code changed, but the command that showed it never passed afterwards (${reproduction.replaced.slice(0, 200)}). The agent confirmed its change with another command, which verification ran again (${(reproduction.command ?? "").slice(0, 200)}). Check that this command really runs the new test.`
       : reproduction.shown
@@ -1031,6 +1035,7 @@ const editFile = async (ctx: ToolContext, args: z.infer<typeof ARGS.edit_file>) 
     write();
   }
   if (testFile) ctx.reproduction.newTest = true;
+  ctx.reproduction.checked = false;
   return completed(exists ? `Edited ${file}.` : `Created ${file}.`);
 };
 
@@ -1116,11 +1121,19 @@ const passesSpoiled = async (ctx: ToolContext, files: string[], again: () => Pro
   });
 };
 
-/** A failing run after a new test was written opens the gate; says so in the output. A timeout shows nothing. */
+/** What a shell exits with when the program is missing or may not be run, in any language. */
+const COULD_NOT_START = [126, 127];
+
+/** A failing run after a new test was written opens the gate; says so in the output. A timeout shows nothing, and neither does a command that could not start. */
 const noteReproduction = (ctx: ToolContext, result: SandboxResult, command?: string) => {
   if (ctx.reproduction.shown || !ctx.reproduction.newTest || result.exitCode === 0) return "";
   if (result.timedOut)
     return "\n[A run that times out shows nothing about the ticket: your test probably hangs, for example on a server, connection or timer it leaves open. Make the test finish, then run it again.]";
+  // `git diff` in a sandbox without git was taken for the test (row 131: 29 of 284 commands on refactors and features).
+  if (COULD_NOT_START.includes(result.exitCode))
+    return ctx.reproduction.notRequiredFor
+      ? ""
+      : "\n[This shows nothing about the ticket: a program it needs is missing or may not be run. Run your new test with a command that works here.]";
   ctx.reproduction.shown = true;
   if (command) ctx.reproduction.command = command;
   if (ctx.reproduction.notRequiredFor)
@@ -1136,10 +1149,19 @@ const noteReproduction = (ctx: ToolContext, result: SandboxResult, command?: str
  * outside the project's build, a shell error, a test meant to report failures:
  * catch2-2723) blocked correct fixes; after one refusal the agent's last
  * passing command takes its place, and the reviewer is told.
+ * Where no test has to fail first, the command may be no test at all: a look
+ * inside a library cost a09d14a8 a whole attempt. With a project check passed
+ * since the last edit it is then not held; in 79 such refusals the question
+ * never found a failing test (row 131).
  */
 const unconfirmedTest = (ctx: ToolContext) => {
   const state = ctx.reproduction;
   if (!state.command || state.confirmed) return "";
+  if (state.notRequiredFor && state.checked && !state.passed?.includes(state.command)) {
+    state.notHeld = state.command;
+    state.command = undefined;
+    return "";
+  }
   if (state.asked && state.lastPassed) {
     state.replaced = state.command;
     state.command = state.lastPassed;
@@ -1274,6 +1296,7 @@ const runCheck = async (ctx: ToolContext, args: z.infer<typeof ARGS.run_check>) 
   if (!ctx.checkScripts.includes(args.check))
     return denied(`"${args.check}" is not an available check. Available: ${ctx.checkScripts.join(", ") || "none"}.`);
   const result = await ctx.runCheck(args.check);
+  ctx.reproduction.checked = result.exitCode === 0 && !result.timedOut;
   const before = ctx.failingBefore?.[args.check];
   const note =
     noteReproduction(ctx, result) +

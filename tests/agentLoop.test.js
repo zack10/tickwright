@@ -223,6 +223,34 @@ test("the wrap-up steps are limited, and the hard limit still applies during the
   assert.match(hard.summary, /of 1500 tokens/);
 });
 
+test("a finish refused on the last step gets two more steps, once, and never past the run's own tokens (limitation 131)", async () => {
+  const usage = { inputTokens: 400, outputTokens: 100 };
+  const soft = { maxTokens: 1000, deadline: Date.now() + 60_000, graceSteps: 2 };
+  const look = { calls: [["list_files", {}]] };
+  const finish = { calls: [["finish", {}]] };
+  // Refuses as many finishes as it is told to.
+  const tools = (refusals) => ({
+    runTool: async (call) => (call.name !== "finish" || refusals-- > 0 ? { status: call.name === "finish" ? "FAILED" : "COMPLETED", output: "out" } : { status: "COMPLETED", output: "", finish: { status: "done", summary: "ok" } }),
+    hasChanges: async () => true,
+  });
+  const saved = scriptedModel([look, look, look, finish, look, finish], usage);
+  const result = await runAgentLoop(input({ budget: budget({ soft }) }), { ...saved, ...tools(1) });
+  assert.equal(result.stopReason, "done");
+  assert.equal(result.steps, 6, "2 steps to the share, 2 to wrap up, 2 to answer the refusal");
+  assert.match(saved.requests[4].messages.at(-1).content, /You have 2 more, only to answer this refusal/);
+
+  const again = await runAgentLoop(input({ budget: budget({ soft }) }), { ...scriptedModel([look, look, look, finish], usage), ...tools(99) });
+  assert.equal(again.stopReason, "max_tokens");
+  assert.equal(again.steps, 6, "not given twice");
+  const other = await runAgentLoop(input({ budget: budget({ soft }) }), { ...scriptedModel([look, look, finish, look], usage), ...tools(1) });
+  assert.equal(other.steps, 4, "only when the last step was the refused finish");
+
+  const steps = await runAgentLoop(input({ budget: budget({ maxSteps: 3 }) }), { ...scriptedModel([look, look, finish, look, finish], usage), ...tools(1) });
+  assert.equal(steps.stopReason, "done", "the step limit works the same");
+  const spent = await runAgentLoop(input({ budget: budget({ maxTokens: 2000, soft }) }), { ...scriptedModel([look, look, look, finish], usage), ...tools(1) });
+  assert.equal(spent.steps, 4, "the run's own token limit is never passed");
+});
+
 test("the soft time limit works like the token share", async () => {
   let clock = 0;
   const model = scriptedModel([{ calls: [["list_files", {}]] }]);

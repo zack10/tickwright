@@ -507,6 +507,22 @@ test("the PR says which checks failed once and then passed", () => {
   assert.doesNotMatch(describeVerification({ checksRun: 1, results: [{ script: "test", passed: true, output: "" }] }), /Failed once/);
 });
 
+test("the agent is told git is missing only where the image has none (limitation 131)", { skip: require("node:child_process").spawnSync("docker", ["version"]).status === 0 ? false : "Docker is not available" }, async (t) => {
+  const fs = require("node:fs");
+  const { gitIsMissing, startSandbox, stopSandbox, workspacePath } = require("../dist/services/workspaceService");
+  const id = `git-test-${process.pid}`;
+  fs.mkdirSync(workspacePath(id), { recursive: true });
+  t.after(() => fs.rmSync(workspacePath(id), { recursive: true, force: true }));
+  for (const [image, missing] of [["nginx:1.27-alpine", true], ["node:20-bookworm", false]]) {
+    await startSandbox(id, { image, env: {} });
+    try {
+      assert.equal(await gitIsMissing(id), missing, image);
+    } finally {
+      await stopSandbox(id);
+    }
+  }
+});
+
 test("checks reach the run's services by name, and nothing else", { skip: require("node:child_process").spawnSync("docker", ["version"]).status === 0 ? false : "Docker is not available" }, async (t) => {
   const fs = require("node:fs");
   const { execFileSync } = require("node:child_process");

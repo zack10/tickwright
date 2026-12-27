@@ -61,6 +61,7 @@ import {
   restoreClone,
   trackedFiles,
   startSandbox,
+  gitIsMissing,
   stopSandbox,
   verifyWorkspace,
   reclaimPaths,
@@ -779,6 +780,8 @@ const KEPT_CHANGES =
 const RESET_CHANGES =
   "The repository is back at the unmodified code: none of the previous attempt's changes are kept.";
 
+const NO_GIT = "git is not installed where your commands run, so git diff and git status fail there. To look at your change, read the files you changed.";
+
 /**
  * Tool-loop alternative to implement_change: the agent edits the workspace
  * through sandbox tools until it calls finish or a budget runs out. The
@@ -858,7 +861,7 @@ const agentLoop = async (state: GraphState): Promise<typeof ExecutionGraphState.
     outcome = await runAgentLoop(
       {
         system: prompt.system,
-        task: prompt.user,
+        task: (await gitIsMissing(state.executionId)) ? `${prompt.user}\n\n${NO_GIT}` : prompt.user,
         tools,
         budget: attemptBudget,
       },

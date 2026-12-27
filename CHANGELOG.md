@@ -38,6 +38,9 @@ Prompt files keep their own versions (`src/prompts/execution/*.vN.md`).
 - **Work is not lost when Tickwright asks a question on the last step.** An attempt that has used its share gets two more steps, once, to answer it.
 - **The agent is told when git is missing in its workspace.** About 3 in 10 attempts tried it and got an error.
 - **Rejecting a run no longer promises a retry.** The confirmation said you could retry the ticket later; a run a person stops has ended and cannot be restarted.
+- **A green tick on a run's page now means a step passed.** Steps that only finished, such as "Analyse the failure", have a grey one.
+- **A long version no longer breaks the top of the page on a phone.** It is cut short, and pointing at it shows the whole text.
+- **A run's page no longer scrolls into empty space.** With a long summary beside it, the whole page scrolled past its columns. Now only the columns scroll.
 
 ## [0.4.1] - 2026-12-24
 

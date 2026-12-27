@@ -26,6 +26,7 @@ Prompt files keep their own versions (`src/prompts/execution/*.vN.md`).
 
 ### Fixed
 
+- **Changing step on a phone no longer means scrolling back up.** A bar that stays on screen names the step you are reading. Its Steps button opens a side menu with every step and the summary, and its arrows go to the previous or next step.
 - **The risk in the "Plan written" step explains itself.** Pointing at it, or tapping it on a phone, shows the same explanation as in the Plan tab.
 - **The first ticket of a new repository no longer fails on a slow connection.** Tickwright downloads a missing environment image as its own step, with up to an hour instead of 5 minutes (`EXECUTION_IMAGE_PULL_TIMEOUT_SECONDS`), and says so clearly if it cannot.
 - **A repository you give the GitHub App access to appears without a refresh.** The setup page's list is read again when you come back from GitHub.

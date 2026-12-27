@@ -278,22 +278,43 @@ main.run > .notice { margin: 0; border-radius: 0; }
 }
 /* Narrow: one column. The summary comes first only when it is waiting for a person or says why it stopped. */
 @media (max-width: 999px) {
-  .nosteps .rail > :not(.sidehead) { display: none; }
-  .rail, .summary { padding-top: 0; }
-  .nosteps .rail { padding-bottom: 0; }
+  .stepbar { position: sticky; top: 0; z-index: 3; box-sizing: border-box; height: 61px; display: flex; align-items: center; gap: 4px; padding: 8px 12px; background: var(--raised); border-bottom: 1px solid var(--border); }
+  .stepbar button { flex: none; width: 44px; height: 44px; display: inline-flex; align-items: center; justify-content: center; padding: 0; border: 0; border-radius: 10px; background: transparent; }
+  .stepbar .open { width: auto; gap: 8px; padding: 0 12px; background: var(--accent-soft); color: var(--accent-text); font-weight: 600; }
+  .stepbar button:disabled { opacity: 0.35; cursor: default; }
+  .stepbar .back svg { transform: rotate(180deg); }
+  .stepbar .where { flex: 1; min-width: 0; margin-left: 6px; }
+  .stepbar .where > * { display: block; margin: 0; line-height: 1.35; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .stepbar .where strong { font-weight: 600; }
+  /* What a tap scrolls to, and what sticks inside it, stays clear of the bar. */
+  .content, .summary { scroll-margin-top: 61px; }
+  .content .filename { top: 61px; }
+  /* The menu. Only while open, so a browser without popovers shows the list in the page. */
+  .rail:popover-open { position: fixed; inset: 0 auto 0 0; box-sizing: border-box; width: min(320px, 86vw); height: 100dvh; margin: 0; padding: 0 10px 24px; border: 0; border-right: 1px solid var(--border); color: var(--text); overflow-y: auto; overscroll-behavior: contain; box-shadow: 0 0 40px rgba(0, 0, 0, 0.4); animation: slidein 0.2s ease-out; }
+  .rail::backdrop { background: rgba(5, 7, 11, 0.55); }
+  html:has(.rail:popover-open) { overflow: hidden; }
+  .rail button { min-height: 44px; }
+  .rail .mark.strip { display: inline-flex; }
+  .rail .sidehead { min-height: 56px; }
+  .rail .sidehead strong { font-size: 16px; }
+  .rail .sidehead button { width: 44px; height: 44px; }
+  .summary { padding-top: 0; }
+  .summary .sidehead { position: relative; }
   .summary .sidehead button { margin-right: -8px; }
   /* The whole heading folds its section, with an arrow that says which way. */
-  .sidehead button > svg { display: none; }
+  .summary .sidehead button > svg { display: none; }
   .sidehead .fold { display: inline-flex; transform: rotate(90deg); }
   .sidehead button[aria-expanded="true"] .fold { transform: rotate(-90deg); }
-  .sidehead button::after { content: ""; position: absolute; inset: 0; }
-  .sidehead button:hover, .rail .sidehead button:hover { background: transparent; }
+  .summary .sidehead button::after { content: ""; position: absolute; inset: 0; }
+  .summary .sidehead button:hover { background: transparent; }
   .summary { border-left: 0; border-top: 1px solid var(--border); }
   .summary.urgent { order: -1; border-top: 0; border-bottom: 1px solid var(--border); }
   /* Questions come first, since nothing can be approved before them. */
   .asking .content { order: -2; }
   .rail { border-right: 0; border-bottom: 1px solid var(--border); }
 }
+@keyframes slidein { from { transform: translateX(-100%); } }
+@media (prefers-reduced-motion: reduce) { .rail:popover-open { animation: none; } }
 
 /* A step reads like a page: what matters first, ids and versions folded away at the end. */
 .step { display: flex; flex-direction: column; gap: 20px; padding: 18px 20px 24px; }

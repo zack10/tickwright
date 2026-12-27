@@ -408,7 +408,13 @@ export const verdictOf = (events: RunEvent[]) => {
   const sorted = [...events].sort((a, b) => a.sequence - b.sequence);
   const types = sorted.map((event) => event.type);
   const from = types.lastIndexOf("GRAPH_ATTEMPT_STARTED");
-  const current = from > types.lastIndexOf("CHANGE_REVISION_REQUESTED") ? sorted.slice(from) : [];
+  let current = from > types.lastIndexOf("CHANGE_REVISION_REQUESTED") ? sorted.slice(from) : [];
+  // When the budget ran out, the change shown is an earlier attempt's: that attempt's results count, not the last one's.
+  const ready = current.find((event) => event.type === "GRAPH_DIFF_ARTIFACT_CREATED" && event.payload.unfinished);
+  if (ready) {
+    const start = sorted.findIndex((event) => event.type === "GRAPH_ATTEMPT_STARTED" && event.payload.attemptId === ready.payload.attemptId);
+    current = [...sorted.slice(start, types.indexOf("GRAPH_ATTEMPT_STARTED", start + 1)), ready];
+  }
   const last = (prefix: string) => [...current].reverse().find((event) => event.type === `${prefix}_PASSED` || event.type === `${prefix}_FAILED`);
   const checks = [
     ["Policy", "GRAPH_POLICY"],
@@ -425,6 +431,7 @@ export const verdictOf = (events: RunEvent[]) => {
     summary: typeof review.summary === "string" ? review.summary : "",
     // Only the change on the table has one: an earlier attempt never got this far.
     unmet: list(current.find((event) => event.type === "GRAPH_DIFF_ARTIFACT_CREATED")?.payload.unmet),
+    unfinished: text(current.find((event) => event.type === "GRAPH_DIFF_ARTIFACT_CREATED")?.payload.unfinished ?? ""),
     notes: list(current.find((event) => event.type === "GRAPH_DIFF_ARTIFACT_CREATED")?.payload.approverNotes),
     objections: list(review.issues),
     suggestions: list(review.suggestions),

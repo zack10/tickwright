@@ -988,6 +988,9 @@ const setAside = (id: string) => {
   };
 };
 
+/** What was put back is not the change that was set aside, so it may not be reviewed or published. */
+export class ChangeNotRestoredError extends Error {}
+
 /**
  * Puts back the change `withPartialChange` set aside, if one is: after its work, and before a run resumes,
  * since a server that stopped in between left only part of the change, or a spoiled test, in the workspace.
@@ -1000,8 +1003,27 @@ export const restoreSetAside = async (id: string) => {
   await fs.copyFile(saved.excluded, saved.excludeFile);
   await resetWorkspace(id);
   if (full) await runDocker(id, [...SAFE_GIT_ARGS, "apply", "--binary", ".git/tickwright-full.diff"]);
-  if ((await gitDiff(id)) !== full) throw new Error("The change did not come back exactly after running tests without it; nothing from this workspace may be published");
+  if ((await gitDiff(id)) !== full) throw new ChangeNotRestoredError("The change did not come back exactly; nothing from this workspace may be published");
   for (const file of [saved.full, saved.partial, saved.excluded]) await fs.rm(file, { force: true });
+};
+
+/** A change as it was checked: its diff, and what checks had hidden from diffs by then. */
+export interface SavedChange {
+  diff: string;
+  excluded: string;
+}
+
+export const saveChange = async (id: string): Promise<SavedChange> => ({
+  diff: await gitDiff(id),
+  excluded: await fs.readFile(setAside(id).excludeFile, "utf8").catch(() => ""),
+});
+
+/** Replaces what the workspace holds with a saved change; throws ChangeNotRestoredError if it is not that change byte for byte. */
+export const putChangeBack = async (id: string, change: SavedChange) => {
+  const saved = setAside(id);
+  await fs.writeFile(saved.excluded, change.excluded, "utf8");
+  await fs.writeFile(saved.full, change.diff, "utf8");
+  await restoreSetAside(id);
 };
 
 /**
@@ -1251,10 +1273,10 @@ export const verifyWorkspace = async (
 };
 /** The reviewer's unresolved objections to a change, for whoever decides on it; "" when there are none. */
 export const describeReviewObjections = (verification: unknown) => {
-  const { reviewObjections } = (verification ?? {}) as { reviewObjections?: string[] };
+  const { reviewObjections, unfinished } = (verification ?? {}) as { reviewObjections?: string[]; unfinished?: string };
   if (!reviewObjections?.length) return "";
   return [
-    "**The reviewer objected to this change.** The checks pass, but the reviewer still objected after the last attempt. Check these points before approving:",
+    `**The reviewer objected to this change.** ${unfinished ?? "The checks pass, but the reviewer still objected after the last attempt."} Check these points before approving:`,
     ...reviewObjections.map((objection) => `- ${objection.replace(/\s+/g, " ").trim()}`),
   ].join("\n");
 };

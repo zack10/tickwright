@@ -315,6 +315,9 @@ test("the PR body says which checks ran, and when none did", () => {
   assert.match(objected, /^- NextRun is unchanged$/m);
   assert.match(objected, /Checks passed: test\./);
 
+  const late = describeVerification({ checksRun: 1, results: [{ script: "test", passed: true, output: "" }], reviewObjections: ["Loops on zero"], unfinished: "The token budget ran out in attempt 3." });
+  assert.match(late, /^\*\*The reviewer objected to this change\.\*\* The token budget ran out in attempt 3\. Check these points/, "an earlier attempt's change says why it is shown");
+
   const before = describeVerification({
     checksRun: 2,
     results: [

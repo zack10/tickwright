@@ -85,6 +85,10 @@ const KEEP_TEST = 'const test = require("node:test");\nconst assert = require("n
 let removedKeepTest = false;
 // Row 136: the agent gives up with its change made. One passes the checks and is shown, the other does not and is dropped.
 const GAP_TITLE = "Never lose a fraction in add(), try";
+// The budget runs out in the second attempt: the first one's change is shown if it passed verification.
+const BUDGET_TITLE = "Explain add() until the budget ends by";
+const realNow = Date.now;
+let clockAhead = 0;
 // Phase 6 step 4: dependency lines approved with the plan. Version 2 breaks the code, version 3 breaks nothing, version 9 does not exist.
 const DEPENDENCY_TITLE = "Move the greeting package to version";
 const GREET_TEST = 'const test = require("node:test");\nconst assert = require("node:assert");\nconst { greet } = require("../src/greet");\ntest("greets", () => assert.equal(greet("Ann"), "Hello Ann"));\n';
@@ -146,6 +150,34 @@ const scriptedReply = (body) => {
       () => call("edit_file", { path: "src/math.js", oldText: "exports.add = (a, b) => a - b;", newText: gap === "kept" ? "exports.add = (a, b) => Number((a - b).toFixed(12));" : "exports.add = () => { throw new Error('unfinished'); };" }),
       () => call("finish", { status: "blocked", summary: "0.1 + 0.2 still loses a fraction past the 12th digit." }),
     ];
+    if (tools.includes("finish") && steps[done]) return steps[done]();
+  }
+  const budget = new RegExp(`${BUDGET_TITLE.replace(/[()]/g, "\\$&")} (\\w+)`).exec(user)?.[1];
+  if (budget) {
+    if (tools.includes("submit_plan"))
+      return call("submit_plan", { summary: "Explain add().", expectedBehaviour: ["given add(5, 3), now 2; after the change still 2"], filesToEdit: ["src/math.js"], risk: "low", testStrategy: ["test"], testedBy: [{ file: "src/math.js", answer: "tests", tests: ["test/zero.test.js"] }] });
+    if (tools.includes("verdict")) {
+      const yes = (evidence) => ({ answer: "yes", evidence });
+      // "time": only a test is missing, so the next attempt works on top of the kept change; "tokens" starts over.
+      return call("verdict", { sourceChanged: yes("src/math.js:1"), newCodeCalled: { answer: "none added", evidence: "the diff adds no names" }, testsCallExistingCode: yes("test/zero.test.js calls add"), exampleWorks: budget === "time" ? yes("add(5, 3) is 2") : { answer: "no", evidence: "the text says sum" }, casesCovered: budget === "time" ? { answer: "no", evidence: "no test uses 5 and 3" } : yes("test/zero.test.js"), issues: ["The first attempt has a fault."], summary: "Not yet." });
+    }
+    const second = /previous attempt's changes are kept|changes the previous attempt made are kept/.test(user);
+    const steps = second
+      ? [
+          () => call("skip_reproduction", { reason: "Only a comment changes." }),
+          () => call("run_command", { command: "echo '// second attempt' >> src/math.js; echo second > src/second.txt; echo second > src/notes.txt" }),
+          () => {
+            if (budget === "time") clockAhead = 24 * 60 * 60_000;
+            return { ...call("read_file", { path: "src/math.js" }), ...(budget === "time" ? {} : { tokens: 100_000_000 }) };
+          },
+        ]
+      : [
+          () => call("skip_reproduction", { reason: "Only a comment changes." }),
+          () => call("edit_file", { path: "src/math.js", oldText: "exports.add = (a, b) => a - b;", newText: budget === "nothing" ? "exports.add = () => { throw new Error('unfinished'); };" : "// First attempt.\nexports.add = (a, b) => a - b;" }),
+          () => call("edit_file", { path: "src/notes.txt", oldText: "", newText: "first\n" }),
+          () => call("finish", { status: "done", summary: "Explained.", cases: [{ case: 1, reason: "Nothing about the result changes." }] }),
+          () => call("finish", { status: "done", summary: "Explained.", cases: [{ case: 1, reason: "Nothing about the result changes." }] }),
+        ];
     if (tools.includes("finish") && steps[done]) return steps[done]();
   }
   const version = new RegExp(`${DEPENDENCY_TITLE} (\\d)`).exec(user)?.[1];
@@ -366,12 +398,12 @@ const startModelServer = () =>
         try {
           const body = JSON.parse(raw);
           prompts.push(body.messages.map((message) => message.content ?? "").join("\n"));
-          const message = scriptedReply(body);
+          const { tokens = 100, ...message } = scriptedReply(body);
           calls.push(message);
           res.writeHead(200, { "content-type": "application/json" });
           res.end(JSON.stringify({
             choices: [{ finish_reason: message.tool_calls ? "tool_calls" : "stop", message: { role: "assistant", content: null, ...message } }],
-            usage: { prompt_tokens: 100, completion_tokens: 20 },
+            usage: { prompt_tokens: tokens, completion_tokens: 20 },
           }));
         } catch (error) {
           calls.push({ error: error.message });
@@ -383,7 +415,7 @@ const startModelServer = () =>
     server.listen(0, "127.0.0.1", () => resolve({ server, calls, prompts, port: server.address().port }));
   });
 
-test("a ticket goes from the tracker to a completed draft PR through every stage", { skip, timeout: 30 * 60_000 }, async (t) => {
+test("a ticket goes from the tracker to a completed draft PR through every stage", { skip, timeout: 45 * 60_000 }, async (t) => {
   const scratch = fs.mkdtempSync(path.join(os.tmpdir(), "pipeline-test-"));
   const sourceRepo = path.join(scratch, "origin");
   sourceRepoDir = sourceRepo;
@@ -403,6 +435,8 @@ test("a ticket goes from the tracker to a completed draft PR through every stage
     LLM_DEFAULT_PROVIDER: "scripted",
     LLM_DEFAULT_MODEL: "scripted-1",
     EXECUTION_AGENT_MODE: "tool_loop",
+    // Runs that spend their own budget on purpose must not reach the day's limit too.
+    LLM_DAILY_TOKEN_LIMIT: "1000000000000",
   });
   const prisma = require("../../dist/db").default;
   const workspace = require("../../dist/services/workspaceService");
@@ -523,7 +557,8 @@ test("a ticket goes from the tracker to a completed draft PR through every stage
   const firstRound = { projectId: project.id, parentExecutionId: null };
   const statusOf = async () => (await prisma.execution.findFirst({ where: firstRound }))?.status;
   const waitFor = async (wanted, minutes, where = firstRound) => {
-    const until = Date.now() + minutes * 60_000;
+    // The real clock: a ticket below moves Date.now a day ahead.
+    const until = realNow() + minutes * 60_000;
     for (;;) {
       const execution = await prisma.execution.findFirst({ where });
       if (execution && wanted.includes(execution.status)) return execution;
@@ -536,7 +571,7 @@ test("a ticket goes from the tracker to a completed draft PR through every stage
           .join("\n");
         assert.fail(`execution ${execution.id} ended ${execution.status} waiting for ${wanted}: ${execution.lastError}\nmodel calls: ${JSON.stringify(model.calls.filter((c) => c.error))}\nevents:\n${record}`);
       }
-      if (Date.now() > until) assert.fail(`timed out waiting for ${wanted}; status ${execution?.status}`);
+      if (realNow() > until) assert.fail(`timed out waiting for ${wanted}; status ${execution?.status}`);
       await new Promise((resolve) => setTimeout(resolve, 1000));
     }
   };
@@ -925,6 +960,50 @@ test("a ticket goes from the tracker to a completed draft PR through every stage
   const dropped = await giveUp("broken", "BLOCKED");
   assert.equal(dropped.attempts, 1, "giving up is still the agent's decision");
   assert.match(dropped.ended.lastError, /declined the ticket: 0\.1 \+ 0\.2[\s\S]*not kept, because it did not pass/);
+
+  // A change that passed verification and was sent back is not lost when the budget runs out in a later attempt.
+  // Installed before the run: the agent loop takes the clock when an attempt starts.
+  Date.now = () => realNow() + clockAhead;
+  t.after(() => (Date.now = realNow));
+  const runOut = async (by, wanted) => {
+    const title = `${BUDGET_TITLE} ${by}`;
+    Object.assign(ticket, { id: `${path.basename(scratch)}-budget-${by}`, title, description: "A comment is enough.", revisionHash: `budget-${by}` });
+    await syncIntegrationConnection(connection.id);
+    await settle();
+    await syncIntegrationConnection(connection.id);
+    const where = { projectId: project.id, ticketTitle: title };
+    await approve(await waitFor(["AWAITING_PLAN_APPROVAL"], 3, where), "PLAN");
+    try {
+      const ended = await waitFor([wanted], 10, where);
+      const events = await prisma.executionEvent.findMany({ where: { executionId: ended.id }, orderBy: { sequence: "asc" } });
+      assert.equal(events.filter((event) => event.type === "GRAPH_ATTEMPT_STARTED").length, 2);
+      return { ended, events, diff: await prisma.artifact.findFirst({ where: { executionId: ended.id, type: "DIFF" } }) };
+    } finally {
+      clockAhead = 0;
+    }
+  };
+  for (const by of ["tokens", "time"]) {
+    const { ended, events, diff } = await runOut(by, "AWAITING_PUBLISH_APPROVAL");
+    const text = fs.readFileSync(diff.storagePath, "utf8");
+    assert.deepEqual(text.match(/^diff --git a\/\S+/gm), ["diff --git a/src/math.js", "diff --git a/src/notes.txt"], "nothing of the second attempt is left");
+    assert.match(text, /\+\/\/ First attempt\./);
+    assert.match(text, /\+first/);
+    assert.doesNotMatch(text, /second/);
+    assert.equal(diff.attemptId, events.find((event) => event.type === "GRAPH_ATTEMPT_STARTED").payload.attemptId);
+    assert.match(diff.metadata.reviewObjections.join("\n"), /The first attempt has a fault/);
+    assert.equal(diff.metadata.unfinished, `The execution's ${by === "time" ? "time" : "token"} budget ran out in attempt 2, before this was settled. This is the change of attempt 1, which passed verification.`);
+    assert.equal(diff.metadata.passed, true);
+    for (let i = 0; i < 30 && !ticketComments.at(-1).includes("budget ran out"); i++) await new Promise((resolve) => setTimeout(resolve, 500));
+    assert.match(ticketComments.at(-1), /The reviewer objected to this change\.\*\* The execution's \w+ budget ran out in attempt 2[\s\S]*The first attempt has a fault/);
+    if (by === "time") continue;
+    const count = published.length;
+    await approve(ended, "PUBLISH");
+    await waitFor(["COMPLETED"], 3, { id: ended.id });
+    assert.equal(published[count].diff, text, "what the person approved is what is pushed");
+  }
+  const nothing = await runOut("nothing", "BLOCKED");
+  assert.match(nothing.ended.lastError, /token budget ran out/);
+  assert.equal(nothing.diff, null, "no attempt passed, so there is nothing to show");
 
   // Limitation 52: the plan's dependency lines are installed before the agent starts. The "package manager" is a few shell lines.
   const write = (file, text) => fs.writeFileSync(path.join(sourceRepo, file), text);

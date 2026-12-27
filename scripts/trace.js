@@ -104,7 +104,7 @@ const FORMAT = {
   GRAPH_DIFF_REVIEW_FAILED: (p) => `review FAILED${p.handedToApprover ? " (handed to the approver)" : ""}\n${indent((p.issues ?? []).join("\n"))}`,
   GRAPH_FAILURE_ANALYZED: (p) => `failure analysis for the next attempt:\n${indent(p.guidance)}`,
   GRAPH_VERIFICATION_PASSED: (p) => `verification PASSED (${Array.isArray(p.checksRun) ? p.checksRun.join(", ") : `${p.checksRun} checks run`})`,
-  GRAPH_DIFF_ARTIFACT_CREATED: (p) => `diff stored (sha256 ${String(p.sha256).slice(0, 12)})`,
+  GRAPH_DIFF_ARTIFACT_CREATED: (p) => `diff stored (sha256 ${String(p.sha256).slice(0, 12)})${p.unfinished ? `: ${p.unfinished}` : ""}`,
 };
 
 /** State kept across calls of render, so --follow prints each step once. */

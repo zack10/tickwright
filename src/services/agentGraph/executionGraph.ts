@@ -56,6 +56,10 @@ import {
   setupWorkspace,
   buildEnvironmentImage,
   removeWorkspace,
+  ChangeNotRestoredError,
+  putChangeBack,
+  saveChange,
+  SavedChange,
   resetWorkspace,
   restoreSetAside,
   restoreClone,
@@ -120,6 +124,16 @@ type GraphRoute =
   | "proceed"
   | "answered"
   | undefined;
+
+interface CheckedChange {
+  change: SavedChange;
+  attemptId: string;
+  attemptNumber: number;
+  verification: VerificationResult | undefined;
+  comparisons: Comparisons | null;
+  reviewObjections: string[];
+  reviewSuggestions: string[];
+}
 
 const ExecutionGraphState = Annotation.Root({
   executionId: Annotation<string>(),
@@ -221,6 +235,10 @@ const ExecutionGraphState = Annotation.Root({
   unmet: Annotation<string[]>({ reducer: (_old, value) => value, default: () => [] }),
   /** The agent ended "blocked" and left a change: it is checked and shown, but not tried again. */
   gaveUp: Annotation<boolean>({ reducer: (_old, value) => value, default: () => false }),
+  /** The last change that passed verification and was sent back by the reviewer: shown to the person if the budget runs out before a better one. */
+  checked: Annotation<CheckedChange | null>({ reducer: (_old, value) => value, default: () => null }),
+  /** Why the change shown is an earlier attempt's, when it is. */
+  unfinished: Annotation<string>({ reducer: (_old, value) => value, default: () => "" }),
   // Attempts that finished "done" without changing a file, and the last one's summary: when every attempt did, a round answers instead of blocking (row 106).
   unchangedFinishes: Annotation<number>({ reducer: (_current, update) => update, default: () => 0 }),
   unchangedSummary: Annotation<string>({ reducer: (_current, update) => update, default: () => "" }),
@@ -780,6 +798,31 @@ const KEPT_CHANGES =
 const RESET_CHANGES =
   "The repository is back at the unmodified code: none of the previous attempt's changes are kept.";
 
+/**
+ * The budget ran out while a later attempt was at work: the earlier change that passed verification goes to the
+ * person with the reviewer's objections, instead of being lost with the run. Of 8 runs that ended this way, 4 had one.
+ * Nothing (the run blocks) when it does not come back exactly as it was checked.
+ */
+const showChecked = async (state: GraphState, checked: CheckedChange, why: string, attemptNumber: number) => {
+  const { change, attemptId, verification, comparisons, reviewObjections, reviewSuggestions } = checked;
+  try {
+    await putChangeBack(state.executionId, change);
+  } catch (error) {
+    if (!(error instanceof ChangeNotRestoredError)) throw error;
+    console.error(`Attempt ${checked.attemptNumber}'s change of ${state.executionId} is not shown: ${describeError(error)}`);
+    return null;
+  }
+  return {
+    attemptId,
+    verification,
+    comparisons,
+    reviewObjections,
+    reviewSuggestions,
+    unfinished: `${why} in attempt ${attemptNumber}, before this was settled. This is the change of attempt ${checked.attemptNumber}, which passed verification.`,
+    route: "artifact" as GraphRoute,
+  };
+};
+
 const NO_GIT = "git is not installed where your commands run, so git diff and git status fail there. To look at your change, read the files you changed.";
 
 /**
@@ -969,6 +1012,11 @@ const agentLoop = async (state: GraphState): Promise<typeof ExecutionGraphState.
   // A refusal is the agent's decision, and an exhausted execution budget
   // cannot recover; only a per-attempt failure is worth another attempt.
   const final = outcome.stopReason === "blocked" || executionSpent || attemptNumber >= MAX_ATTEMPTS;
+  // Not in a round with findings: its stored answers are the last attempt's, not that change's. The next round carries them.
+  const shown =
+    executionSpent && state.checked && !ctx.findings?.length
+      ? await showChecked(state, state.checked, LOOP_FAILURES[outcome.stopReason === "timeout" ? "timeout" : "max_tokens"], attemptNumber)
+      : null;
   return {
     attemptNumber,
     attemptId: attempt.id,
@@ -981,6 +1029,7 @@ const agentLoop = async (state: GraphState): Promise<typeof ExecutionGraphState.
     gaveUp: false,
     ...unchanged,
     route: (final ? "blocked" : "retry") as GraphRoute,
+    ...shown,
   };
 };
 
@@ -1614,6 +1663,19 @@ const reviewDiff = async (state: typeof ExecutionGraphState.State) => {
       promptVersion: prompt.version,
       handedToApprover: outcome.route === "artifact",
     });
+    if (outcome.route === "retry")
+      return {
+        ...outcome,
+        checked: {
+          change: await saveChange(state.executionId),
+          attemptId: state.attemptId,
+          attemptNumber: state.attemptNumber,
+          verification: state.verification,
+          comparisons: state.comparisons,
+          reviewObjections: issues,
+          reviewSuggestions: review.suggestions ?? [],
+        },
+      };
     return outcome;
   }
 
@@ -1734,6 +1796,7 @@ const createDiffArtifact = async (state: typeof ExecutionGraphState.State) => {
           ...(state.environmentProposal ? { environmentProposal: state.environmentProposal } : {}),
           ...(state.reviewSuggestions.length ? { reviewSuggestions: state.reviewSuggestions } : {}),
           ...(state.reviewObjections.length ? { reviewObjections: state.reviewObjections } : {}),
+          ...(state.unfinished ? { unfinished: state.unfinished } : {}),
         } as unknown as Prisma.InputJsonObject,
       },
     }),
@@ -1752,6 +1815,7 @@ const createDiffArtifact = async (state: typeof ExecutionGraphState.State) => {
   await graphEvent(state.executionId, "GRAPH_DIFF_ARTIFACT_CREATED", {
     attemptId: state.attemptId,
     sha256,
+    ...(state.unfinished ? { unfinished: state.unfinished } : {}),
     ...(state.unmet.length ? { unmet: state.unmet } : {}),
     ...(approverNotes.length ? { approverNotes } : {}),
   });
@@ -1814,6 +1878,7 @@ const graph = new StateGraph(ExecutionGraphState)
     retry: "analyze_failure",
     blocked: "block_execution",
     answered: "answer_findings",
+    artifact: "create_diff_artifact",
   })
   .addConditionalEdges("enforce_policy", routeAfterVerification, {
     verify: "verify_change",

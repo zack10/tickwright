@@ -202,6 +202,26 @@ describe("the verdict beside a run", () => {
     expect(verdictOf([...events, ready]).unmet).toEqual(["a.x reads 1"]);
     expect(verdictOf(events).unmet).toEqual([]);
   });
+  it("is an earlier attempt's when the budget ran out and that attempt's change is shown", () => {
+    const run = [
+      event(1, "GRAPH_ATTEMPT_STARTED", { attemptId: "a1" }),
+      event(2, "GRAPH_VERIFICATION_PASSED"),
+      event(3, "GRAPH_DIFF_REVIEW_FAILED", { issues: ["Loops for ever on zero"] }),
+      event(4, "GRAPH_ATTEMPT_STARTED", { attemptId: "a2" }),
+      event(5, "GRAPH_VERIFICATION_FAILED"),
+      event(6, "GRAPH_ATTEMPT_STARTED", { attemptId: "a3" }),
+      event(7, "GRAPH_DIFF_ARTIFACT_CREATED", { attemptId: "a1", unfinished: "The token budget ran out in attempt 3." }),
+    ];
+    expect(verdictOf(run)).toMatchObject({
+      checks: [{ name: "Verification", passed: true }, { name: "Review", passed: false }],
+      objections: ["Loops for ever on zero"],
+      unfinished: "The token budget ran out in attempt 3.",
+    });
+    // Sent back: neither that change nor its objections are on the table any more, also once a new attempt starts.
+    const again = [...run, event(8, "CHANGE_REVISION_REQUESTED")];
+    expect(verdictOf(again)).toMatchObject({ checks: [], objections: [], unfinished: "" });
+    expect(verdictOf([...again, event(9, "GRAPH_ATTEMPT_STARTED", { attemptId: "b1" })])).toMatchObject({ checks: [], objections: [], unfinished: "" });
+  });
   it("shows nothing of a change that was rejected", () => {
     expect(verdictOf([...events, event(6, "CHANGE_REVISION_REQUESTED")]).checks).toEqual([]);
   });

@@ -26,6 +26,7 @@ Prompt files keep their own versions (`src/prompts/execution/*.vN.md`).
 
 ### Fixed
 
+- **A change that passed every check is no longer lost when a run's budget runs out.** If the reviewer had sent it back and the tokens or the time ended before a better one was made, you now get that change with the reviewer's objections first, and decide. It used to end as blocked with nothing to show.
 - **Changing step on a phone no longer means scrolling back up.** A bar that stays on screen names the step you are reading. Its Steps button opens a side menu with every step and the summary, and its arrows go to the previous or next step.
 - **The risk in the "Plan written" step explains itself.** Pointing at it, or tapping it on a phone, shows the same explanation as in the Plan tab.
 - **The first ticket of a new repository no longer fails on a slow connection.** Tickwright downloads a missing environment image as its own step, with up to an hour instead of 5 minutes (`EXECUTION_IMAGE_PULL_TIMEOUT_SECONDS`), and says so clearly if it cannot.

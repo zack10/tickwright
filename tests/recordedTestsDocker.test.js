@@ -254,3 +254,43 @@ test("a change set aside when the server stopped is put back before the run cont
   await workspace.restoreSetAside(run.id);
   assert.equal(await workspace.gitDiff(run.id), whole, "nothing set aside, nothing to do");
 });
+
+test("a saved change comes back exactly after a later attempt changed the same files, and is refused when it cannot", { skip, timeout: 180_000 }, async (t) => {
+  const id = crypto.randomUUID();
+  const root = workspace.workspacePath(id);
+  t.after(() => workspace.removeWorkspace(id).catch(() => {}));
+  const write = (file, content) => {
+    fs.mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
+    fs.writeFileSync(path.join(root, file), content);
+  };
+  const git = (...args) => execFileSync("git", ["-c", "core.autocrlf=false", "-c", "user.name=t", "-c", "user.email=t@t", ...args], { cwd: root, stdio: "ignore" });
+  write("src/a.sh", "echo a\n");
+  write("src/gone.sh", "echo gone\n");
+  write("src/dos.sh", "echo dos\r\n");
+  git("init", "-q");
+  git("config", "core.autocrlf", "false");
+  git("add", ".");
+  git("commit", "-q", "-m", "base");
+
+  // Every kind of change: edited, deleted, new, new and binary, Windows line ends.
+  write("src/a.sh", "echo first\n");
+  write("src/dos.sh", "echo dos\r\necho first\r\n");
+  write("src/new.sh", "echo new\n");
+  write("src/icon.bin", Buffer.from([0, 255, 1, 13, 10, 0]));
+  fs.rmSync(path.join(root, "src/gone.sh"));
+  const saved = await workspace.saveChange(id);
+  assert.match(saved.diff, /GIT binary patch/);
+
+  // A later attempt edits them again, and one of its checks hides a file of the saved change from diffs.
+  write("src/a.sh", "echo second\n");
+  write("src/gone.sh", "echo back\n");
+  write("src/new.sh", "echo second\n");
+  write("src/later.sh", "echo later\n");
+  fs.appendFileSync(path.join(root, ".git/info/exclude"), "/src/new.sh\n");
+  await workspace.putChangeBack(id, saved);
+  assert.equal(await workspace.gitDiff(id), saved.diff);
+  assert.equal(fs.existsSync(path.join(root, "src/later.sh")), false);
+  assert.deepEqual([...fs.readFileSync(path.join(root, "src/icon.bin"))], [0, 255, 1, 13, 10, 0]);
+
+  await assert.rejects(workspace.putChangeBack(id, { ...saved, excluded: "/src/new.sh\n" }), workspace.ChangeNotRestoredError);
+});

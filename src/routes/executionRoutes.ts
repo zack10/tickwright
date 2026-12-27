@@ -31,7 +31,7 @@ router.get('/work-items/:id', validate(z.object({ params: z.object({ id: uuid })
 router.post('/executions', validate(z.object({ body: z.object({ projectId: uuid, workItemId: uuid, repositoryId: uuid }) })), startExecution);
 router.get('/executions', validate(z.object({ query: z.object({ projectId: z.string().optional(), repositoryId: uuid.optional(), workItemId: uuid.optional() }) })), listExecutions);
 router.get('/setup', getSetupStatus);
-const setupKey = { provider: z.string().min(1).max(64), apiKey: z.string().trim().min(1).max(500).optional() };
+const setupKey = { projectId: uuid.optional(), provider: z.string().min(1).max(64), apiKey: z.string().trim().min(1).max(500).optional() };
 router.get('/setup/model', getSetupModel);
 router.post('/setup/models', validate(z.object({ body: z.object(setupKey).strict() })), listSetupModels);
 router.post('/setup/model', validate(z.object({ body: z.object({ ...setupKey, model: z.string().min(1).max(200) }).strict() })), saveSetupModel);

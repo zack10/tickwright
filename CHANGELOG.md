@@ -22,6 +22,7 @@ Prompt files keep their own versions (`src/prompts/execution/*.vN.md`).
 - **The agent asks what only you can settle, before it starts.** A plan can carry up to three questions, each with choices and room for your own answer, and it cannot be approved until each is answered: on the run's page, one question at a time, on the ticket (`/approve 1a 2b`) or through the API (`answers`). An answer other than the recommended one has the plan rewritten first. An API client that approves plans must now send `answers` when a plan has questions.
 - **A change that cannot meet everything is shown to you instead of deleted.** When the agent cannot fully meet something the ticket demands, it keeps its work and names what falls short. If the checks pass, you see that first, on the run's page and on the ticket, and nothing is published unless you approve; the pull request then names it too.
 - **You can retry a failed or blocked run from its page.** It does what replying `/retry` on the ticket does: it plans the same ticket again and waits for your approval. A run you canceled or rejected has ended and has no button.
+- **Choose the model of each project from the page.** Setup, "Add a model" used to change only the project named "default". The model page now shows every project with its repositories, its model and the tokens it used today, each with its own Change button, and says when a new model takes effect. The token limits of a run and of a day are shown below.
 
 ### Fixed
 

@@ -134,7 +134,8 @@ test("edit_file replaces exactly one occurrence and keeps CRLF files intact", as
 });
 
 // Pipeline CI, 2026-11-28: a reset in a root container left src/math.js unwritable, and every second attempt lost its fix.
-test("edit_file gives a file it may not write back to this process once, then writes it; without a way to, it fails", async (t) => {
+// Root may write a read-only file, so nothing is refused there, as in Tickwright's own workspaces (2026-12-28).
+test("edit_file gives a file it may not write back to this process once, then writes it; without a way to, it fails", { skip: process.getuid?.() === 0 && "root may write a read-only file" }, async (t) => {
   const { root, ctx } = workspace(t);
   const target = path.join(root, "src/math.js");
   fs.chmodSync(target, 0o444);

@@ -580,6 +580,11 @@ test("a ticket goes from the tracker to a completed draft PR through every stage
     await decideApproval(execution.id, type, true, pending.snapshotHash, "pipeline-test");
   };
 
+  // A round that pushes nothing is COMPLETED before its answers are posted, the one on the pull request last (PR #200 failed on CI: 0 !== 1).
+  const answerPosted = async (text) => {
+    for (let i = 0; i < 60 && !prComments.some((comment) => comment.body.includes(text)); i++) await new Promise((resolve) => setTimeout(resolve, 500));
+  };
+
   const settle = () => new Promise((resolve) => setTimeout(resolve, 2100));
   await syncIntegrationConnection(connection.id);
   assert.equal(await prisma.execution.count({ where: firstRound }), 0, "a new ticket waits until its text has settled");
@@ -792,6 +797,7 @@ test("a ticket goes from the tracker to a completed draft PR through every stage
   await recordPullRequestOutcomes();
   const findingRound = { parentExecutionId: root.id, id: { notIn: [followUp.id, roundTwo.id] } };
   const roundThree = await waitFor(["COMPLETED"], 10, findingRound);
+  await answerPosted("None needed a change, so nothing was pushed");
   const findingPrompt = model.prompts.find((text) => text.includes("follow-up round 3 "));
   assert.match(findingPrompt, /\(finding\), from the review bot checker\[bot\] on the pull request:[\s\S]*> subtract\(\) overflows for large numbers\./);
   assert.doesNotMatch(findingPrompt, /linter\[bot\]|\.env file/, "a bot that is not listed is never read");
@@ -865,6 +871,7 @@ test("a ticket goes from the tracker to a completed draft PR through every stage
   const questionRound = { parentExecutionId: root.id, id: { notIn: [followUp.id, roundTwo.id, roundThree.id, roundFour.id, roundFive.id] } };
   const roundSix = await waitFor(["COMPLETED", "BLOCKED", "FAILED"], 10, questionRound);
   assert.equal(roundSix.status, "COMPLETED", "a round whose every attempt changed nothing ends with its answer");
+  await answerPosted("I didn't change anything for this feedback");
   assert.equal(await prisma.executionEvent.count({ where: { executionId: roundSix.id, type: "GRAPH_FEEDBACK_ANSWERED" } }), 1);
   assert.equal(published.length, 5, "nothing is published");
   assert.match(prComments.map((comment) => comment.body).join("\n"), /\*\*I didn't change anything for this feedback\.\*\* add\(\) already returns a \+ b/);

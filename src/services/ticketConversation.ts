@@ -195,8 +195,11 @@ export const isApprover = (comment: Pick<TrackerComment, "authorId" | "authorNam
 export const replyAction = (comment: TrackerComment, approvers: string[], type: ApprovalType): ReplyAction => {
   const text = comment.text.trim();
   if (!text || isAgentComment(text)) return { kind: "ignore" };
-  if (!isApprover(comment, approvers)) return { kind: "unauthorized" };
   const command = COMMAND.exec(text);
+  if (!isApprover(comment, approvers)) {
+    // Ordinary discussion is not a decision attempt; only command-like replies need an explanation.
+    return command || UNKNOWN_COMMAND.test(text) ? { kind: "unauthorized" } : { kind: "ignore" };
+  }
   if (command) {
     const rest = command[2].trim() || undefined;
     if (command[1].toLowerCase() === "approve") return { kind: "approve", note: rest };

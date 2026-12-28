@@ -26,6 +26,7 @@ Prompt files keep their own versions (`src/prompts/execution/*.vN.md`).
 
 ### Fixed
 
+- **Ordinary comments from people who are not approvers no longer get a reply while a ticket awaits a decision.** Decision commands from those commenters are still explained and do not change the pending approval.
 - **A change that passed every check is no longer lost when a run's budget runs out.** If the reviewer had sent it back and the tokens or the time ended before a better one was made, you now get that change with the reviewer's objections first, and decide. It used to end as blocked with nothing to show.
 - **Changing step on a phone no longer means scrolling back up.** A bar that stays on screen names the step you are reading. Its Steps button opens a side menu with every step and the summary, and its arrows go to the previous or next step.
 - **The risk in the "Plan written" step explains itself.** Pointing at it, or tapping it on a phone, shows the same explanation as in the Plan tab.

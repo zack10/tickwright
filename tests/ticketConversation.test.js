@@ -11,6 +11,7 @@ const {
   signed,
 } = require("../dist/services/ticketConversation");
 const { toComments } = require("../dist/integrations/trelloAdapter");
+const { handleTicketReplies } = require("../dist/services/ticketConversation");
 
 const reply = (text, author = "zack") => ({ id: "c1", authorId: `id-${author}`, authorName: author, text, createdAt: new Date() });
 const approvers = ["@Zack"];
@@ -22,6 +23,48 @@ test("only an approver's /approve approves", () => {
   assert.equal(replyAction(reply("/approve", "mallory"), approvers, "PLAN").kind, "unauthorized");
   assert.equal(replyAction(reply("looks good, approve"), approvers, "PLAN").kind, "revise", "free text never approves");
   assert.equal(replyAction(reply("/approved"), approvers, "PLAN").kind, "hint", "a command is a whole word; a near miss gets a hint");
+});
+
+test("an ordinary comment from a non-approver is ignored, while approver feedback revises the plan", () => {
+  assert.deepEqual(replyAction(reply("I see this too", "mallory"), approvers, "PLAN"), { kind: "ignore" });
+  assert.deepEqual(replyAction(reply("please handle the edge case"), approvers, "PLAN"), {
+    kind: "revise",
+    feedback: "please handle the edge case",
+  });
+});
+
+test("a non-approver's decision commands stay unauthorized", () => {
+  assert.deepEqual(replyAction(reply("/approve", "mallory"), approvers, "PLAN"), { kind: "unauthorized" });
+  assert.deepEqual(replyAction(reply("/reject", "mallory"), approvers, "PLAN"), { kind: "unauthorized" });
+});
+
+test("ordinary non-approver comments get no reply, but unauthorized commands are answered without deciding", async (t) => {
+  const prisma = require("../dist/db").default;
+  const real = { execution: prisma.execution, inboxReceipt: prisma.inboxReceipt };
+  const approval = { type: "PLAN", snapshotHash: "snapshot", requestedAt: new Date(0) };
+  const execution = { id: "execution", parentExecutionId: null, workItem: { externalId: "ticket" }, plans: [], approvals: [approval] };
+  const comments = [reply("I see this too", "mallory"), reply("/approve", "mallory"), reply("/reject", "mallory")].map((comment, index) => ({ ...comment, id: `comment-${index}`, createdAt: new Date(index + 1) }));
+  const replies = [];
+  const receipts = new Set();
+  prisma.execution = { findMany: async () => [execution] };
+  prisma.inboxReceipt = {
+    findUnique: async ({ where }) => (receipts.has(where.messageId) ? { messageId: where.messageId } : null),
+    create: async ({ data }) => receipts.add(data.messageId),
+  };
+  t.after(() => Object.assign(prisma, real));
+  const adapter = {
+    externalSystem: "TEST",
+    fetchComments: async () => comments,
+    comment: async (_config, _ticket, text) => replies.push(text),
+  };
+
+  await handleTicketReplies(adapter, { repositoryId: "repository", approvers: ["zack"] });
+
+  assert.deepEqual(replies, [
+    "@mallory, only this project's approvers can decide here, so this reply was not acted on.\n\n— Tickwright",
+    "@mallory, only this project's approvers can decide here, so this reply was not acted on.\n\n— Tickwright",
+  ]);
+  assert.equal(execution.approvals[0], approval, "unauthorized commands leave the pending approval unchanged");
 });
 
 test("a rejection with feedback revises a plan or a change, a first change too; a bare one stops", () => {

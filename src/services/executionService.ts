@@ -95,6 +95,15 @@ const defaultBudget = () => ({
   maxTokens: config.executionMaxTokens,
 });
 
+const budgetForRepository = async (tx: Prisma.TransactionClient, repositoryId: string) => {
+  // Some service-level callers use a minimal transaction double; the real Prisma transaction always has this delegate.
+  if (!tx.repository) return defaultBudget();
+  const repository = await tx.repository.findUnique({ where: { id: repositoryId }, select: { executionPolicy: true } });
+  const policy = (repository?.executionPolicy ?? {}) as { maxRunTokens?: unknown };
+  const maxTokens = typeof policy.maxRunTokens === "number" ? policy.maxRunTokens : config.executionMaxTokens;
+  return { ...defaultBudget(), maxTokens };
+};
+
 /** The ticket an execution works on: its own copy, or the work item's for a row made before the copy existed. */
 export const ticketOf = (execution: { ticketTitle: string | null; ticketDescription: string | null; workItem: { title: string; description: string | null } }) =>
   execution.ticketTitle !== null
@@ -161,7 +170,7 @@ const startRoot = async (
       repositoryId: input.repositoryId,
       idempotencyKey: input.idempotencyKey,
       correlationId: crypto.randomUUID(),
-      budget: defaultBudget(),
+      budget: await budgetForRepository(tx, input.repositoryId),
       ticketTitle: input.ticket.title,
       ticketDescription: input.ticket.description,
       taskType: input.taskType,
@@ -288,7 +297,7 @@ export const createFollowUpExecution = async (
           branchName: root.branchName,
           idempotencyKey,
           correlationId: crypto.randomUUID(),
-          budget: defaultBudget(),
+          budget: await budgetForRepository(tx, root.repositoryId),
         },
       });
       const plan = await tx.plan.create({

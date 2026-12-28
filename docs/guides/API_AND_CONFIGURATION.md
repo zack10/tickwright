@@ -17,6 +17,7 @@ All routes are under `/api` and require the bearer token.
 | Executions | `POST/GET /executions`, `GET /executions/:id`, `POST /executions/:id/plans`, `POST /executions/:id/approvals/plan\|publish` |
 
 Behaviour worth knowing:
+- Repository create and update requests accept `executionPolicy.maxRunTokens` from 200,000 through 50,000,000 (whole numbers). Omitting it uses `EXECUTION_MAX_TOKENS`; the selected value is fixed for each newly created execution, while the daily LLM allowance remains shared.
 - Task creation returns `202 Accepted`; execution is asynchronous. Send a stable `Idempotency-Key` so client retries don't duplicate work.
 - `POST /llm/discover` takes temporary credentials in the body; `GET /llm/models` takes them in `X-Provider-Api-Key`, never the URL.
 - `/llm/usage` returns `501` when the provider has no safe usage API. It never runs paid inference as a probe.

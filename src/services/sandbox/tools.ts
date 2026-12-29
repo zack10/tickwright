@@ -288,6 +288,8 @@ export interface ReviewVerdict {
   missingTests?: RequestedTest[];
   /** On a rejection: only the checks about tests said no, so the next attempt keeps the change (row 85). */
   testsOnly?: boolean;
+  /** As testsOnly, and the reviewer listed no issue besides: nothing at all is said against the code. */
+  nothingBesidesTests?: boolean;
 }
 
 /** Checks about the tests alone; a "no" to these says nothing against the code. */
@@ -574,7 +576,7 @@ const ARGS = {
       )
       .default([]),
     requirements: z
-      .array(z.object({ requirement: z.number().int().positive(), example: noneOrNumber, question: noneOrNumber, decision: noneOrNumber }))
+      .array(z.object({ requirement: z.number().int().positive(), example: noneOrNumber, question: noneOrNumber, decision: noneOrNumber, file: z.string().trim().nullish() }))
       .default([]),
   }),
   verdict: z.object({
@@ -770,7 +772,7 @@ export const PLAN_TOOLS: ToolDefinition[] = [
         },
         requirements: {
           type: "array",
-          description: "One entry per numbered requirement of the ticket: the expectedBehaviour example that shows it, or the question or decision that raises it (each list numbered from 1). Required when requirements are listed",
+          description: "One entry per numbered requirement of the ticket: the expectedBehaviour example that shows it, or the question or decision that raises it (each list numbered from 1); for one that asks only for documentation, the file under filesToEdit that will meet it. Required when requirements are listed",
           items: {
             type: "object",
             properties: {
@@ -778,6 +780,7 @@ export const PLAN_TOOLS: ToolDefinition[] = [
               example: { type: "integer" },
               question: { type: "integer" },
               decision: { type: "integer" },
+              file: { type: "string", description: 'Documentation only: a file listed under filesToEdit, with "nothing to test" in testedBy' },
             },
             required: ["requirement"],
           },
@@ -830,7 +833,9 @@ const decideReview = (args: z.infer<typeof ARGS.verdict>, stated: string[] = [],
   const noTo = Object.entries(checks).filter(([, check]) => check.answer === "no").map(([name]) => name);
   // Only test checks said no; a refused "not needed" (one more failed check) and a failed requirement count against the code.
   const testsOnly = noTo.length > 0 && noTo.every((name) => TEST_CHECKS.has(name)) && failedChecks.length === noTo.length && !unmetRequirements.length;
-  return { approved, issues: problems, suggestions: remarks, summary, checks, ...(approved ? {} : { missingTests, testsOnly }) };
+  // A code problem can stand among the issues while only a test check says no (0da4fa9d: legacy versions in the wrong order).
+  const nothingBesidesTests = testsOnly && problems.length === failedChecks.length;
+  return { approved, issues: problems, suggestions: remarks, summary, checks, ...(approved ? {} : { missingTests, testsOnly, nothingBesidesTests }) };
 };
 
 const completed = (output: string): ToolOutcome => ({ status: "COMPLETED", output });
@@ -1441,13 +1446,16 @@ const dependencyProblem = (ctx: ToolContext, change: DependencyChange, index: nu
 const submitPlan = (ctx: ToolContext, args: z.infer<typeof ARGS.submit_plan>): ToolOutcome => {
   const { requirements: mapping, ...plan } = args;
   const { decisions, unasked } = readDecisions(plan.decisions);
+  // c622e020: a documentation requirement had to have an example, and the reviewer then wanted a test of the documentation.
+  const untestable = (file: string) => plan.filesToEdit.includes(file) && plan.testedBy.some((entry) => entry.file === file && entry.answer === "nothing to test");
   const covered = (number: number) =>
     mapping.some(
       (entry) =>
         entry.requirement === number &&
         ((entry.example !== undefined && entry.example <= plan.expectedBehaviour.length) ||
           (entry.question !== undefined && entry.question <= plan.questions.length) ||
-          (entry.decision !== undefined && entry.decision <= decisions.length)),
+          (entry.decision !== undefined && entry.decision <= decisions.length) ||
+          (!!entry.file && untestable(entry.file))),
     );
   const stated = ctx.requirements?.list ?? [];
   const gaps = stated.map((requirement, index) => ({ requirement, number: index + 1 })).filter(({ number }) => !covered(number));
@@ -1481,7 +1489,7 @@ const submitPlan = (ctx: ToolContext, args: z.infer<typeof ARGS.submit_plan>): T
       ? `${unasked.length} of the decisions cannot be asked. Each needs a question, two to four options with an answer, and the number of the recommended one, and a plan has at most ${MAX_DECISIONS}: keep those that change the work most.`
       : "",
     gaps.length
-      ? `These requirements of the ticket are not mapped to an expectedBehaviour example, a question or a decision:\n${gaps.map(({ requirement, number }) => `${number}. ${requirement}`).join("\n")}\nAdd an example for each, or a question if you think it is wrong or unclear, and list it under requirements (numbers start at 1).`
+      ? `These requirements of the ticket are not mapped to an expectedBehaviour example, a question or a decision:\n${gaps.map(({ requirement, number }) => `${number}. ${requirement}`).join("\n")}\nAdd an example for each, or a question if you think it is wrong or unclear (for one that asks only for documentation, give its file, listed under filesToEdit and with "nothing to test" in testedBy), and list it under requirements (numbers start at 1).`
       : "",
     wrong.length
       ? `These testsToChange entries are not a line of an existing test file:\n${wrong.map((change) => `- ${change.file} line ${change.line}: ${change.text}`).join("\n")}\nRead the file and give the line number and the line exactly as it is now.`

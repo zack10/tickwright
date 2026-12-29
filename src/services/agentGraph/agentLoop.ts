@@ -137,9 +137,11 @@ export const compactMessages = (
 ): ChatMessage[] => {
   const positions = toolPositions(messages);
   const shortened = shortenedResults(positions.size, keepRecent);
+  // One step can make more calls than are kept: its results have not been read yet.
+  const lastTurn = messages.map((message) => message.role).lastIndexOf("assistant");
   return messages.map((message, index) => {
     const position = positions.get(index);
-    if (message.role !== "tool" || position === undefined || position >= shortened || message.content.length <= STUB_THRESHOLD_CHARS)
+    if (message.role !== "tool" || index > lastTurn || position === undefined || position >= shortened || message.content.length <= STUB_THRESHOLD_CHARS)
       return message;
     const firstLine = message.content.split("\n", 1)[0].slice(0, 200);
     return {

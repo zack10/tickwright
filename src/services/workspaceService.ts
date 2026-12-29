@@ -1276,7 +1276,7 @@ export const describeReviewObjections = (verification: unknown) => {
   const { reviewObjections, unfinished } = (verification ?? {}) as { reviewObjections?: string[]; unfinished?: string };
   if (!reviewObjections?.length) return "";
   return [
-    `**The reviewer objected to this change.** ${unfinished ?? "The checks pass, but the reviewer still objected after the last attempt."} Check these points before approving:`,
+    `**The reviewer objected to this change.** ${unfinished ?? "The checks pass, but the reviewer still objects, and the agent will not try again."} Check these points before approving:`,
     ...reviewObjections.map((objection) => `- ${objection.replace(/\s+/g, " ").trim()}`),
   ].join("\n");
 };

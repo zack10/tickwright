@@ -358,6 +358,15 @@ test("old tool output is shortened in batches; recent output and pairing are kep
   const at = (results) => compactMessages(conversation(results), 3);
   for (const results of [7, 8]) assert.deepEqual(at(results).slice(0, at(6).length), at(6), `unchanged at ${results} results`);
   assert.match(at(9)[8].content, /removed/, "the next batch is shortened at 9 results");
+
+  // One step with more calls than are kept: the agent has not read any of them yet.
+  const grouped = conversation(1);
+  grouped.push({ role: "assistant", content: "", toolCalls: [] });
+  for (let i = 1; i <= 8; i++) grouped.push({ role: "tool", toolCallId: `g${i}`, name: "read_file", content: long(`group${i}`) });
+  const unread = compactMessages(grouped, 3);
+  assert.match(unread[2].content, /removed/, "an earlier step's result is shortened as before");
+  assert.deepEqual(unread.slice(4), grouped.slice(4), "the last step's results are all whole");
+  assert.match(compactMessages([...grouped, { role: "assistant", content: "", toolCalls: [] }], 3)[4].content, /removed/, "once read, they are shortened too");
 });
 
 test("the agent prompt gets the environment and keeps ticket text out of the system prompt", () => {
@@ -373,7 +382,7 @@ test("the agent prompt gets the environment and keeps ticket text out of the sys
     lastFailure: "None",
     instructions: "None are configured for this repository.",
   });
-  assert.equal(prompt.version, "agent.v13");
+  assert.equal(prompt.version, "agent.v14");
   assert.match(prompt.user, /Cases to account for:\n1\. adds/);
   assert.match(prompt.user, /Today's behaviour first: Not asked for on this ticket\./);
   assert.match(prompt.user, /Kind of task: refactor\. Done means: every result stays the same\./);

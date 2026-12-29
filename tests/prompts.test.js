@@ -299,7 +299,7 @@ test("the prompts in use name no language, package manager or file type", () => 
   }
   assert.deepEqual(
     rendered.map((prompt) => prompt.version),
-    ["plan.v5", "implement.v2", "analyze.v4", "review.v6", "agent.v13", "discover.v5", "triage.v1", "reviewer.v17", "planner.v11", "requirements.v1"],
+    ["plan.v5", "implement.v2", "analyze.v4", "review.v6", "agent.v14", "discover.v5", "triage.v1", "reviewer.v17", "planner.v12", "requirements.v1"],
   );
 });
 
@@ -375,6 +375,19 @@ test("planner.v11 changes only what the person is asked: the decisions that must
   assert.match(fresh, /ask now, in submit_plan's decisions/);
   assert.match(fresh, /ask whether to stop there or to keep the change and name what it does not meet/);
   assert.match(fresh, /Most tickets need no decision/);
+});
+
+// c622e020: 73% of the agent's steps since 2026-12-22 made one call, and a documentation example made the reviewer ask for a test of it (row 140).
+test("agent.v14 adds only the grouping of calls, and planner.v12 only which examples not to write", () => {
+  const read = (version) => lines(require("node:fs").readFileSync(require.resolve(`../dist/prompts/execution/${version}.md`), "utf8"));
+  const changes = (before, after) => [read(before).filter((line) => !read(after).includes(line)), read(after).filter((line) => !read(before).includes(line))];
+  const [agentLost, agentNew] = changes("agent.v13", "agent.v14");
+  assert.deepEqual([agentLost.length, agentNew.length], [0, 1]);
+  assert.match(agentNew[0], /calls whose results do not depend on each other in one step/);
+  const [planLost, planNew] = changes("planner.v11", "planner.v12");
+  assert.deepEqual([planLost.length, planNew.length], [1, 2]);
+  assert.match(planNew.join("\n"), /Never write one about documentation/);
+  assert.match(planNew.join("\n"), /asks only for documentation has no example: map it to the file/);
 });
 
 // Limitation 65: 226 retries in December 2026 were only over untested cases.

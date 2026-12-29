@@ -329,6 +329,17 @@ const scriptedReply = (body) => {
         issues: ["No test divides by zero."],
         summary: "divide() works; one case is untested.",
       });
+    // Its second review again asks only for tests: that goes to the person, not to a third attempt (row 140).
+    if (/follow-up round 5 /.test(user))
+      return call("verdict", {
+        sourceChanged: yes("src/math.js:1"),
+        newCodeCalled: yes("test/zero.test.js calls divide"),
+        testsCallExistingCode: yes("test/divide-zero.test.js calls divide"),
+        exampleWorks: yes("divide(6, 3) is 2"),
+        casesCovered: { answer: "no", evidence: "no test divides a negative number" },
+        issues: [],
+        summary: "divide() works; another case is untested.",
+      });
     if (/follow-up round 7 /.test(user))
       return call("verdict", {
         sourceChanged: { answer: "not needed", evidence: "the review asks only to rename a test" },
@@ -858,6 +869,9 @@ test("a ticket goes from the tracker to a completed draft PR through every stage
     "the retry is told its kept answers",
   );
   assert.equal(await prisma.executionEvent.count({ where: { executionId: roundFive.id, type: "GRAPH_FINDING_TESTS_UNPROVEN" } }), 0, "the kept answer's test fails on the base and passes with the change");
+  assert.equal(await prisma.executionEvent.count({ where: { executionId: roundFive.id, type: "GRAPH_ATTEMPT_STARTED" } }), 2, "tests alone send a change back once");
+  const { metadata: gap } = await prisma.artifact.findFirstOrThrow({ where: { executionId: roundFive.id, type: "DIFF" } });
+  assert.match(gap.reviewObjections.join("\n"), /no test divides a negative number/, "the person sees what is untested");
   await approve(roundFive, "PUBLISH");
   roundFive = await waitFor(["COMPLETED"], 3, keptRound);
   assert.equal(published.length, 5);

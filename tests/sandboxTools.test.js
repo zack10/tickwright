@@ -465,6 +465,9 @@ test("the reviewer can only read and give a verdict; the implementer cannot give
   assert.equal(uncovered.verdict.testsOnly, true);
   const untested = await review("verdict", { ...allYes, testsCallExistingCode: { answer: "no", evidence: "counts an array" }, casesCovered: { answer: "no", evidence: "quoted values" }, issues: ["add a test for quoted values"], summary: "s" });
   assert.equal(untested.verdict.testsOnly, true, "issues listed with only test checks failing still keep the change");
+  // Row 140: only a verdict that says nothing besides missing tests may end the retries.
+  assert.equal(uncovered.verdict.nothingBesidesTests, true);
+  assert.equal(untested.verdict.nothingBesidesTests, false, "a listed issue can be about the code");
   assert.equal(unused.verdict.testsOnly, false, "a code check that says no starts over");
   assert.equal(withIssue.verdict.testsOnly, false, "issues with every check yes start over");
   const refused = await review("verdict", { ...allYes, sourceChanged: { answer: "not needed", evidence: "tests only" }, casesCovered: { answer: "no", evidence: "no test covers it" }, issues: [], summary: "s" });
@@ -799,6 +802,19 @@ test("submit_plan is refused until every stated requirement maps to an example o
 
   const none = workspace(t).ctx;
   assert.equal((await executeTool(none, "submit_plan", plan, PLAN_TOOLS)).status, "COMPLETED", "a ticket with no stated requirement is not gated");
+});
+
+// c622e020: "document the setting" had to have an example, and the reviewer then asked for a test of the documentation (row 140).
+test("a requirement that asks only for documentation is covered by its file, never by a file a test can check", async (t) => {
+  const { ctx } = workspace(t, { requirements: { list: ["the limit is 5", "document the limit"], refusals: 0 } });
+  const plan = { summary: "Limit.", expectedBehaviour: ["given 6, now accepted; after refused"], questions: [], risk: "low", filesToEdit: ["GUIDE", "src/new-limit"] };
+  const submit = (file, answer) => executeTool(ctx, "submit_plan", { ...plan, testedBy: [{ file, answer }], requirements: [{ requirement: 1, example: 1 }, { requirement: 2, file }] }, PLAN_TOOLS);
+  assert.match((await submit("src/new-limit", "no test")).output, /2\. document the limit/, "code still needs its example");
+  assert.match((await submit("OTHER", "nothing to test")).output, /2\. document the limit/, "a file the plan does not change covers nothing");
+  ctx.requirements.refusals = 0;
+  const covered = await submit("GUIDE", "nothing to test");
+  assert.equal(covered.status, "COMPLETED");
+  assert.deepEqual(covered.plan.questions, []);
 });
 
 // Row 83: e7c759ab and 9ffdfc72 sent `"question": 0` beside a real example for every requirement, and lost the whole plan.

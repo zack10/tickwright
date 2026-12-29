@@ -27,6 +27,9 @@ Prompt files keep their own versions (`src/prompts/execution/*.vN.md`).
 
 ### Fixed
 
+- **A change is no longer sent back again and again over missing tests.** When the reviewer finds nothing wrong except a missing test, the agent writes it once. If the next review again asks only for tests, the change comes to you with the gap named, instead of using another attempt. Anything the reviewer says about the code is still sent back as before.
+- **Plans no longer ask for a test of your documentation.** A ticket that asks for documentation gets it listed as a file to change, not as an example that needs a test; the reviewer still checks that it was written.
+- **Runs should need fewer steps.** The agent is told to make independent reads, searches and edits together in one step, since every step sends the whole conversation to the model again. Results of the latest step are always shown to it in full.
 - **Tickwright's own test of the whole path from ticket to pull request no longer fails at random.** It now waits for the answers a round posts after it ends. Nothing changes for your tickets.
 - **Ordinary comments from people who are not approvers no longer get a reply while a ticket awaits a decision.** Decision commands from those commenters are still explained and do not change the pending approval.
 - **A change that passed every check is no longer lost when a run's budget runs out.** If the reviewer had sent it back and the tokens or the time ended before a better one was made, you now get that change with the reviewer's objections first, and decide. It used to end as blocked with nothing to show.

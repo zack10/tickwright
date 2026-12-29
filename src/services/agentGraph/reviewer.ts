@@ -66,8 +66,10 @@ export const runReviewer = async (
  * What follows a review. The reviewer advises; a person decides: objections
  * go to the next attempt, and once attempts run out the verified change goes
  * to publish approval with them attached instead of being thrown away.
+ * `testsSentBack`: an earlier review of this run already sent the change back over tests. Tests alone do so once:
+ * each review of c622e020 named other missing ones, and the third attempt changed no code (row 140).
  */
-export const reviewOutcome = (review: ReviewVerdict, canRetry: boolean) => {
+export const reviewOutcome = (review: ReviewVerdict, canRetry: boolean, testsSentBack = false) => {
   const suggestions = review.suggestions ?? [];
   if (review.approved) return { route: "artifact" as const, reviewSuggestions: suggestions, reviewObjections: [] as string[] };
   // A rejection with no issue listed still needs feedback.
@@ -77,7 +79,7 @@ export const reviewOutcome = (review: ReviewVerdict, canRetry: boolean) => {
   const lastFailure = keepChanges
     ? `The reviewer found nothing wrong with the code; only the tests fall short:\n${issues.join("\n")}`
     : issues.join("\n");
-  return canRetry
+  return canRetry && !(testsSentBack && review.nothingBesidesTests)
     ? { route: "retry" as const, lastFailure, requestedTests: review.missingTests ?? [], keepChanges }
     : { route: "artifact" as const, reviewSuggestions: suggestions, reviewObjections: issues };
 };

@@ -25,6 +25,15 @@ test("a rejection only over tests keeps the change and tells the next attempt th
   assert.equal(reviewOutcome({ ...rejected, testsOnly: true }, false).route, "artifact", "the last attempt still goes to the person");
 });
 
+// c622e020: three reviews named three different missing tests, and the third attempt changed no code (row 140).
+test("a change is sent back over tests alone once, then goes to the person with the gap", () => {
+  const tests = { ...rejected, issues: ["no test updates a repository"], testsOnly: true, nothingBesidesTests: true };
+  assert.equal(reviewOutcome(tests, true).route, "retry", "the first time the agent writes them");
+  assert.deepEqual(reviewOutcome(tests, true, true), { route: "artifact", reviewSuggestions: ["rename x"], reviewObjections: ["no test updates a repository"] });
+  assert.equal(reviewOutcome({ ...tests, nothingBesidesTests: false }, true, true).route, "retry", "an issue listed beside the missing test still gets its attempt");
+  assert.equal(reviewOutcome(rejected, true, true).route, "retry", "a problem in the code still gets its attempt");
+});
+
 test("the tests a rejecting review names go to the next attempt", () => {
   const missingTests = [{ case: "report.json errors", mustReach: ["RunReporter"] }];
   assert.deepEqual(reviewOutcome({ ...rejected, missingTests }, true).requestedTests, missingTests);

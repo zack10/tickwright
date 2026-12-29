@@ -289,7 +289,7 @@ In `tool_loop` mode the reviewer reads the code with read-only tools (`list_file
 
 A test counts as evidence only if verification ran it. The command whose failure showed the problem (the agent's own new test) becomes a check that verification runs again on the finished change, and the reviewer gets the list of what verification ran: a new test file that no check runs proves nothing, however well it is written.
 
-An objection goes back to the next attempt as feedback. If the reviewer still objects after the last attempt, the verified change is not thrown away. It goes to publish approval with the objections attached, and they appear at the top of the Trello comment and the draft PR description. Only the automatic secret check blocks a change outright. Suggestions that don't reject the change are shown with it.
+An objection goes back to the next attempt as feedback. Missing tests alone send a change back once per run. If the reviewer still objects after the last attempt, or a second time only over tests, the verified change is not thrown away. It goes to publish approval with the objections attached, and they appear at the top of the Trello comment and the draft PR description. Only the automatic secret check blocks a change outright. Suggestions that don't reject the change are shown with it.
 
 #### Choosing models and reasoning per call
 

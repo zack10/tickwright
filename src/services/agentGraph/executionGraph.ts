@@ -214,6 +214,8 @@ const ExecutionGraphState = Annotation.Root({
     reducer: (_current, update) => update,
     default: () => false,
   }),
+  /** A review of this run sent the change back over tests; tests alone do so once (row 140). */
+  testsSentBack: Annotation<boolean>({ reducer: (_old, value) => value, default: () => false }),
   // How the tool loop showed the problem before changing code, for the reviewer.
   /** The reviewer's non-blocking remarks on the approved diff, shown with it. */
   reviewSuggestions: Annotation<string[]>({ reducer: (_old, value) => value, default: () => [] }),
@@ -1647,7 +1649,7 @@ const reviewDiff = async (state: typeof ExecutionGraphState.State) => {
     };
   }
   // Another attempt would drop the change and meet the same limit: the person decides, with the reviewer's objections beside it.
-  const outcome = reviewOutcome(review, canRetry(state) && !state.unmet.length);
+  const outcome = reviewOutcome(review, canRetry(state) && !state.unmet.length, state.testsSentBack);
   if (!review.approved) {
     const issues = review.issues.length ? review.issues : [review.summary];
     if (outcome.route === "retry")
@@ -1666,6 +1668,7 @@ const reviewDiff = async (state: typeof ExecutionGraphState.State) => {
     if (outcome.route === "retry")
       return {
         ...outcome,
+        testsSentBack: state.testsSentBack || outcome.keepChanges,
         checked: {
           change: await saveChange(state.executionId),
           attemptId: state.attemptId,

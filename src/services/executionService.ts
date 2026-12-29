@@ -96,8 +96,6 @@ const defaultBudget = () => ({
 });
 
 const budgetForRepository = async (tx: Prisma.TransactionClient, repositoryId: string) => {
-  // Some service-level callers use a minimal transaction double; the real Prisma transaction always has this delegate.
-  if (!tx.repository) return defaultBudget();
   const repository = await tx.repository.findUnique({ where: { id: repositoryId }, select: { executionPolicy: true } });
   const policy = (repository?.executionPolicy ?? {}) as { maxRunTokens?: unknown };
   const maxTokens = typeof policy.maxRunTokens === "number" ? policy.maxRunTokens : config.executionMaxTokens;

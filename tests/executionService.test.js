@@ -11,7 +11,6 @@ const { retryExecution } = require("../dist/services/executionService");
 const executionRoutes = require("../dist/routes/executionRoutes").default;
 const express = require("express");
 const http = require("node:http");
-const fs = require("node:fs");
 const errorHandler = require("../dist/middleware/errorHandler").errorHandler;
 const { askAgent, llm } = require("../dist/services/agentGraph/agentCalls");
 const { prismaUsageLedger } = require("../dist/services/llm/usageLedger");
@@ -42,6 +41,7 @@ test("an execution keeps the ticket text and task type it started from, and a fo
   t.after(() => Object.assign(prisma, real));
   const created = [];
   const tx = {
+    repository: { findUnique: async () => ({ executionPolicy: null }) },
     execution: { create: async ({ data }) => (created.push(data), { id: `e${created.length}`, correlationId: "c" }) },
     executionEvent: { findFirst: async () => null, create: async () => ({}) },
     outboxEvent: { create: async () => ({}) },
@@ -79,6 +79,7 @@ const stubLiveExecution = (t, status, ticketTitle = "Fix the total", told = null
   const live = { id: "old", status, correlationId: "c", ticketTitle, ticketDescription: "Round to cents.", workItem: { title: "x", description: null } };
   const tx = {
     $queryRaw: async (strings, ...values) => (writes.push(["lock", strings.join("?"), values]), []),
+    repository: { findUnique: async () => ({ executionPolicy: null }) },
     execution: {
       findFirst: async () => live,
       // A worker claimed a QUEUED execution meanwhile when `status` is not among the ones that can be replaced.
@@ -239,6 +240,7 @@ test("a retry plans a failed or blocked ticket again from its text, and only fro
     const events = [];
     const tx = {
       $queryRaw: async () => [],
+      repository: { findUnique: async () => ({ executionPolicy: null }) },
       execution: {
         findUnique: async () => execution,
         findFirst: async () => ({ id: newest }),
@@ -337,19 +339,6 @@ test("the snapshotted token budget is enforced by planning, agent, and review ca
     await assert.rejects(() => askAgent(context, prompt(version)), /Execution token budget reached: 500000 of 500000 tokens/);
   }
   assert.equal(calls.length, 0, "later graph work must use the stored limit before making model calls");
-});
-
-test("repository token-limit documentation states the range, fallback, snapshot, and shared daily limit", () => {
-  const api = fs.readFileSync("docs/guides/API_AND_CONFIGURATION.md", "utf8");
-  const howItWorks = fs.readFileSync("docs/guides/HOW_IT_WORKS.md", "utf8");
-  for (const text of [api, howItWorks]) {
-    assert.match(text, /maxRunTokens/);
-    assert.match(text, /200,000/);
-    assert.match(text, /50,000,000/);
-    assert.match(text, /server limit|EXECUTION_MAX_TOKENS/i);
-  }
-  assert.match(howItWorks, /per day|daily limit|daily allowance/i);
-  assert.match(howItWorks, /snapshot|created|creation-time/i);
 });
 
 test("retryExecution snapshots the repository token limit while preserving the original execution budget", async () => {

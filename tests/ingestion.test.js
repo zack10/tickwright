@@ -137,6 +137,7 @@ test("a polled ticket's execution records the type its labels name in the source
   prisma.$transaction = async (fn) =>
     fn({
       $queryRaw: async () => [],
+      repository: { findUnique: async () => ({ executionPolicy: null }) },
       execution: { findFirst: async () => null, create: async ({ data }) => (created.push(data), { id: "new", correlationId: "c" }) },
       executionEvent: { findFirst: async () => null, create: async () => ({}) },
       outboxEvent: { create: async () => ({}) },

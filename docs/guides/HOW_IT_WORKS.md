@@ -279,7 +279,7 @@ flowchart TD
   - Check and command output is capped at 10,000 characters with the start and the end kept, and `read_file` returns up to 400 lines per call. A repository can set `executionPolicy.maxToolOutputChars` (1,000-20,000) and `executionPolicy.maxReadLines` (50-400).
   - Setup may run for 15 minutes; a repository can set `executionPolicy.setupTimeoutSeconds` (60-7,200).
   - Each container of a run gets 2 CPUs, 2 GB of memory and 256 processes, a check or agent command may run for 5 minutes, and the agent may write files up to 500 KB; a repository can set `executionPolicy.sandboxCpus` (0.5-64), `sandboxMemoryMb` (512-262,144), `sandboxMaxProcesses` (64-32,768), `checkTimeoutSeconds` (30-7,200) and `maxFileBytes` (1,000-50,000,000).
-  - A run is limited by its token budget (`EXECUTION_MAX_TOKENS`) and by time, 30 minutes; the 150 model calls per attempt are only a safety net; a repository can set `executionPolicy.maxAgentSteps` (5-200) and `executionPolicy.maxRunSeconds` (300-14,400).
+  - A run is limited by its token budget (`EXECUTION_MAX_TOKENS`) and by time, 30 minutes; the 150 model calls per attempt are only a safety net; a repository can set `executionPolicy.maxAgentSteps` (5-200), `executionPolicy.maxRunSeconds` (300-14,400), and `executionPolicy.maxRunTokens` (200,000-50,000,000); omitting the token setting uses the server limit. The selected token limit is snapshotted when each execution is created, so policy changes do not alter existing runs.
 
 In both modes, policy, verification and review run afterwards, independently of what the agent reports.
 
@@ -312,7 +312,7 @@ An agent can set a model and a reasoning effort for each kind of call, keyed by 
 
 Every model call, from either pipeline, is recorded in the `LlmUsage` table with its tokens (input, of which read from the provider's cache, and output, of which reasoning) and what it was for (`plan.v3`, `agent.v6`, `task`, ...). `GET /api/executions/:id` returns them per model as `usage`. Two limits are checked before each call:
 
-- **Per execution:** `budget.maxTokens` on the execution (set from `EXECUTION_MAX_TOKENS` when it is created, default 200,000) covers all of its calls: plan, loop, review and failure analysis.
+- **Per execution:** `budget.maxTokens` on the execution (set from the repository's `executionPolicy.maxRunTokens`, or `EXECUTION_MAX_TOKENS` when it is omitted, default 200,000) covers all of its calls: plan, loop, review and failure analysis. The value is snapshotted at creation; retries and follow-up executions take the repository's current setting when they are created.
 - **Per day, across everything:** `LLM_DAILY_TOKEN_LIMIT` (default 2,000,000 per UTC day, `0` to switch off). Once reached, new calls fail with a `TokenLimitError` that is not retried, and the execution fails with the reason. `GET /api/llm/usage/today` returns `{ used, limit, resetsAt }`.
 
 A call that has started always finishes, so a limit can be passed by one call.

@@ -5,6 +5,15 @@ const { Prisma } = require("@prisma/client");
 const prisma = require("../dist/db").default;
 const { createExecution, createFollowUpExecution, submitPlan, ticketOf, ExecutionCanceledError } = require("../dist/services/executionService");
 const { describeTicketEdit, formatPublishComment, formatTicketChange, formatTicketEditedDuringChange } = require("../dist/services/ticketConversation");
+const { executionPolicySchema } = require("../dist/routes/executionRoutes");
+const { config } = require("../dist/config");
+const { retryExecution } = require("../dist/services/executionService");
+const executionRoutes = require("../dist/routes/executionRoutes").default;
+const express = require("express");
+const http = require("node:http");
+const errorHandler = require("../dist/middleware/errorHandler").errorHandler;
+const { askAgent, llm } = require("../dist/services/agentGraph/agentCalls");
+const { prismaUsageLedger } = require("../dist/services/llm/usageLedger");
 
 const input = { projectId: "p", workItemId: "wi", repositoryId: "r", revisionHash: "rev", ticket: { title: "Fix the total", description: "Round to cents." } };
 const duplicate = () => new Prisma.PrismaClientKnownRequestError("Unique constraint failed", { code: "P2002", clientVersion: "test" });
@@ -32,6 +41,7 @@ test("an execution keeps the ticket text and task type it started from, and a fo
   t.after(() => Object.assign(prisma, real));
   const created = [];
   const tx = {
+    repository: { findUnique: async () => ({ executionPolicy: null }) },
     execution: { create: async ({ data }) => (created.push(data), { id: `e${created.length}`, correlationId: "c" }) },
     executionEvent: { findFirst: async () => null, create: async () => ({}) },
     outboxEvent: { create: async () => ({}) },
@@ -69,6 +79,7 @@ const stubLiveExecution = (t, status, ticketTitle = "Fix the total", told = null
   const live = { id: "old", status, correlationId: "c", ticketTitle, ticketDescription: "Round to cents.", workItem: { title: "x", description: null } };
   const tx = {
     $queryRaw: async (strings, ...values) => (writes.push(["lock", strings.join("?"), values]), []),
+    repository: { findUnique: async () => ({ executionPolicy: null }) },
     execution: {
       findFirst: async () => live,
       // A worker claimed a QUEUED execution meanwhile when `status` is not among the ones that can be replaced.
@@ -229,6 +240,7 @@ test("a retry plans a failed or blocked ticket again from its text, and only fro
     const events = [];
     const tx = {
       $queryRaw: async () => [],
+      repository: { findUnique: async () => ({ executionPolicy: null }) },
       execution: {
         findUnique: async () => execution,
         findFirst: async () => ({ id: newest }),
@@ -256,5 +268,143 @@ test("a retry plans a failed or blocked ticket again from its text, and only fro
     const attempt = await run(execution, newest);
     assert.equal(attempt.result, null, why);
     assert.equal(attempt.created.length, 0, why);
+  }
+});
+
+test("repository token limits accept the range and reject non-whole values outside it", () => {
+  assert.equal(executionPolicySchema.parse({ maxRunTokens: 500000 }).maxRunTokens, 500000);
+  for (const value of [199999, 50000001, 200000.5, 50000]) {
+    const result = executionPolicySchema.safeParse({ maxRunTokens: value });
+    assert.equal(result.success, false);
+    assert.match(result.error.issues[0].message, /maxRunTokens must be a whole number from 200,000 to 50,000,000/);
+  }
+});
+
+test("new root and follow-up executions snapshot their repository token limit", async (t) => {
+  const real = { execution: prisma.execution, plan: prisma.plan, $transaction: prisma.$transaction };
+  t.after(() => Object.assign(prisma, real));
+  let maxRunTokens = 50000000;
+  const created = [];
+  const tx = {
+    repository: { findUnique: async () => ({ executionPolicy: { maxRunTokens } }) },
+    execution: { create: async ({ data }) => (created.push(data), { id: `e${created.length}`, correlationId: "c" }) },
+    executionEvent: { findFirst: async () => null, create: async () => ({}) },
+    outboxEvent: { create: async () => ({}) },
+    plan: { create: async () => ({ id: "plan" }) },
+    planTask: { create: async () => ({}) },
+    approval: { create: async () => ({}) },
+    executionFeedback: { updateMany: async () => ({ count: 1 }) },
+  };
+  tx.$queryRaw = async () => [];
+  tx.execution.findFirst = async () => null;
+  prisma.$transaction = async (fn) => fn(tx);
+  prisma.execution = { findUnique: async () => null, count: async () => 0 };
+  prisma.plan = { findFirst: async () => ({ acceptanceCriteria: [], tasks: [{ key: "implement", title: "Fix", description: "d", expectedOutput: {} }] }) };
+
+  await createExecution({ ...input, taskType: "feature" });
+  assert.equal(created[0].budget.maxTokens, 50000000);
+  maxRunTokens = 500000;
+  const root = { id: "root", projectId: "p", workItemId: "wi", repositoryId: "r", branchName: "agent/root", correlationId: "c", ticketTitle: "Fix the total", ticketDescription: "Round to cents.", taskType: "feature" };
+  await createFollowUpExecution(root, ["f1"], "head");
+  assert.equal(created[1].budget.maxTokens, 500000);
+  maxRunTokens = 1000000;
+  await createExecution({ ...input, revisionHash: "snapshot", taskType: "feature" });
+  assert.equal(created[2].budget.maxTokens, 1000000);
+  maxRunTokens = undefined;
+  await createExecution({ ...input, revisionHash: "fallback", taskType: "feature" });
+  assert.equal(created[3].budget.maxTokens, config.executionMaxTokens);
+  assert.equal(created[1].budget.maxTokens, 500000, "an existing execution keeps its creation-time budget");
+});
+
+test("the snapshotted token budget is enforced by planning, agent, and review calls after execution creation", async (t) => {
+  const originalTokensUsed = prismaUsageLedger.tokensUsedByExecution;
+  const originalGenerateContent = llm.generateContent;
+  t.after(() => {
+    prismaUsageLedger.tokensUsedByExecution = originalTokensUsed;
+    llm.generateContent = originalGenerateContent;
+  });
+  prismaUsageLedger.tokensUsedByExecution = async () => 500000;
+  const calls = [];
+  llm.generateContent = async (...args) => (calls.push(args), { text: "ok", usage: {} });
+  const context = {
+    executionId: "snapshotted-execution",
+    agentProvider: "provider",
+    agentModel: "model",
+    callModels: {},
+    reasoningEffort: {},
+    maxTokens: 500000,
+  };
+  const prompt = (version) => ({ version, system: "system", user: "user" });
+  for (const version of ["plan.v5", "implement.v2", "review.v6"]) {
+    await assert.rejects(() => askAgent(context, prompt(version)), /Execution token budget reached: 500000 of 500000 tokens/);
+  }
+  assert.equal(calls.length, 0, "later graph work must use the stored limit before making model calls");
+});
+
+test("retryExecution snapshots the repository token limit while preserving the original execution budget", async () => {
+  const originalExecution = prisma.execution;
+  const originalRepository = prisma.repository;
+  const originalTransaction = prisma.$transaction;
+  const source = {
+    id: "execution-to-retry",
+    status: "FAILED",
+    repositoryId: "repo-with-limit",
+    rootExecutionId: "execution-to-retry",
+    parentExecutionId: null,
+    budget: { maxTokens: 500000 },
+    idempotencyKey: "original-key",
+    ticketTitle: "Ticket",
+    ticketDescription: "Description",
+    workItemId: "work-item-1",
+    workItem: { tracker: "trello", externalId: "card-1", revisionHash: "rev-1" },
+  };
+  const created = [];
+  prisma.execution = { findUnique: async () => source, findFirst: async () => ({ id: source.id }), create: async ({ data }) => (created.push(data), { id: "retry-execution", ...data }) };
+  prisma.repository = { findUnique: async () => ({ executionPolicy: { maxRunTokens: 900000 } }) };
+  prisma.$transaction = async (callback) => callback({
+    execution: prisma.execution,
+    repository: prisma.repository,
+    executionEvent: { findFirst: async () => null, create: async () => ({}) },
+    outboxEvent: { create: async () => ({}) },
+    $queryRaw: async () => [],
+  });
+  try {
+    await retryExecution(source.id, "trello:zack");
+    assert.equal(source.budget.maxTokens, 500000);
+    assert.equal(created[0].budget.maxTokens, 900000);
+  } finally {
+    prisma.execution = originalExecution;
+    prisma.repository = originalRepository;
+    prisma.$transaction = originalTransaction;
+  }
+});
+
+test("repository API accepts and persists maxRunTokens and rejects values outside its range", async (t) => {
+  const originalRepository = prisma.repository;
+  const persisted = [];
+  prisma.repository = { create: async ({ data }) => (persisted.push(data), { id: "repository-1", ...data }) };
+  const app = express();
+  app.use(express.json());
+  app.use(executionRoutes);
+  app.use(errorHandler);
+  const server = await new Promise((resolve) => { const instance = app.listen(0, () => resolve(instance)); });
+  t.after(() => { prisma.repository = originalRepository; server.close(); });
+  const request = (value) => new Promise((resolve, reject) => {
+    const body = JSON.stringify({ projectId: "00000000-0000-0000-0000-000000000001", owner: "owner", name: "repo", defaultBranch: "main", provider: "GITHUB", githubInstallationId: "1", executionPolicy: { maxRunTokens: value } });
+    const req = http.request({ port: server.address().port, path: "/repositories", method: "POST", headers: { "content-type": "application/json", "content-length": Buffer.byteLength(body) } }, (res) => {
+      let text = "";
+      res.on("data", (chunk) => { text += chunk; });
+      res.on("end", () => resolve({ status: res.statusCode, body: JSON.parse(text) }));
+    });
+    req.on("error", reject);
+    req.end(body);
+  });
+  const accepted = await request(500000);
+  assert.equal(accepted.status, 201);
+  assert.equal(persisted[0].executionPolicy.maxRunTokens, 500000);
+  for (const value of [199999, 50000001, 200000.5, 50000]) {
+    const rejected = await request(value);
+    assert.equal(rejected.status, 400);
+    assert.match(JSON.stringify(rejected.body), /maxRunTokens must be a whole number from 200,000 to 50,000,000/);
   }
 });

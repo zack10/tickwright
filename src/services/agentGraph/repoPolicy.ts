@@ -16,6 +16,8 @@ export interface RepositoryPolicy {
   maxAgentSteps?: number;
   /** How long a run may take, in seconds; default EXECUTION_MAX_DURATION_SECONDS (1800). */
   maxRunSeconds?: number;
+  /** Token budget for one execution; default EXECUTION_MAX_TOKENS. */
+  maxRunTokens?: number;
   /** CPUs for each of the run's containers; default 2. */
   sandboxCpus?: number;
   /** Memory for each of the run's containers, in MB; default 2048. */

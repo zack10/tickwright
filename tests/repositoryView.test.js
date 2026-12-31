@@ -2,7 +2,9 @@ process.env.ENCRYPTION_KEY = "0123456789abcdef0123456789abcdef0123456789abcdef01
 const test = require("node:test");
 const assert = require("node:assert");
 const prisma = require("../dist/db").default;
-const { repositoryPeople, repositoryViews, saveReviewers } = require("../dist/services/repositoryView");
+const { config } = require("../dist/config");
+const { runLimitsSchema } = require("../dist/routes/executionRoutes");
+const { repositoryPeople, repositoryViews, saveReviewers, saveRunLimits } = require("../dist/services/repositoryView");
 const { registerSourceControlAdapter } = require("../dist/integrations/sourceControl");
 const { sealIntegrationConfig } = require("../dist/services/integrationConfigService");
 
@@ -41,4 +43,39 @@ test("reviewers are offered from the code host's collaborators, typed when it wi
   prisma.repository.update = async ({ data }) => (saved = data);
   await saveReviewers({ repositoryId: "shop", reviewers: ["@Sam", " kim ", "sam", "@Sam"], reviewBots: ["devin-ai-integration[bot]", ""] });
   assert.deepStrictEqual(saved, { reviewers: ["Sam", "kim"], reviewBots: ["devin-ai-integration[bot]"] });
+});
+
+test("a repository's run limits show its own values, else the server's defaults, and a stored 20 changed files is the default", async (t) => {
+  const real = prisma.repository.findMany;
+  t.after(() => (prisma.repository.findMany = real));
+  prisma.repository.findMany = async () => [
+    { ...repository("shop", "o", "other"), executionPolicy: { maxChangedFiles: 20, maxRunSeconds: 5400, protectedPaths: ["x"] } },
+    { ...repository("web", "d", "default"), executionPolicy: null },
+  ];
+  const [shop, web] = await repositoryViews();
+  assert.deepStrictEqual(shop.limits.maxRunSeconds, { min: 300, max: 14400, standard: config.executionMaxDurationSeconds, own: 5400 });
+  assert.equal(shop.limits.maxChangedFiles.own, null);
+  assert.deepStrictEqual(Object.values(web.limits).map((limit) => limit.own), [null, null, null, null, null]);
+  assert.deepStrictEqual(
+    Object.values(web.limits).map((limit) => limit.standard),
+    [config.executionMaxDurationSeconds, config.agentMaxSteps, config.executionMaxTokens, 20, 20000],
+  );
+});
+
+test("saving run limits changes only those five, and one left out goes back to the default", async () => {
+  const executionPolicy = { maxChangedFiles: 12, maxAgentSteps: 80, protectedPaths: ["infra/"], botRoundsStart: true };
+  prisma.repository.findFirst = async ({ where }) => (where.id === "shop" ? { id: "shop", executionPolicy } : null);
+  let saved;
+  prisma.repository.update = async ({ data }) => (saved = data);
+  await saveRunLimits({ repositoryId: "shop", maxRunTokens: 2500000, maxAgentSteps: 90 });
+  assert.deepStrictEqual(saved, { executionPolicy: { protectedPaths: ["infra/"], botRoundsStart: true, maxRunTokens: 2500000, maxAgentSteps: 90 } });
+  await assert.rejects(saveRunLimits({ repositoryId: "gone" }), /No such repository/);
+});
+
+test("the run limits route takes only the five limits, each within the range the page shows", () => {
+  const repositoryId = "11111111-1111-4111-8111-111111111111";
+  const ok = (limits) => runLimitsSchema.safeParse({ repositoryId, ...limits }).success;
+  assert.ok(ok({}));
+  assert.ok(ok({ maxRunSeconds: 300, maxAgentSteps: 200, maxRunTokens: 200000, maxChangedFiles: 1, maxInstructionChars: 200000 }));
+  for (const bad of [{ maxRunSeconds: 299 }, { maxAgentSteps: 201 }, { maxRunTokens: 200000.5 }, { maxChangedFiles: 0 }, { maxInstructionChars: "5000" }, { protectedPaths: [] }]) assert.ok(!ok(bad), JSON.stringify(bad));
 });

@@ -99,6 +99,20 @@ describe("deciding an approval through the relay", () => {
     expect(seen.length).toBe(before);
   });
 
+  it("passes a repository's run limits only as numbers, and nothing else of its settings", async () => {
+    const limits = (body: unknown, headers = {}) => post("/api/setup/repositories/limits", JSON.stringify(body), headers);
+    const all = { repositoryId: "r", maxRunSeconds: 5400, maxAgentSteps: 80, maxRunTokens: 2_500_000, maxChangedFiles: 12, maxInstructionChars: 60_000 };
+    expect((await limits(all)).status).toBe(200);
+    expect(JSON.parse(seen.at(-1)!.body)).toEqual(all);
+    expect((await limits({ repositoryId: "r" })).status).toBe(200);
+    const before = seen.length;
+    expect((await limits({ repositoryId: "r", maxRunSeconds: "5400" })).status).toBe(400);
+    expect((await limits({ repositoryId: "r", protectedPaths: [] })).status).toBe(400);
+    expect((await limits({ repositoryId: 5 })).status).toBe(400);
+    expect((await limits(all, { origin: "http://evil.example" })).status).toBe(403);
+    expect(seen.length).toBe(before);
+  });
+
   it("passes an environment approval with its hash and nothing else", async () => {
     const url = "/api/repositories/11111111-1111-4111-8111-111111111111/environment/approve";
     expect((await post(url, JSON.stringify({ proposalHash: "h" }))).status).toBe(200);

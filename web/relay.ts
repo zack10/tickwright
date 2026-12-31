@@ -35,6 +35,7 @@ const SETUP: Array<[RegExp, string[]]> = [
   [/^\/api\/setup\/tickets\/edit$/, ["id"]],
   [/^\/api\/setup\/repositories\/people$/, ["repositoryId"]],
   [/^\/api\/setup\/repositories\/reviewers$/, ["repositoryId", "reviewers", "reviewBots"]],
+  [/^\/api\/setup\/repositories\/limits$/, ["repositoryId", "maxRunSeconds", "maxAgentSteps", "maxRunTokens", "maxChangedFiles", "maxInstructionChars"]],
   // Retrying a failed or blocked run: nothing is sent with it.
   [new RegExp(`^/api/executions/${ID}/retry$`), []],
   // Approving the environment a run proposed: only the hash of what the page showed.
@@ -82,14 +83,16 @@ const isAnswers = (value: unknown) => !!value && typeof value === "object" && !A
 
 // Fields that are lists of names.
 const LISTS = ["reviewers", "reviewBots"];
+// Fields that are numbers: a repository's run limits.
+const NUMBERS = ["maxRunSeconds", "maxAgentSteps", "maxRunTokens", "maxChangedFiles", "maxInstructionChars"];
 
-/** The fields of a setup request, each a string (`values`: a tracker's answers; `taskTypes`: a text per type; LISTS: texts), or null when the body is anything else. */
+/** The fields of a setup request, each a string (`values`: a tracker's answers; `taskTypes`: a text per type; LISTS: texts; NUMBERS), or null when the body is anything else. */
 export const setupOf = (raw: string, fields: string[]) => {
   try {
     const body: unknown = JSON.parse(raw);
     if (!body || typeof body !== "object" || Array.isArray(body)) return null;
     const fits = (name: string, value: unknown) =>
-      name === "values" ? isAnswers(value) : name === "taskTypes" ? isAnswers(value) && Object.values(value as object).every((labels) => typeof labels === "string") : LISTS.includes(name) ? Array.isArray(value) && isText(value) : typeof value === "string";
+      name === "values" ? isAnswers(value) : name === "taskTypes" ? isAnswers(value) && Object.values(value as object).every((labels) => typeof labels === "string") : LISTS.includes(name) ? Array.isArray(value) && isText(value) : NUMBERS.includes(name) ? typeof value === "number" : typeof value === "string";
     return Object.entries(body).every(([name, value]) => fields.includes(name) && fits(name, value)) ? body : null;
   } catch {
     return null;

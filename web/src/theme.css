@@ -572,6 +572,7 @@ p.change { padding: 11px 0; }
 .form .saved:last-child { padding-bottom: 0; border-bottom: 0; }
 .form .saved dl { margin: 0; display: flex; flex-direction: column; gap: 4px; font-size: 13px; }
 .form .saved dl div { display: flex; flex-wrap: wrap; gap: 6px; }
+.form .saved dl div:has(.chip) { align-items: center; }
 .form .saved dt { color: var(--muted); }
 .form .saved dt::after { content: ":"; }
 .form .saved dd { margin: 0; overflow-wrap: anywhere; }
@@ -583,5 +584,9 @@ p.change { padding: 11px 0; }
 .form .field > strong { font-size: 13px; }
 /* Full width: a field with no help text below it otherwise shrinks to its placeholder (the hidden Trello token, 2026-12-15). */
 .form .field { align-self: stretch; display: flex; flex-direction: column; gap: 6px; font-size: 13px; }
+.form .limitfields { align-self: stretch; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr)); gap: 16px; }
+.form .limitfields .textlink { align-self: flex-start; }
+.form input[aria-invalid="true"] { border-color: var(--danger); }
+.form .wrong { color: var(--danger); }
 .form fieldset { margin: 0; padding: 0; border: 0; display: flex; flex-direction: column; }
 .form legend { padding: 0; margin-bottom: 4px; font-weight: 600; font-size: 13px; }

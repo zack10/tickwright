@@ -62,7 +62,7 @@ export type SandboxLimits = Pick<
 // Used only when no toolchain is known; normally the toolchain's
 // protectedPaths (its manifests and lockfiles) are the default.
 export const DEFAULT_PROTECTED_PATHS = ["package.json", "package-lock.json", ".github"];
-const DEFAULT_MAX_CHANGED_FILES = 20;
+export const DEFAULT_MAX_CHANGED_FILES = 20;
 
 /** Every path a change may not touch: the protected ones, and the files that list the project's dependencies. */
 export const lockedPaths = (policy: RepositoryPolicy | null | undefined, toolchain: Pick<Toolchain, "protectedPaths" | "dependencyFiles">) => [

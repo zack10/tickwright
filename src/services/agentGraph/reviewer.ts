@@ -5,8 +5,8 @@ import { ToolCallRecorder, runRecordedTool } from "../sandbox/toolRunner";
 import { AgentStep, runAgentLoop } from "./agentLoop";
 
 const REVIEW_MAX_STEPS = 15;
-// Its own cap, so a wandering review cannot spend the attempt's budget.
-export const REVIEW_MAX_TOKENS = 40_000;
+// What a review gets in a run with few tokens left (readingAllowance); as a fixed cap it ended 13 reviews without a verdict.
+export const REVIEW_LEAST_TOKENS = 40_000;
 // Reviews are short: keep every read in full so files are not read twice.
 const REVIEW_KEEP_RESULTS = REVIEW_MAX_STEPS;
 const VERDICT_TOOL = REVIEW_TOOLS.filter((tool) => tool.name === "verdict");

@@ -1,7 +1,7 @@
 const assert = require("node:assert/strict");
 const test = require("node:test");
 
-const { attemptAllowance, compactMessages, describeAttempt, runAgentLoop } = require("../dist/services/agentGraph/agentLoop");
+const { attemptAllowance, compactMessages, describeAttempt, readingAllowance, runAgentLoop } = require("../dist/services/agentGraph/agentLoop");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
@@ -281,6 +281,13 @@ test("every attempt but the last gets a share of what is left", () => {
   assert.equal(attemptAllowance(150_000, 2, 3, 0.5), 75_000);
   assert.equal(attemptAllowance(75_000, 3, 3, 0.5), 75_000, "the last attempt gets everything left");
   assert.equal(attemptAllowance(1000, 1, 1, 0.5), 1000, "a single attempt is also the last");
+});
+
+test("a plan or a review may use half of the run's tokens that are left, and all of them when few are", () => {
+  assert.equal(readingAllowance(5_000_000, 80_000), 2_500_000);
+  assert.equal(readingAllowance(120_000, 80_000), 80_000, "at least what it always got");
+  assert.equal(readingAllowance(30_000, 80_000), 30_000, "never more than the run has left");
+  assert.equal(readingAllowance(0, 80_000), 0);
 });
 
 test("an attempt's account keeps its last steps when it is too long", () => {

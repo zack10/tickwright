@@ -4,8 +4,8 @@ import { PLAN_TOOLS, ToolContext, executeTool } from "../sandbox/tools";
 import { AgentStep, runAgentLoop } from "./agentLoop";
 
 const PLAN_MAX_STEPS = 15;
-// Its own cap, so a wandering plan cannot spend the run's budget.
-export const PLAN_MAX_TOKENS = 80_000;
+// What a plan gets in a run too small for half of its tokens to be enough (readingAllowance).
+export const PLAN_LEAST_TOKENS = 80_000;
 // Plans are short: keep every read in full so files are not read twice.
 const PLAN_KEEP_RESULTS = PLAN_MAX_STEPS;
 const SUBMIT_TOOL = PLAN_TOOLS.filter((tool) => tool.name === "submit_plan");

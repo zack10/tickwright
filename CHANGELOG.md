@@ -27,6 +27,9 @@ Prompt files keep their own versions (`src/prompts/execution/*.vN.md`).
 
 ### Fixed
 
+- **Plans and reviews no longer run out of room to read your code.** Each had a small fixed token limit, so a project with long instructions got only one or two reading steps, and a large ticket could end in an empty plan. Both now use up to half of what the run has left. Plans and reviews of large projects can therefore cost more than before.
+- **Every requirement of a long ticket is kept.** Only the first 20 reached the plan and the review, and nothing said so.
+- **An empty plan is no longer sent to you for approval.** Tickwright writes the plan again instead.
 - **A change is no longer sent back again and again over missing tests.** When the reviewer finds nothing wrong except a missing test, the agent writes it once. If the next review again asks only for tests, the change comes to you with the gap named, instead of using another attempt. Anything the reviewer says about the code is still sent back as before.
 - **Plans no longer ask for a test of your documentation.** A ticket that asks for documentation gets it listed as a file to change, not as an example that needs a test; the reviewer still checks that it was written.
 - **Runs should need fewer steps.** The agent is told to make independent reads, searches and edits together in one step, since every step sends the whole conversation to the model again. Results of the latest step are always shown to it in full.

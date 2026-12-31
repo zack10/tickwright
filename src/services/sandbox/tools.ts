@@ -1441,7 +1441,8 @@ const dependencyProblem = (ctx: ToolContext, change: DependencyChange, index: nu
 /**
  * A plan maps every stated requirement to one of its examples or questions.
  * Each refusal still carries the plan, with the gaps added as questions, so a
- * planner that runs out of steps leaves them for the person to see.
+ * planner that runs out of steps leaves them for the person to see. A plan
+ * with nothing in it carries none: the plan step tries again instead.
  */
 const submitPlan = (ctx: ToolContext, args: z.infer<typeof ARGS.submit_plan>): ToolOutcome => {
   const { requirements: mapping, ...plan } = args;
@@ -1459,6 +1460,9 @@ const submitPlan = (ctx: ToolContext, args: z.infer<typeof ARGS.submit_plan>): T
     );
   const stated = ctx.requirements?.list ?? [];
   const gaps = stated.map((requirement, index) => ({ requirement, number: index + 1 })).filter(({ number }) => !covered(number));
+  // 4bb66909: a plan whose summary was "placeholder" went to the person after two refusals.
+  if (stated.length && gaps.length === stated.length && !plan.filesToEdit.length && !plan.questions.length && !plan.decisions.length)
+    return failed("Plan not submitted: it names no file to change, asks nothing and covers none of the ticket's requirements. Read the code the ticket is about, then give the whole plan.");
   // A permission to change a test must name a real line of a real test, or it is not shown to the person.
   const wrong = plan.testsToChange.filter((change) => !existingTestLine(ctx, change));
   const max = ctx.limits?.maxTestChangeLines ?? DEFAULT_MAX_TEST_CHANGE_LINES;

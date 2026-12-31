@@ -27,7 +27,7 @@ import {
 } from "./agentCalls";
 import type { CallModel, ReasoningEffortConfig } from "./agentCalls";
 import { ANSWER_FINDING_TOOL, COMPARE_VERSIONS_TOOL, Cases, RecordedTests, RequestedTest, ReviewVerdict, SANDBOX_TOOLS, agentTestCheck, describeBehaviour, describeCases, describeLocation, describeReproduction, otherTestCommands, touchesFinding } from "../sandbox/tools";
-import { REVIEW_MAX_TOKENS, reviewOutcome, runReviewer } from "./reviewer";
+import { REVIEW_LEAST_TOKENS, reviewOutcome, runReviewer } from "./reviewer";
 import { describeFailedCheck, keepFailedCheck } from "./failedCheck";
 import { proveRecordedTests, recordedChecks } from "./recordedTests";
 import {
@@ -95,7 +95,7 @@ import {
   discoveryFiles,
   hashProposal,
 } from "../toolchain/discovery";
-import { AgentStep, AgentStopReason, attemptAllowance, describeAttempt, runAgentLoop } from "./agentLoop";
+import { AgentStep, AgentStopReason, attemptAllowance, describeAttempt, readingAllowance, runAgentLoop } from "./agentLoop";
 import { addedLegalLines, describeForApprover, reviewDiffSafety } from "./diffReview";
 import { secretValuesOfExecution, setupSecretsOf, testSecretsOf } from "../setupSecrets";
 import { ensureDiskSpace } from "../environmentSweep";
@@ -1552,7 +1552,7 @@ const reviewWithTools = async (
   const review = await runReviewer(ctx, prompt, {
     generate: (request) => askAgentWithTools(state, request, prompt.version),
     recorder: prismaToolCallRecorder(attemptId),
-    maxTokens: Math.min(REVIEW_MAX_TOKENS, Math.max(0, state.maxTokens - (await executionTokensUsed(state)))),
+    maxTokens: readingAllowance(Math.max(0, state.maxTokens - (await executionTokensUsed(state))), REVIEW_LEAST_TOKENS),
     deadline: state.deadline,
     onStep: (step) =>
       graphEvent(state.executionId, "GRAPH_REVIEW_STEP", {

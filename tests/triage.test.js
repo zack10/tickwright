@@ -1,13 +1,18 @@
 const assert = require("node:assert/strict");
 const test = require("node:test");
 
-const { describeApprovedPlan, describeRevisions, numberedRequirements, planFromReply, requireExamples, storedPlan, triageDecision } = require("../dist/services/agentGraph/planning");
+const { describeApprovedPlan, describeRevisions, numberedRequirements, planFromReply, requireExamples, requirementsFromReply, storedPlan, triageDecision } = require("../dist/services/agentGraph/planning");
 
 test("triage only declines on an explicit decline", () => {
   assert.deepEqual(triageDecision({ decision: "decline", reason: "needs a key" }), { decision: "decline", reason: "needs a key" });
   assert.equal(triageDecision({ decision: "proceed", reason: "ok" }).decision, "proceed");
   assert.equal(triageDecision({ decision: "ask" }).decision, "proceed", "the plan carries questions now");
   assert.equal(triageDecision({}).decision, "proceed", "an unclear reply proceeds");
+});
+
+test("every requirement of a long ticket is kept", () => {
+  const requirements = Array.from({ length: 30 }, (_, index) => `requirement ${index + 1}`);
+  assert.deepEqual(requirementsFromReply(JSON.stringify({ requirements })), requirements);
 });
 
 test("a plan keeps what the model wrote and invents nothing", () => {

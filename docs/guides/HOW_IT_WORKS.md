@@ -312,7 +312,7 @@ An agent can set a model and a reasoning effort for each kind of call, keyed by 
 
 Every model call, from either pipeline, is recorded in the `LlmUsage` table with its tokens (input, of which read from the provider's cache, and output, of which reasoning) and what it was for (`plan.v3`, `agent.v6`, `task`, ...). `GET /api/executions/:id` returns them per model as `usage`. Two limits are checked before each call:
 
-- **Per execution:** `budget.maxTokens` on the execution (set from the repository's `executionPolicy.maxRunTokens`, or `EXECUTION_MAX_TOKENS` when it is omitted, default 200,000) covers all of its calls: plan, loop, review and failure analysis. The value is snapshotted at creation; retries and follow-up executions take the repository's current setting when they are created.
+- **Per execution:** `budget.maxTokens` on the execution (set from the repository's `executionPolicy.maxRunTokens`, or `EXECUTION_MAX_TOKENS` when it is omitted, default 200,000) covers all of its calls: plan, loop, review and failure analysis. The value is snapshotted at creation; retries and follow-up executions take the repository's current setting when they are created. A plan and a review each end after at most 15 model calls and may use up to half of the tokens the run has left, so long project instructions do not cut their reading short.
 - **Per day, across everything:** `LLM_DAILY_TOKEN_LIMIT` (default 2,000,000 per UTC day, `0` to switch off). Once reached, new calls fail with a `TokenLimitError` that is not retried, and the execution fails with the reason. `GET /api/llm/usage/today` returns `{ used, limit, resetsAt }`.
 
 A call that has started always finishes, so a limit can be passed by one call.

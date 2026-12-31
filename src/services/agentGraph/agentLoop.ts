@@ -159,6 +159,13 @@ export const compactMessages = (
 export const attemptAllowance = (left: number, attemptNumber: number, maxAttempts: number, share: number) =>
   attemptNumber >= maxAttempts ? left : Math.floor(left * share);
 
+/**
+ * What a plan or a review may spend of the run's tokens that are left: half, or `least` when half is less. Its steps
+ * end it, never a fixed number of tokens: every step sends the project's instructions again, so a fixed 80,000 left a
+ * planner two steps to read in and it submitted an empty plan (4bb66909, row 141).
+ */
+export const readingAllowance = (left: number, least: number) => Math.max(Math.min(least, left), Math.floor(left / 2));
+
 const MAX_LOG_CHARS = 8000;
 const LOG_TEXT_CHARS = 300;
 const LOG_INPUT_CHARS = 200;

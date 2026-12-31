@@ -5,7 +5,9 @@ const path = require("node:path");
 const test = require("node:test");
 
 const { PLAN_TOOLS, REVIEW_TOOLS, SANDBOX_TOOLS, agentTestCheck, describeReproduction, executeTool } = require("../dist/services/sandbox/tools");
-const { runPlanner } = require("../dist/services/agentGraph/planner");
+const { PLAN_LEAST_TOKENS, runPlanner } = require("../dist/services/agentGraph/planner");
+const { REVIEW_LEAST_TOKENS, runReviewer } = require("../dist/services/agentGraph/reviewer");
+const { readingAllowance } = require("../dist/services/agentGraph/agentLoop");
 const { json, runRecordedTool } = require("../dist/services/sandbox/toolRunner");
 const { fsRepoFiles, isTestFile, resolveToolchain } = require("../dist/services/toolchain");
 
@@ -795,13 +797,58 @@ test("submit_plan is refused until every stated requirement maps to an example o
   assert.equal(mapped.plan.requirements, undefined, "the mapping is not part of the stored plan");
   assert.deepEqual(mapped.plan.questions, ["P2003 is a foreign-key error: should it really be 400?"]);
 
-  await submit(plan);
-  const given = await submit(plan);
+  await submit({ ...plan, filesToEdit: ["src/errors"] });
+  const given = await submit({ ...plan, filesToEdit: ["src/errors"] });
   assert.equal(given.status, "COMPLETED", "after two refusals the plan goes to the person");
   assert.equal(given.plan.questions.length, 3, "with every gap as a question");
 
   const none = workspace(t).ctx;
   assert.equal((await executeTool(none, "submit_plan", plan, PLAN_TOOLS)).status, "COMPLETED", "a ticket with no stated requirement is not gated");
+});
+
+// 4bb66909: long project instructions made each step 20,000 to 33,000 tokens, so fixed caps of 80,000 and 40,000 left a plan two reading steps and a review one (row 141).
+test("a plan and a review can read for all their steps when long instructions make each step large", async (t) => {
+  const { ctx } = workspace(t);
+  const prompt = { version: "v1", system: "s", user: "u" };
+  const deadline = Date.now() + 60_000;
+  const model = (last) => {
+    const offered = [];
+    const generate = async (request) => {
+      offered.push(request.tools.map((tool) => tool.name));
+      const [name, args] = offered.length < 14 ? ["search_code", { query: `word${offered.length}` }] : last;
+      const toolCalls = [{ id: `c${offered.length}`, name, arguments: args }];
+      return { message: { role: "assistant", content: "", toolCalls }, text: "", toolCalls, stopReason: "tool_use", usage: { inputTokens: 33_000, outputTokens: 200 } };
+    };
+    return { generate, offered };
+  };
+
+  const planner = model(["submit_plan", { summary: "Make limits inclusive.", expectedBehaviour: ["given 1 kg, now 2; after 1"], risk: "low" }]);
+  const plan = await runPlanner(ctx, prompt, { generate: planner.generate, maxTokens: readingAllowance(5_000_000, PLAN_LEAST_TOKENS), deadline });
+  assert.equal(plan.summary, "Make limits inclusive.");
+  assert.ok(planner.offered.every((names) => names.includes("read_file")), "never told to submit before it has read");
+
+  const reviewer = model(["verdict", { ...YES_TO_EVERY_CHECK, issues: [], summary: "s" }]);
+  const recorder = { create: async () => "id", update: async () => {} };
+  const review = await runReviewer(ctx, prompt, { generate: reviewer.generate, recorder, maxTokens: readingAllowance(2_000_000, REVIEW_LEAST_TOKENS), deadline });
+  assert.equal(review.approved, true);
+  assert.ok(reviewer.offered.every((names) => names.includes("read_file")), "never told to decide before it has read");
+});
+
+test("a plan with no file, no question and no requirement covered never reaches the person", async (t) => {
+  const { ctx } = workspace(t, { requirements: { list: ["show the limits", "save the limits"], refusals: 0 } });
+  const empty = { summary: "placeholder", expectedBehaviour: ["given a card, now no section; after a section"], risk: "low" };
+  for (let time = 0; time < 4; time++) {
+    const refused = await executeTool(ctx, "submit_plan", empty, PLAN_TOOLS);
+    assert.equal(refused.status, "FAILED");
+    assert.equal(refused.plan, undefined, "nothing to fall back on");
+    assert.match(refused.output, /names no file to change/);
+  }
+  const generate = async () => {
+    const toolCalls = [{ id: "c", name: "submit_plan", arguments: empty }];
+    return { message: { role: "assistant", content: "", toolCalls }, text: "", toolCalls, stopReason: "tool_use", usage: { inputTokens: 10, outputTokens: 1 } };
+  };
+  await assert.rejects(runPlanner(ctx, { version: "v1", system: "s", user: "u" }, { generate, maxTokens: 10_000, deadline: Date.now() + 60_000 }), { name: "PlanNotWrittenError" }, "the plan step tries again");
+  assert.equal((await executeTool(ctx, "submit_plan", { ...empty, questions: ["Which limits?"] }, PLAN_TOOLS)).plan.questions[0], "Which limits?", "a question is something to show");
 });
 
 // c622e020: "document the setting" had to have an example, and the reviewer then asked for a test of the documentation (row 140).

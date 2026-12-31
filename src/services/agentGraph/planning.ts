@@ -21,7 +21,8 @@ import {
 } from "../toolchain";
 import { cloneWorkspace, removeWorkspace, trackedFiles, workspacePath } from "../workspaceService";
 import { CallContext, askAgent, askAgentWithTools, executionTokensUsed, graphEvent, parseJsonRecord, resolveAgentCalls } from "./agentCalls";
-import { PLAN_MAX_TOKENS, PlanNotWrittenError, runPlanner } from "./planner";
+import { readingAllowance } from "./agentLoop";
+import { PLAN_LEAST_TOKENS, PlanNotWrittenError, runPlanner } from "./planner";
 import { collectRepoContext, instructionsOf } from "./repoContext";
 import { dependenciesForPlanner } from "./dependencies";
 import { DependencyChange, RepositoryPolicy, TestLineChange, dependencyChangesOf, installCommand, lockedPaths, opensToPlan, testChangesOf } from "./repoPolicy";
@@ -57,7 +58,6 @@ export interface AgentPlan {
   taskTypeReason: string;
 }
 
-const MAX_REQUIREMENTS = 20;
 const MAX_TYPE_REASON_CHARS = 300;
 
 const strings = (value: unknown) =>
@@ -266,7 +266,7 @@ export const planExecution = async (executionId: string): Promise<PlanningOutcom
     const reply = withTools
       ? (await runPlanner(tools, prompt, {
           generate: (request) => askAgentWithTools(ctx, request, prompt.version),
-          maxTokens: Math.min(PLAN_MAX_TOKENS, Math.max(0, ctx.maxTokens - (await executionTokensUsed(ctx)))),
+          maxTokens: readingAllowance(Math.max(0, ctx.maxTokens - (await executionTokensUsed(ctx))), PLAN_LEAST_TOKENS),
           deadline: Date.now() + config.executionMaxDurationSeconds * 1000,
           onStep: (step) =>
             graphEvent(executionId, "PLAN_STEP", {
@@ -319,10 +319,13 @@ export const planExecution = async (executionId: string): Promise<PlanningOutcom
   }
 };
 
+/** All of them: a cut at 20 dropped 10 of 4bb66909's 30, and neither the planner, the reviewer nor the person was told. */
+export const requirementsFromReply = (reply: string) => strings(parseJsonRecord(reply).requirements);
+
 /** A separate call, so the list comes from the ticket alone and not from a plan already written. */
 const listRequirements = async (ctx: CallContext, ticket: string) => {
   const prompt = renderExecutionPrompt("requirements", { ticket });
-  const requirements = strings(parseJsonRecord(await askAgent(ctx, prompt)).requirements).slice(0, MAX_REQUIREMENTS);
+  const requirements = requirementsFromReply(await askAgent(ctx, prompt));
   await graphEvent(ctx.executionId, "PLAN_REQUIREMENTS_LISTED", { requirements, promptVersion: prompt.version });
   return requirements;
 };

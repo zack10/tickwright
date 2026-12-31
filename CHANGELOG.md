@@ -15,6 +15,7 @@ Prompt files keep their own versions (`src/prompts/execution/*.vN.md`).
 
 ### Added
 
+- **See and change a repository's run limits on the Repositories page.** Each repository shows how long a run may take, the agent's steps per attempt, the tokens per run, the files one change may touch and how much of the project's instructions is read, and whether each is the default or its own. "Change limits" sets them; an empty field goes back to the default, and no other setting of the repository changes.
 - **Repositories can set their own execution token limit.** Add `executionPolicy.maxRunTokens` (200,000–50,000,000) through the repository API; repositories that omit it continue to use the server limit.
 - **A ticket can now add, remove or upgrade a dependency.** The plan lists the exact lines to change in the project's dependency files, and you approve them with the plan. Tickwright then writes and installs them itself before the agent starts, runs the checks again, and tells the agent what the new versions broke. The change you approve afterwards names those lines and what the install changed. The agent still cannot edit these files. If the install fails, the run stops and shows why. It needs `toolchain.dependencyFiles`; when your setup command does not refresh the lockfile (as `npm ci` does not), also set the new `toolchain.updateDependencies`.
 - **A repository can name its dependency files, and the agent may not change them.** The environment you approve for a new repository now proposes them, and `toolchain.dependencyFiles` sets them for one you already have. When nothing names them, the change says so before you approve it.
@@ -27,6 +28,7 @@ Prompt files keep their own versions (`src/prompts/execution/*.vN.md`).
 
 ### Fixed
 
+- **File names in Trello comments are no longer links.** Trello turned names such as CHANGELOG.md into links to unrelated websites. Tickwright now writes file names as code, so they stay text. Comments already posted do not change.
 - **Plans and reviews no longer run out of room to read your code.** Each had a small fixed token limit, so a project with long instructions got only one or two reading steps, and a large ticket could end in an empty plan. Both now use up to half of what the run has left. Plans and reviews of large projects can therefore cost more than before.
 - **Every requirement of a long ticket is kept.** Only the first 20 reached the plan and the review, and nothing said so.
 - **An empty plan is no longer sent to you for approval.** Tickwright writes the plan again instead.

@@ -26,7 +26,7 @@ import { sealSetupSecrets, sealTestSecrets } from "../services/setupSecrets";
 import { setupStatus } from "../services/setupStatus";
 import { modelSetting, modelsFor, saveModel } from "../services/modelSetup";
 import { connectRepository, githubSetup, saveGithubApp } from "../services/githubSetup";
-import { repositoryPeople, repositoryViews, saveReviewers } from "../services/repositoryView";
+import { repositoryPeople, repositoryViews, saveReviewers, saveRunLimits } from "../services/repositoryView";
 import { checkTickets, editTickets, removeTickets, retireDuplicates, saveTickets, ticketFields, ticketSetup } from "../services/ticketSetup";
 import {
   openIntegrationConfig,
@@ -197,6 +197,10 @@ export const listSetupRepositoryPeople = asyncHandler(async (req: Request, res: 
 
 export const saveSetupReviewers = asyncHandler(async (req: Request, res: Response) => {
   res.json(await saveReviewers(req.body));
+});
+
+export const saveSetupLimits = asyncHandler(async (req: Request, res: Response) => {
+  res.json(await saveRunLimits(req.body));
 });
 
 export const listRepositories = asyncHandler(

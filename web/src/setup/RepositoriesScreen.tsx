@@ -1,7 +1,7 @@
 import { FormEvent, useEffect, useState } from "react";
 import { send, useRead } from "../shared/api";
 import { People, Person } from "./People";
-import { Repository, stateOf } from "./repositories";
+import { LIMITS, Repository, readLimit, shownLimit, stateOf } from "./repositories";
 
 /** What would be approved, in full: these commands run in every later run of the repository. */
 const Proposal = ({ environment }: { environment: NonNullable<Repository["environment"]> }) => (
@@ -83,10 +83,78 @@ const FeedbackForm = ({ repository, onSaved, onCancel }: { repository: Repositor
   );
 };
 
+const Limits = ({ repository }: { repository: Repository }) => (
+  <dl>
+    {LIMITS.map((kind) => {
+      const { own, standard } = repository.limits[kind.name];
+      return (
+        <div key={kind.name}>
+          <dt>{kind.label}</dt>
+          <dd>{shownLimit(kind, own ?? standard)} {kind.unit}</dd>
+          <span className={own === null ? "chip" : "chip accent"}>{own === null ? "default" : "set here"}</span>
+        </div>
+      );
+    })}
+  </dl>
+);
+
+const LimitsForm = ({ repository, onSaved, onCancel }: { repository: Repository; onSaved: () => void; onCancel: () => void }) => {
+  const [texts, setTexts] = useState<Record<string, string>>(() =>
+    Object.fromEntries(LIMITS.map((kind) => {
+      const { own } = repository.limits[kind.name];
+      return [kind.name, own === null ? "" : shownLimit(kind, own)];
+    })),
+  );
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const fields = LIMITS.map((kind) => ({ kind, limit: repository.limits[kind.name], text: texts[kind.name], ...readLimit(kind, repository.limits[kind.name], texts[kind.name]) }));
+  const set = (name: string, text: string) => setTexts((current) => ({ ...current, [name]: text }));
+
+  const save = async (event: FormEvent) => {
+    event.preventDefault();
+    setBusy(true);
+    setError("");
+    try {
+      // An empty field is undefined, so it is not sent and goes back to the default.
+      await send("/api/setup/repositories/limits", { repositoryId: repository.id, ...Object.fromEntries(fields.map(({ kind, value }) => [kind.name, value])) });
+      onSaved();
+    } catch (failure) {
+      setError((failure as Error).message);
+      setBusy(false);
+    }
+  };
+
+  return (
+    <form className="saved" aria-label={`Run limits of ${repository.name}`} onSubmit={save}>
+      <strong>Run limits</strong>
+      <div className="limitfields">
+        {fields.map(({ kind, limit, text, error: wrong }) => {
+          const id = `limit-${repository.id}-${kind.name}`;
+          return (
+            <div key={kind.name} className="field">
+              <label htmlFor={id}>{kind.field}</label>
+              <input id={id} type="text" inputMode={kind.tenths ? "decimal" : "numeric"} autoComplete="off" placeholder={shownLimit(kind, limit.standard)} aria-invalid={!!wrong} aria-describedby={`${id}-help`} value={text} onChange={(event) => set(kind.name, event.target.value)} />
+              <p id={`${id}-help`} className={wrong ? "wrong" : "muted"}>{wrong ?? `${text.trim() ? "From" : "Uses the default. You can set"} ${shownLimit(kind, limit.min)} to ${shownLimit(kind, limit.max)}.`}</p>
+              {text !== "" && <button type="button" className="textlink" onClick={() => { set(kind.name, ""); document.getElementById(id)?.focus(); }}>Use the default ({shownLimit(kind, limit.standard)})</button>}
+            </div>
+          );
+        })}
+      </div>
+      <p className="muted">New limits apply to runs that start after you save them. The changed files limit also counts for a run already making its change.</p>
+      {error && <p role="alert" className="notice danger">{error}</p>}
+      <div className="choices">
+        <button type="submit" className="action primary" disabled={busy || fields.some((field) => field.error)}>Save</button>
+        <button type="button" className="action" onClick={onCancel}>Cancel</button>
+      </div>
+    </form>
+  );
+};
+
 export const RepositoriesScreen = () => {
   const [version, setVersion] = useState(0);
   const [open, setOpen] = useState("");
   const [editing, setEditing] = useState("");
+  const [limiting, setLimiting] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const read = useRead<Repository[]>("/api/setup/repositories", null, version);
@@ -140,6 +208,15 @@ export const RepositoriesScreen = () => {
                 <strong>Pull request feedback</strong>
                 <Feedback repository={repository} />
                 <button type="button" className="action" onClick={() => setEditing(repository.id)}>Change who is listed</button>
+              </div>
+            )}
+            {limiting === repository.id ? (
+              <LimitsForm repository={repository} onCancel={() => setLimiting("")} onSaved={() => { setLimiting(""); setVersion((current) => current + 1); }} />
+            ) : (
+              <div className="saved">
+                <strong>Run limits</strong>
+                <Limits repository={repository} />
+                <button type="button" className="action" onClick={() => setLimiting(repository.id)}>Change limits</button>
               </div>
             )}
             {repository.environment &&

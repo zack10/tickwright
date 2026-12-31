@@ -230,3 +230,21 @@ test("only GitHub issues are closed by a merge, through a line naming the issue'
   assert.equal(github.githubIssuesAdapter.closing.line("acme/shop#7"), "Closes acme/shop#7");
   assert.equal(trelloAdapter.closing, undefined);
 });
+
+test("a Trello comment shows file names as text, since Trello links names that end like a web address", async (t) => {
+  const axios = require("axios");
+  const post = axios.post;
+  t.after(() => (axios.post = post));
+  let sent;
+  axios.post = async (_url, _body, { params }) => (sent = params.text);
+  const posted = async (text) => (await trelloAdapter.comment({ apiKey: "k", token: "t", boardId: "b", eligibleLabel: "l", eligibleLists: ["r"], repositoryId: "11111111-1111-4111-8111-111111111111" }, "c", text), sent);
+  assert.equal(await posted("**Changed:** CHANGELOG.md, .github/workflows/ci.yml, web/src/*.test.ts."), "**Changed:** `CHANGELOG.md`, `.github/workflows/ci.yml`, `web/src/*.test.ts`.");
+  assert.equal(await posted("**README.md** (docs/a.md)"), "**`README.md`** (`docs/a.md`)");
+  for (const same of [
+    "Reply `/approve` to go ahead. — Tickwright",
+    "`README.md` is code already\n```\nREADME.md\n```",
+    "Pull request: https://github.com/acme/shop/pull/7 and [notes](https://acme.dev/README.md)",
+    "e.g. 2.5 million, v1.2.3, and/or",
+  ])
+    assert.equal(await posted(same), same);
+});

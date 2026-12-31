@@ -17,6 +17,17 @@ const trelloConfigSchema = z.object({
   repositoryId: z.string().uuid(),
 });
 type TrelloConfig = z.infer<typeof trelloConfigSchema>;
+/**
+ * Trello turns a file name that ends like a web address (CHANGELOG.md) into a link to a stranger's site, so file
+ * names go out as code. Code and real links are left as they are; no list of file types, since any may be an address.
+ */
+export const fileNamesAsCode = (text: string) =>
+  text.replace(/```[\s\S]*?```|`[^`\n]*`|[^\s`]+/g, (part) =>
+    part.startsWith("`") || part.includes("://")
+      ? part
+      : part.replace(/(?<![\w@./\\-])(?:[\w@./\\-]|(?<=\/)\*{1,2})*\w\.[A-Za-z]\w+(?:[\w@/\\-]*[\w/])?/g, "`$&`"),
+  );
+
 export interface TrelloCard {
   id: string;
   name: string;
@@ -221,7 +232,7 @@ export const trelloAdapter: IssueTrackerAdapter = {
       `https://api.trello.com/1/cards/${encodeURIComponent(cardId)}/actions/comments`,
       null,
       {
-        params: { key: config.apiKey, token: config.token, text },
+        params: { key: config.apiKey, token: config.token, text: fileNamesAsCode(text) },
         timeout: 15000,
       },
     );

@@ -24,7 +24,7 @@ const setup = (completedWorkItems, { seenAt = new Date(0), policy = null, after 
   lastComments = comments;
   prisma.integrationConnection = {
     findUniqueOrThrow: async () => ({ id: "c", type: "TRELLO", projectId: "p", encryptedConfig: sealIntegrationConfig({ repositoryId: "repo" }) }),
-    findFirst: async () => ({ encryptedConfig: sealIntegrationConfig({}) }),
+    findMany: async () => [{ encryptedConfig: sealIntegrationConfig({}) }],
     update: async () => ({}),
   };
   // The root whose PR opened: planned from `after.planned` (default: the card's text), told of `after.told`, closed when `after.closed`.

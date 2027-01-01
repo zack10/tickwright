@@ -28,7 +28,7 @@ const notifyTracker = async (executionId: string, text: string) => {
       include: { workItem: true },
     });
     if (execution)
-      await commentOnWorkItem(execution.projectId, execution.workItem, text);
+      await commentOnWorkItem(execution.repositoryId, execution.workItem, text);
   } catch (error) {
     console.error(
       `Tracker notification failed for execution ${executionId}: ${describeError(error)}`,

@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { IntegrationType } from '@prisma/client';
 import { z } from 'zod';
-import { approve, cancel, retry, createIntegration, createPlan, createRepository, getExecution, updateRepository, approveEnvironment, getDiff, getToolCalls, getWorkItem,listExecutions, listIntegrations, listRepositories, listTickets, getSetupStatus, getSetupModel, listSetupModels, saveSetupModel, saveSetupProject, addSetupProject, removeSetupProject, getSetupGithub, saveSetupGithubApp, connectSetupRepository, getSetupTickets, listSetupTicketFields, saveSetupTickets, checkSetupTickets, removeSetupTickets, editSetupTickets, getSetupRepositories, listSetupRepositoryPeople, saveSetupReviewers, saveSetupLimits, listWorkItems, startExecution, syncIntegration, updateIntegration } from '../controllers/executionController';
+import { approve, cancel, retry, createIntegration, createPlan, createRepository, getExecution, updateRepository, approveEnvironment, getDiff, getToolCalls, getWorkItem,listExecutions, listIntegrations, listRepositories, listTickets, getSetupStatus, getSetupModel, listSetupModels, saveSetupModel, saveSetupProject, addSetupProject, removeSetupProject, getSetupGithub, saveSetupGithubApp, connectSetupRepository, getSetupTickets, listSetupTicketFields, saveSetupTickets, checkSetupTickets, removeSetupTickets, editSetupTickets, getSetupRepositories, listSetupRepositoryPeople, saveSetupReviewers, moveSetupRepository, saveSetupLimits, listWorkItems, startExecution, syncIntegration, updateIntegration } from '../controllers/executionController';
 import { validate } from '../middleware/validate';
 import { TOOL_OUTPUT_CEILINGS } from '../services/sandbox/tools';
 import { verificationConfigSchema } from '../services/toolchain';
@@ -52,6 +52,7 @@ router.post('/setup/github/repository', validate(z.object({ body: z.object({ ins
 const ticketAnswers = { source: z.nativeEnum(IntegrationType), repositoryId: uuid, values: z.record(z.union([z.string().max(500), z.array(z.string().max(200)).max(20)])), replaces: uuid.optional() };
 router.get('/setup/repositories', getSetupRepositories);
 router.post('/setup/repositories/people', validate(z.object({ body: z.object({ repositoryId: uuid }).strict() })), listSetupRepositoryPeople);
+router.post('/setup/repositories/move', validate(z.object({ body: z.object({ repositoryId: uuid, projectId: uuid }).strict() })), moveSetupRepository);
 router.post('/setup/repositories/reviewers', validate(z.object({ body: z.object({ repositoryId: uuid, reviewers: reviewersSchema, reviewBots: reviewersSchema }).strict() })), saveSetupReviewers);
 // Only the five limits the page shows; one left out goes back to the default.
 export const runLimitsSchema = z.object({ repositoryId: uuid, maxRunSeconds: runLimit('maxRunSeconds').optional(), maxAgentSteps: runLimit('maxAgentSteps').optional(), maxRunTokens: runLimit('maxRunTokens').optional(), maxChangedFiles: runLimit('maxChangedFiles').optional(), maxInstructionChars: runLimit('maxInstructionChars').optional() }).strict();

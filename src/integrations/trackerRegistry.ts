@@ -28,12 +28,18 @@ export const trackerIntegrationTypes = (): IntegrationType[] => [
   ...byType.keys(),
 ];
 
-/** The tracker of a work item with its connection's decrypted config, or undefined when the project has none enabled. */
-export const trackerFor = async (projectId: string, system: ExternalSystem) => {
+/**
+ * The tracker of a repository's tickets with its connection's decrypted config, or undefined when its project has none enabled.
+ * Found by the repository and not by a run's project: a repository that moved took its ticket source with it.
+ */
+export const trackerFor = async (repositoryId: string, system: ExternalSystem) => {
   const adapter = getTrackerAdapterForSystem(system);
   if (!adapter) return;
-  const connection = await prisma.integrationConnection.findFirst({
-    where: { projectId, type: adapter.type, enabled: true },
+  const connections = await prisma.integrationConnection.findMany({
+    where: { type: adapter.type, enabled: true, project: { repositories: { some: { id: repositoryId } } } },
   });
-  return connection ? { adapter, config: openIntegrationConfig(connection.encryptedConfig) } : undefined;
+  const configs = connections.map((connection) => openIntegrationConfig(connection.encryptedConfig));
+  // Its own before another repository's of the project, whose token may not reach this ticket.
+  const config = configs.find((item) => item.repositoryId === repositoryId) ?? configs[0];
+  return config && { adapter, config };
 };

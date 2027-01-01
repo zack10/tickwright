@@ -5,6 +5,7 @@ import prisma from "../db";
 import { AppError } from "../errors/AppError";
 import { decrypt, encrypt } from "../utils/crypto";
 import { describeError } from "../utils/safeError";
+import { ENDED } from "./executionService";
 import { LLMService } from "./llm/LLMService";
 import { getProviderRegistry } from "./llm/registry";
 import { HOLDS, isEmpty, projectMonths, startOfUtcMonth } from "./projectAllowance";
@@ -34,7 +35,7 @@ const storedKey = (agent: { config: unknown } | undefined) => (agent?.config as 
 export const modelSetting = async () => {
   // Each project keeps its own agent. The newest first: one just made has neither a model nor a repository yet.
   const projects = await prisma.project.findMany({
-    include: { ...HOLDS, agents: true, repositories: { select: { id: true, owner: true, name: true }, orderBy: { name: "asc" } } },
+    include: { ...HOLDS, agents: true, repositories: { select: { id: true, owner: true, name: true, _count: { select: { executions: { where: { status: { notIn: ENDED } } } } } }, orderBy: { name: "asc" } } },
     orderBy: { createdAt: "desc" },
   });
   const { used, limit, resetsAt } = await llm.usageToday();
@@ -45,7 +46,7 @@ export const modelSetting = async () => {
       id,
       name,
       empty: isEmpty({ _count }),
-      repositories: repositories.map((repository) => ({ name: `${repository.owner}/${repository.name}`, ...(months.get(id)?.repositories.get(repository.id) ?? { tokens: 0, runs: 0 }) })),
+      repositories: repositories.map((repository) => ({ id: repository.id, busy: repository._count.executions > 0, name: `${repository.owner}/${repository.name}`, ...(months.get(id)?.repositories.get(repository.id) ?? { tokens: 0, runs: 0 }) })),
       provider: agent?.provider ?? null,
       model: agent?.model ?? null,
       hasKey: Boolean(storedKey(agent)),

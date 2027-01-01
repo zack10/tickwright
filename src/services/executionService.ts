@@ -32,7 +32,7 @@ const event = async (
   });
 };
 
-const ENDED: ExecutionStatus[] = ["COMPLETED", "BLOCKED", "FAILED", "CANCELED"];
+export const ENDED: ExecutionStatus[] = ["COMPLETED", "BLOCKED", "FAILED", "CANCELED"];
 
 /**
  * Ends an execution in any state that is not already final. A running step
@@ -95,12 +95,15 @@ const defaultBudget = () => ({
   maxTokens: config.executionMaxTokens,
 });
 
-const budgetForRepository = async (tx: Prisma.TransactionClient, repositoryId: string) => {
-  const repository = await tx.repository.findUnique({ where: { id: repositoryId }, select: { executionPolicy: true, project: { select: { monthlyTokens: true } } } });
+/** Where a new run of a repository belongs now, and its budget: the run it follows or the poll that found its ticket may know the project it was in before. */
+const placeOf = async (tx: Prisma.TransactionClient, { repositoryId, projectId }: { repositoryId: string; projectId: string }) => {
+  // A move to another project (repositoryMove.ts) waits for this run, or has ended and is read here.
+  await tx.$queryRaw`SELECT id FROM "Repository" WHERE id = ${repositoryId} FOR SHARE`;
+  const repository = await tx.repository.findUnique({ where: { id: repositoryId }, select: { projectId: true, executionPolicy: true, project: { select: { monthlyTokens: true } } } });
   const policy = (repository?.executionPolicy ?? {}) as { maxRunTokens?: unknown };
   // With a monthly allowance a run has no smaller limit of its own: only one that alone uses a whole month's tokens is stopped.
   const maxTokens = repository?.project?.monthlyTokens ?? (typeof policy.maxRunTokens === "number" ? policy.maxRunTokens : config.executionMaxTokens);
-  return { ...defaultBudget(), maxTokens };
+  return { projectId: repository?.projectId ?? projectId, budget: { ...defaultBudget(), maxTokens } };
 };
 
 /** The ticket an execution works on: its own copy, or the work item's for a row made before the copy existed. */
@@ -164,12 +167,11 @@ const startRoot = async (
 ) => {
   const execution = await tx.execution.create({
     data: {
-      projectId: input.projectId,
+      ...(await placeOf(tx, input)),
       workItemId: input.workItemId,
       repositoryId: input.repositoryId,
       idempotencyKey: input.idempotencyKey,
       correlationId: crypto.randomUUID(),
-      budget: await budgetForRepository(tx, input.repositoryId),
       ticketTitle: input.ticket.title,
       ticketDescription: input.ticket.description,
       taskType: input.taskType,
@@ -282,7 +284,7 @@ export const createFollowUpExecution = async (
     .$transaction(async (tx) => {
       const execution = await tx.execution.create({
         data: {
-          projectId: root.projectId,
+          ...(await placeOf(tx, root)),
           workItemId: root.workItemId,
           repositoryId: root.repositoryId,
           parentExecutionId: root.id,
@@ -296,7 +298,6 @@ export const createFollowUpExecution = async (
           branchName: root.branchName,
           idempotencyKey,
           correlationId: crypto.randomUUID(),
-          budget: await budgetForRepository(tx, root.repositoryId),
         },
       });
       const plan = await tx.plan.create({

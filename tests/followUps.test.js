@@ -326,7 +326,7 @@ test("each answered finding gets a reply in its own thread and one summary on th
     findMany: async (args) => (assert.deepEqual(args.where, { addressedByExecutionId: "round", fromBot: true, verdict: { not: null }, repliedAt: null }), replied.length ? [] : rows),
     updateMany: async (args) => void replied.push(...args.where.id.in),
   };
-  prisma.integrationConnection = { findFirst: async () => null };
+  prisma.integrationConnection = { findMany: async () => [] };
   t.after(() => Object.assign(prisma, real));
   const threads = [];
   const prComments = [];
@@ -357,7 +357,7 @@ test("a reply the code host refused stays unsent, so the next poll posts it, and
     findMany: async () => rows.filter((row) => !replied.includes(row.id)),
     updateMany: async (args) => void replied.push(...args.where.id.in),
   };
-  prisma.integrationConnection = { findFirst: async () => null };
+  prisma.integrationConnection = { findMany: async () => [] };
   t.after(() => Object.assign(prisma, real));
   let down = true;
   const prComments = [];

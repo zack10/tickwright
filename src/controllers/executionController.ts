@@ -27,6 +27,7 @@ import { sealSetupSecrets, sealTestSecrets } from "../services/setupSecrets";
 import { setupStatus } from "../services/setupStatus";
 import { modelSetting, modelsFor, saveModel } from "../services/modelSetup";
 import { connectRepository, githubSetup, saveGithubApp } from "../services/githubSetup";
+import { moveRepository } from "../services/repositoryMove";
 import { repositoryPeople, repositoryViews, saveReviewers, saveRunLimits } from "../services/repositoryView";
 import { checkTickets, editTickets, removeTickets, retireDuplicates, saveTickets, ticketFields, ticketSetup } from "../services/ticketSetup";
 import {
@@ -164,6 +165,11 @@ export const addSetupProject = asyncHandler(async (req: Request, res: Response) 
 
 export const removeSetupProject = asyncHandler(async (req: Request, res: Response) => {
   await removeProject(req.body.projectId);
+  res.json(await modelSetting());
+});
+
+export const moveSetupRepository = asyncHandler(async (req: Request, res: Response) => {
+  await moveRepository(req.body);
   res.json(await modelSetting());
 });
 
@@ -318,7 +324,7 @@ export const startExecution = asyncHandler(
       revisionHash: workItem.revisionHash ?? workItem.updatedAt.toISOString(),
       ticket: { title: workItem.title, description: workItem.description },
       // The same labels-to-type setting a poll would use.
-      taskType: taskTypeOf(workItem.labels, (await trackerFor(workItem.projectId ?? req.body.projectId, workItem.externalSystem))?.config.taskTypes),
+      taskType: taskTypeOf(workItem.labels, (await trackerFor(req.body.repositoryId, workItem.externalSystem))?.config.taskTypes),
     });
     // One live execution per ticket (row 96): its change is being built, so no second one starts.
     if (building) throw AppError.conflict(`Execution ${execution.id} of this work item is already making a change`);

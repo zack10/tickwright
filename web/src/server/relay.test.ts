@@ -69,6 +69,13 @@ describe("deciding an approval through the relay", () => {
     expect(seen.length).toBe(before);
   });
 
+  it("moves a repository by the two ids only", async () => {
+    expect((await post("/api/setup/repositories/move", JSON.stringify({ repositoryId: "r", projectId: "p" }))).status).toBe(200);
+    const before = seen.length;
+    expect((await post("/api/setup/repositories/move", JSON.stringify({ repositoryId: "r", projectId: "p", connectionId: "c" }))).status).toBe(400);
+    expect(seen.length).toBe(before);
+  });
+
   it("gives each GitHub change only its own fields", async () => {
     expect((await post("/api/setup/github/app", JSON.stringify({ code: "c" }))).status).toBe(200);
     expect((await post("/api/setup/github/repository", JSON.stringify({ installationId: "1", owner: "o", name: "n", projectId: "p" }))).status).toBe(200);

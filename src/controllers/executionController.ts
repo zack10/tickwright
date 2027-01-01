@@ -21,7 +21,7 @@ import { getTrackerAdapter, trackerFor } from "../integrations/trackerRegistry";
 import { taskTypeOf } from "../services/taskTypes";
 import { syncIntegrationConnection } from "../services/ingestionService";
 import { TicketGroup, ticketPage } from "../services/paging";
-import { saveProject, withHeld } from "../services/projectAllowance";
+import { addProject, removeProject, saveProject, withHeld } from "../services/projectAllowance";
 import { latestDiffOf, toolCallsOf, withOutcomes } from "../services/runView";
 import { sealSetupSecrets, sealTestSecrets } from "../services/setupSecrets";
 import { setupStatus } from "../services/setupStatus";
@@ -154,6 +154,16 @@ export const saveSetupModel = asyncHandler(async (req: Request, res: Response) =
 
 export const saveSetupProject = asyncHandler(async (req: Request, res: Response) => {
   await saveProject(req.body);
+  res.json(await modelSetting());
+});
+
+export const addSetupProject = asyncHandler(async (req: Request, res: Response) => {
+  await addProject(req.body.name);
+  res.json(await modelSetting());
+});
+
+export const removeSetupProject = asyncHandler(async (req: Request, res: Response) => {
+  await removeProject(req.body.projectId);
   res.json(await modelSetting());
 });
 

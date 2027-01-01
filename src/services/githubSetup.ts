@@ -6,7 +6,7 @@ import { appCredentials } from "../integrations/githubApp";
 import { appInfo, appManifest, convertManifestCode, installationRepositories } from "../integrations/githubAppSetup";
 import { describeError } from "../utils/safeError";
 import { sealIntegrationConfig } from "./integrationConfigService";
-import { createSetupProject, setupProject } from "./modelSetup";
+import { createSetupProject, projectFor } from "./modelSetup";
 
 const fromGithub = async <T>(work: () => Promise<T>, message: string) => {
   try {
@@ -44,13 +44,13 @@ export const saveGithubApp = async (input: { code: string } | { appId: string; p
   return githubSetup();
 };
 
-export const connectRepository = async ({ installationId, owner, name }: { installationId: string; owner: string; name: string }) => {
+export const connectRepository = async ({ installationId, owner, name, projectId }: { installationId: string; owner: string; name: string; projectId?: string }) => {
   // Only what GitHub itself lists for the app can be connected.
   const found = (await fromGithub(installationRepositories, "GitHub did not list the app's repositories.")).find(
     (item) => item.installationId === installationId && item.owner === owner && item.name === name,
   );
   if (!found) throw AppError.badRequest("The app has no access to that repository");
-  const project = (await setupProject()) ?? (await createSetupProject());
+  const project = (await projectFor(projectId)) ?? (await createSetupProject());
   if ((await connectedNames()).has(`${owner}/${name}`.toLowerCase())) return githubSetup();
   const connectionName = `GitHub ${installationId}`;
   const connection = await prisma.integrationConnection.upsert({

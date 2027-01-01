@@ -16,7 +16,8 @@ Prompt files keep their own versions (`src/prompts/execution/*.vN.md`).
 ### Added
 
 - **A project can have a monthly token allowance.** Instead of a limit on each run, all runs of a project share one total, for example 50 million tokens a month, so a large ticket is not stopped for being large. The Runs page always shows how much of it is used, in one card when several projects have an allowance, and the Cost page shows each repository's part. When it is used up, runs already going finish, new ones and approved plans wait, and they start by themselves on the 1st of the next month (UTC) or when you raise it. Without an allowance nothing changes: each run keeps its own limit.
-- **Projects can be renamed on the web page.**
+- **Projects can be made, renamed and deleted on the web page.** A new project gets its own model and tokens. Only a project without repositories and past runs can be deleted, so no cost history is lost.
+- **Choose the project when you connect a repository.** With more than one project, the page asks which one the repository joins and shows that project's model and tokens.
 
 ### Changed
 

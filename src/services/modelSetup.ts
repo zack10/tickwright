@@ -7,7 +7,7 @@ import { decrypt, encrypt } from "../utils/crypto";
 import { describeError } from "../utils/safeError";
 import { LLMService } from "./llm/LLMService";
 import { getProviderRegistry } from "./llm/registry";
-import { projectMonths, startOfUtcMonth } from "./projectAllowance";
+import { HOLDS, isEmpty, projectMonths, startOfUtcMonth } from "./projectAllowance";
 
 const SETUP_PROJECT_NAME = "default";
 /** The project the setup pages store into. */
@@ -21,7 +21,8 @@ type Config = Record<string, unknown>;
 // The agent's default mode calls tools, so a provider without them cannot run it.
 const usable = () => getProviderRegistry().list().filter((provider) => config.executionAgentMode !== "tool_loop" || provider.supportsTools);
 
-const projectFor = async (id?: string) => {
+/** The chosen project; with none chosen, the one the setup pages store into. */
+export const projectFor = async (id?: string) => {
   if (!id) return setupProject();
   const project = await prisma.project.findFirst({ where: { id }, include: { agents: true } });
   if (!project) throw AppError.notFound("Project not found");
@@ -31,19 +32,19 @@ const projectFor = async (id?: string) => {
 const storedKey = (agent: { config: unknown } | undefined) => (agent?.config as Config | null)?.apiKey as string | undefined;
 
 export const modelSetting = async () => {
-  // Each project keeps its own agent. One with neither a model nor a repository has nothing to run.
+  // Each project keeps its own agent. The newest first: one just made has neither a model nor a repository yet.
   const projects = await prisma.project.findMany({
-    where: { OR: [{ isSetup: true }, { agents: { some: {} } }, { repositories: { some: {} } }] },
-    include: { agents: true, repositories: { select: { id: true, owner: true, name: true }, orderBy: { name: "asc" } } },
-    orderBy: { createdAt: "asc" },
+    include: { ...HOLDS, agents: true, repositories: { select: { id: true, owner: true, name: true }, orderBy: { name: "asc" } } },
+    orderBy: { createdAt: "desc" },
   });
   const { used, limit, resetsAt } = await llm.usageToday();
   const months = await projectMonths(projects.map(({ id, agents: [agent] }) => ({ id, provider: agent?.provider, model: agent?.model })));
   return {
     providers: usable().map(({ key, label }) => ({ key, label })),
-    projects: projects.map(({ id, name, monthlyTokens, repositories, agents: [agent] }) => ({
+    projects: projects.map(({ id, name, monthlyTokens, repositories, agents: [agent], _count }) => ({
       id,
       name,
+      empty: isEmpty({ _count }),
       repositories: repositories.map((repository) => ({ name: `${repository.owner}/${repository.name}`, ...(months.get(id)?.repositories.get(repository.id) ?? { tokens: 0, runs: 0 }) })),
       provider: agent?.provider ?? null,
       model: agent?.model ?? null,

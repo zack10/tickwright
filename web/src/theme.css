@@ -564,6 +564,11 @@ main.narrow .month h2, main.narrow .project h2 { margin: 0; font-size: 16px; }
 .form label.option:has(:checked) { border-color: var(--accent); background: var(--accent-soft); }
 .form label.option input { flex: none; width: 18px; height: 18px; min-height: 0; margin: 2px 0 0; accent-color: var(--accent); }
 .form .preview { align-self: stretch; display: flex; flex-direction: column; gap: 8px; padding: 14px; border-radius: 14px; background: var(--raised); }
+.links { display: flex; gap: 20px; }
+.split.pagehead { margin-bottom: 16px; }
+.pagehead h1 { margin-bottom: 4px; }
+.pagehead p { margin: 0; }
+.pagehead + div + .card.form { margin-bottom: 16px; }
 .textlink { border: 0; background: none; padding: 4px 0; color: var(--accent-text); font-size: 13px; text-decoration: underline; }
 /* Too narrow for the columns: each row is a card, its first cell the title and every other one under its column's name. */
 @media (max-width: 800px) {

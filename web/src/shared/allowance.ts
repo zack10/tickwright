@@ -1,8 +1,12 @@
+import { compact } from "../cost/cost";
+
 /** A project as GET /api/setup/model lists it: its model (without the key), its repositories and its tokens this month. */
 export interface Project {
   /** Missing before the first model is saved on a new install, which makes the project. */
   id?: string;
   name: string;
+  /** No repositories and no past runs: it can be deleted. */
+  empty: boolean;
   repositories: Array<{ name: string; tokens: number; runs: number }>;
   provider: string | null;
   model: string | null;
@@ -28,6 +32,10 @@ export const fullness = (used: number, max: number) => {
   const percent = Math.floor((used / max) * 100);
   return { percent, bar: Math.min(100, percent), state: used >= max ? ("full" as const) : percent >= 80 ? ("near" as const) : ("normal" as const) };
 };
+
+/** What a project's next run can use, in words, for the choice of a project; `run` is a run's own limit. */
+export const tokensLeft = ({ monthlyTokens, month }: Project, run: number) =>
+  monthlyTokens ? `${compact(Math.max(0, monthlyTokens - month.tokens))} of ${compact(monthlyTokens)} left this month` : `each run up to ${compact(run)}`;
 
 /** The day a new month's tokens start; the month is UTC everywhere, so it is not turned into the reader's own time. */
 export const resetDay = (at: string) => new Date(at).toLocaleDateString("en-US", { month: "long", day: "numeric", timeZone: "UTC" });

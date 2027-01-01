@@ -27,8 +27,10 @@ const DECISION = new RegExp(`^/api/executions/${ID}/approvals/(plan|publish)$`);
 const SETUP: Array<[RegExp, string[]]> = [
   [/^\/api\/setup\/(model|models)$/, ["provider", "model", "apiKey", "projectId"]],
   [/^\/api\/setup\/project$/, ["projectId", "name", "monthlyTokens"]],
+  [/^\/api\/setup\/project\/add$/, ["name"]],
+  [/^\/api\/setup\/project\/remove$/, ["projectId"]],
   [/^\/api\/setup\/github\/app$/, ["code", "appId", "privateKey"]],
-  [/^\/api\/setup\/github\/repository$/, ["installationId", "owner", "name"]],
+  [/^\/api\/setup\/github\/repository$/, ["installationId", "owner", "name", "projectId"]],
   [/^\/api\/setup\/tickets\/fields$/, ["source", "repositoryId", "values", "replaces"]],
   [/^\/api\/setup\/tickets\/check$/, ["source", "repositoryId", "values", "approvers", "taskTypes", "replaces"]],
   [/^\/api\/setup\/tickets$/, ["source", "repositoryId", "values", "approvers", "taskTypes", "confirmed", "replaces"]],

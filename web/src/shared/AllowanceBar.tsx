@@ -1,5 +1,7 @@
+import { useState } from "react";
 import { compact, dollars } from "../cost/cost";
-import { fullness, Project, resetDay, Setting, sharedBy } from "./allowance";
+import { allowed, attention, fullness, Project, resetDay, Setting, sharedBy } from "./allowance";
+import { Icon } from "./Icon";
 
 const Bar = ({ used, max, label }: { used: number; max: number; label: string }) => {
   const { bar, state } = fullness(used, max);
@@ -27,10 +29,54 @@ export const Allowance = ({ month, max, resetsAt, label }: { month: Project["mon
   );
 };
 
-/** On the Runs page: one quiet line per project with an allowance, louder from 80%. */
-export const AllowanceLines = ({ setting }: { setting?: Setting }) =>
-  setting?.projects.map(({ id, repositories, monthlyTokens: max, month }) => {
-    if (!max) return null;
+/** On the Runs page, for several projects: one card however many there are, which opens to all of them. */
+const ManyAllowances = ({ projects, day }: { projects: Project[]; day: string }) => {
+  const [open, setOpen] = useState(false);
+  const loud = attention(projects, day);
+  const amounts = ({ name, monthlyTokens, month }: Project) => {
+    const { percent, state } = fullness(month.tokens, monthlyTokens!);
+    return {
+      bar: <Bar used={month.tokens} max={monthlyTokens!} label={`Tokens ${name} used this month`} />,
+      used: <span className="muted">{compact(month.tokens)} of {compact(monthlyTokens!)}</span>,
+      share: <strong className={`share ${state}`}>{percent}%</strong>,
+    };
+  };
+  const first = amounts(projects[0]);
+  const fold = <span className="muted count">{projects.length} projects <span className="fold"><Icon name="chevron" size={16} /></span></span>;
+  return (
+    <section className={`card allowances ${loud?.state ?? ""}`} aria-label="Tokens this month">
+      {loud ? (
+        <div className="split head">
+          <div className="what"><strong>{loud.title}</strong><span className="sub">{loud.body}</span></div>
+          <a className="action primary" href="#/setup/projects">Raise the allowance</a>
+          <button type="button" aria-expanded={open} onClick={() => setOpen(!open)}>{fold}</button>
+        </div>
+      ) : (
+        <button type="button" className="head" aria-expanded={open} onClick={() => setOpen(!open)}>
+          {open ? <strong className="which">Tokens this month</strong> : <><span className="which"><span className="muted">Tokens this month</span> <strong>{projects[0].name}</strong></span>{first.bar}<span className="amount">{first.used} {first.share}</span></>}
+          {fold}
+        </button>
+      )}
+      {open && (
+        <div className="all">
+          {projects.map((project) => {
+            const { bar, used, share } = amounts(project);
+            return <div key={project.id} className="row"><strong>{project.name}</strong>{bar}{used}{share}</div>;
+          })}
+          <div className="split"><span className="muted">All start again on {day}</span><a href="#/setup/projects">Change the allowances</a></div>
+        </div>
+      )}
+    </section>
+  );
+};
+
+/** On the Runs page: a quiet line for the project with an allowance, louder from 80%; several share one card. */
+export const AllowanceLines = ({ setting, repository }: { setting?: Setting; repository?: string }) => {
+  if (!setting) return null;
+  const projects = allowed(setting.projects, repository);
+  if (projects.length > 1) return <ManyAllowances projects={projects} day={resetDay(setting.limits.monthResetsAt)} />;
+  return projects.map(({ id, repositories, monthlyTokens, month }) => {
+    const max = monthlyTokens!;
     const { percent, state } = fullness(month.tokens, max);
     const shared = sharedBy(repositories);
     const amount = <><strong>{compact(month.tokens)}</strong> <span className="muted">of {compact(max)} tokens</span> <strong>{percent}%</strong></>;
@@ -57,33 +103,39 @@ export const AllowanceLines = ({ setting }: { setting?: Setting }) =>
       </section>
     );
   });
+};
 
-/** On the Cost page: every project's month, and which of its repositories used it. */
+/** On the Cost page: every project's month, the fullest first, and which of its repositories used it. */
 export const MonthCard = ({ setting }: { setting?: Setting }) => {
-  const shown = setting?.projects.filter((project) => project.monthlyTokens || project.month.tokens) ?? [];
+  const limited = allowed(setting?.projects ?? []);
+  const shown = [...limited, ...(setting?.projects.filter((project) => !project.monthlyTokens && project.month.tokens) ?? [])];
   if (!setting || !shown.length) return null;
+  const parts = ({ repositories, month }: Project) => (
+    <div className="parts">
+      {repositories.filter((repository) => repository.tokens).map((repository) => (
+        <div key={repository.name}>
+          <div className="split"><span>{repository.name}</span><span className="muted">{compact(repository.tokens)}, {repository.runs} {repository.runs === 1 ? "run" : "runs"}</span></div>
+          <div className="allowancebar part" aria-hidden="true"><div style={{ width: `${(repository.tokens / month.tokens) * 100}%` }} /></div>
+        </div>
+      ))}
+    </div>
+  );
   return (
     <section className="card month" aria-labelledby="month">
       <div className="split"><h2 id="month">This month</h2><a href="#/setup/projects">Change the allowance</a></div>
-      {shown.map(({ id, name, model, repositories, monthlyTokens, month }) => (
+      {shown.map((project) => {
+        const { id, name, model, monthlyTokens, month } = project;
+        return (
         <div key={id} className="project">
           <div className="split">
             <span><strong>{name}</strong> <span className="sub">{model}</span></span>
             {!monthlyTokens && <span className="sub">{compact(month.tokens)} tokens{month.cost !== null && `, about ${dollars(month.cost)}`} · each run has its own limit</span>}
           </div>
           {monthlyTokens && <Allowance month={month} max={monthlyTokens} resetsAt={setting.limits.monthResetsAt} label={`Tokens ${name} used this month`} />}
-          {monthlyTokens && (
-            <div className="parts">
-              {repositories.filter((repository) => repository.tokens).map((repository) => (
-                <div key={repository.name}>
-                  <div className="split"><span>{repository.name}</span><span className="muted">{compact(repository.tokens)}, {repository.runs} {repository.runs === 1 ? "run" : "runs"}</span></div>
-                  <div className="allowancebar part" aria-hidden="true"><div style={{ width: `${(repository.tokens / month.tokens) * 100}%` }} /></div>
-                </div>
-              ))}
-            </div>
-          )}
+          {monthlyTokens && month.tokens > 0 && (limited.length > 1 ? <details className="why"><summary>By repository</summary>{parts(project)}</details> : parts(project))}
         </div>
-      ))}
+        );
+      })}
     </section>
   );
 };

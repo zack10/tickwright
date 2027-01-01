@@ -519,6 +519,35 @@ a.allowanceline .allowancebar { height: 6px; }
 .allowanceline.full { border-color: var(--danger); }
 .allowanceline .what { flex: 1 1 260px; }
 .allowanceline .what > strong { font-size: 15px; }
+/* Several projects on the Runs page: one card, as tall for two as for twenty until it is opened. */
+.allowances { margin-bottom: 16px; font-size: 13px; overflow: hidden; }
+.allowances.near { border-color: var(--warn); }
+.allowances.full { border-color: var(--danger); }
+.allowances .allowancebar { height: 6px; }
+.allowances .share.near { color: var(--warn); }
+.allowances .share.full { color: var(--danger); }
+.allowances button { border: 0; background: none; color: var(--text); font: inherit; text-align: left; min-height: 44px; padding: 0; }
+.allowances .head { padding: 14px 20px; }
+.allowances .head .what { flex: 1 1 300px; }
+.allowances .head .what > strong { font-size: 15px; }
+.allowances button.head { width: 100%; display: grid; grid-template-columns: auto minmax(80px, 1fr) auto auto; align-items: center; gap: 8px 16px; }
+.allowances button.head:hover { background: var(--raised); }
+.allowances .which { overflow-wrap: anywhere; }
+.allowances .count { grid-column: -2; display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.allowances .fold { display: inline-flex; transform: rotate(90deg); }
+.allowances [aria-expanded="true"] .fold { transform: rotate(-90deg); }
+.allowances .all { padding: 8px 20px 14px; border-top: 1px solid var(--border); }
+.allowances .all .row { display: grid; grid-template-columns: minmax(0, 220px) minmax(0, 1fr) 110px 44px; align-items: center; gap: 6px 16px; padding: 10px 0; border: 0; min-height: 0; }
+.allowances .all .row > strong:first-child { overflow-wrap: anywhere; }
+.allowances .all .row > .muted, .allowances .all .row .share { text-align: right; }
+.allowances .all > .split { padding-top: 8px; }
+@media (max-width: 640px) {
+  .allowances button.head { grid-template-columns: minmax(0, 1fr) auto; }
+  .allowances button.head .allowancebar { grid-column: 1 / -1; order: 1; }
+  .allowances button.head .amount { order: 2; }
+  .allowances .all .row { grid-template-columns: minmax(0, 1fr) auto auto; }
+  .allowances .all .row .allowancebar { grid-column: 1 / -1; order: 1; }
+}
 .month { padding: 20px; margin-bottom: 16px; display: flex; flex-direction: column; gap: 14px; }
 main.narrow .month h2, main.narrow .project h2 { margin: 0; font-size: 16px; }
 .month .sub { display: inline; }

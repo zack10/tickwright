@@ -35,3 +35,29 @@ export const resetDay = (at: string) => new Date(at).toLocaleDateString("en-US",
 /** Who shares an allowance, by name while there are at most two. */
 export const sharedBy = (repositories: Array<{ name: string }>) =>
   repositories.length > 2 ? `${repositories.length} repositories` : repositories.map(({ name }) => name.slice(name.indexOf("/") + 1)).join(", ") || "no repository yet";
+
+/** The projects with an allowance, the fullest first, as it stops first; with a repository, only the project it is in. */
+export const allowed = (projects: Project[], repository?: string) => {
+  const share = (project: Project) => project.month.tokens / project.monthlyTokens!;
+  return projects.filter((project) => project.monthlyTokens && (!repository || project.repositories.some(({ name }) => name === repository))).sort((a, b) => share(b) - share(a));
+};
+
+/** What the one card of several projects says once one of them is at 80%; nothing before that. */
+export const attention = (projects: Project[], day: string) => {
+  const of = (state: string) => projects.filter((project) => fullness(project.month.tokens, project.monthlyTokens!).state === state);
+  const full = of("full"), near = of("near");
+  const more = (count: number) => (count ? ` ${count} more ${count === 1 ? "project is" : "projects are"} above 80%.` : "");
+  if (full.length)
+    return {
+      state: "full" as const,
+      title: full.length === 1 ? `${full[0].name} has used up its tokens` : `${full.length} projects have used up their tokens`,
+      body: `${full.length === 1 ? "Its" : "Their"} new runs wait until ${day}, or until you raise the allowance.${more(near.length)}`,
+    };
+  if (near.length)
+    return {
+      state: "near" as const,
+      title: `${near[0].name} has used ${fullness(near[0].month.tokens, near[0].monthlyTokens!).percent}% of its tokens`,
+      body: `Nothing stops yet. When they are used up, its new runs wait.${more(near.length - 1)}`,
+    };
+  return null;
+};

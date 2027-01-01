@@ -94,6 +94,7 @@ export const RunsScreen = () => {
 
   const { data: setting } = useRead<Setting>("/api/setup/model", 60_000);
 
+  const chosen = repositories?.find((item) => item.id === repository);
   const tickets = byTicket(data?.runs ?? []);
 
   return (
@@ -102,7 +103,7 @@ export const RunsScreen = () => {
       <p className="muted">One row per ticket, the latest activity first. Open a run waiting for you to approve, ask for changes or reject.</p>
       {error && <p role="alert" className="notice danger">{error}</p>}
 
-      <AllowanceLines setting={setting} />
+      <AllowanceLines setting={setting} repository={chosen && `${chosen.owner}/${chosen.name}`} />
 
       <div className="filters statuses" role="group" aria-label="Filter by status">
         {FILTERS.map(([key, label, icon]) => (

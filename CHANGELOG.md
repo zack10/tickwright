@@ -18,10 +18,13 @@ Prompt files keep their own versions (`src/prompts/execution/*.vN.md`).
 - **A project can have a monthly token allowance.** Instead of a limit on each run, all runs of a project share one total, for example 50 million tokens a month, so a large ticket is not stopped for being large. The Runs page always shows how much of it is used, in one card when several projects have an allowance, and the Cost page shows each repository's part. When it is used up, runs already going finish, new ones and approved plans wait, and they start by themselves on the 1st of the next month (UTC) or when you raise it. Without an allowance nothing changes: each run keeps its own limit.
 - **Projects can be made, renamed and deleted on the web page.** A new project gets its own model and tokens. Only a project without repositories and past runs can be deleted, so no cost history is lost.
 - **Choose the project when you connect a repository.** With more than one project, the page asks which one the repository joins and shows that project's model and tokens.
+- **Choose a model for planning, coding and review.** On the Projects page, each step of a run can use its own model, also from another provider, whose key you add there. A step you leave alone uses the project's main model. The page shows about what a run would cost with your choice, going by the project's last runs.
 - **Move a repository to another project on the web page.** Its ticket source and GitHub connection go with it, and its next run, retry or feedback round uses the new project's model and tokens. What it used this month stays counted in the old project. It can be moved once none of its runs is open.
 
 ### Changed
 
+- **The monthly cost estimate prices each step on its own model.** It used the project's main model for everything.
+- **Changing a project's provider keeps the old provider's key**, so you can go back or use its models for one step. It was deleted before.
 - **The Models page is now the Projects page.** Each project shows its repositories, its model and its tokens this month, and each is changed there.
 
 ## [0.5.0] - 2027-01-01

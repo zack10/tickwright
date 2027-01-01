@@ -568,6 +568,12 @@ main.narrow .month h2, main.narrow .project h2 { margin: 0; font-size: 16px; }
 .card.project .repo .form { grid-column: 1 / -1; padding: 14px; border-radius: 14px; background: var(--raised); }
 .links { display: flex; gap: 20px; }
 .split.pagehead { margin-bottom: 16px; }
+.stepmodel { margin-top: 6px; }
+.form .preview > .action { align-self: flex-start; }
+.stepgrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr)); gap: 12px; }
+.stepgrid .split { flex-wrap: nowrap; }
+.stepgrid .muted { font-weight: 400; }
+.form .total { padding-top: 10px; border-top: 1px solid var(--border); font-size: 13px; }
 .pagehead h1 { margin-bottom: 4px; }
 .pagehead p { margin: 0; }
 .pagehead + div + .card.form { margin-bottom: 16px; }

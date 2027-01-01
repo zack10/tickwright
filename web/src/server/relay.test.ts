@@ -46,7 +46,13 @@ describe("deciding an approval through the relay", () => {
     expect((await post("/api/setup/model", JSON.stringify(change), { origin: "http://evil.example" })).status).toBe(403);
     expect((await post("/api/setup/model", JSON.stringify({ ...change, config: {} }))).status).toBe(400);
     expect((await post("/api/agents", JSON.stringify(change))).status).toBe(405);
+    expect((await post("/api/setup/model", JSON.stringify({ ...change, keys: { openai: 1 } }))).status).toBe(400);
+    expect((await post("/api/setup/model", JSON.stringify({ ...change, steps: { plan: { provider: "openai", model: "m", apiKey: "k" } } }))).status).toBe(400);
+    expect((await post("/api/setup/model", JSON.stringify({ ...change, steps: "m" }))).status).toBe(400);
     expect(seen.length).toBe(before);
+    const steps = { ...change, steps: { plan: null, code: { provider: "openai", model: "m" } }, keys: { openai: "k" } };
+    expect((await post("/api/setup/model", JSON.stringify(steps))).status).toBe(200);
+    expect(JSON.parse(seen.at(-1)!.body)).toEqual(steps);
   });
 
   it("passes on a project's name and monthly allowance, a number or none, and nothing else of it", async () => {

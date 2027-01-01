@@ -24,6 +24,14 @@ export const EXECUTION_PROMPTS = {
 
 export type ExecutionPromptName = keyof typeof EXECUTION_PROMPTS;
 
+/** The steps of a run a person can choose a model for, and the calls each makes: first its main call, with and without tools. */
+export const STEPS = {
+  plan: ["planner", "plan", "triage", "requirements"],
+  code: ["agent", "implement", "analyze"],
+  review: ["reviewer", "review"],
+} as const satisfies Record<string, readonly ExecutionPromptName[]>;
+export type Step = keyof typeof STEPS;
+
 export interface RenderedPrompt {
   version: string;
   system: string;

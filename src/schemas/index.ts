@@ -23,6 +23,8 @@ const agentConfig = z
     reviewer: callModel.optional(),
     // A model per kind of execution call, e.g. { "triage": { "provider": "openai", "model": "gpt-5-nano" } }.
     models: z.record(callKind, callModel).optional(),
+    // A key per other provider, used by the models above that bring none; null removes one. Never returned.
+    keys: z.record(providerKey, z.string().min(1).nullable()).optional(),
     // Reasoning effort per kind of execution call, e.g. { "triage": "low" }; unset keeps the model's default.
     reasoningEffort: z.record(callKind, z.enum(["low", "medium", "high"])).optional(),
   })

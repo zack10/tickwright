@@ -36,10 +36,13 @@ router.get('/work-items/:id', validate(z.object({ params: z.object({ id: uuid })
 router.post('/executions', validate(z.object({ body: z.object({ projectId: uuid, workItemId: uuid, repositoryId: uuid }) })), startExecution);
 router.get('/executions', validate(z.object({ query: z.object({ projectId: z.string().optional(), repositoryId: uuid.optional(), workItemId: uuid.optional() }) })), listExecutions);
 router.get('/setup', getSetupStatus);
-const setupKey = { projectId: uuid.optional(), provider: z.string().min(1).max(64), apiKey: z.string().trim().min(1).max(500).optional() };
+const apiKey = z.string().trim().min(1).max(500);
+const setupKey = { projectId: uuid.optional(), provider: z.string().min(1).max(64), apiKey: apiKey.optional() };
+const modelName = z.string().min(1).max(200);
+const stepModel = z.object({ provider: setupKey.provider, model: modelName }).strict().nullable().optional();
 router.get('/setup/model', getSetupModel);
 router.post('/setup/models', validate(z.object({ body: z.object(setupKey).strict() })), listSetupModels);
-router.post('/setup/model', validate(z.object({ body: z.object({ ...setupKey, model: z.string().min(1).max(200) }).strict() })), saveSetupModel);
+router.post('/setup/model', validate(z.object({ body: z.object({ ...setupKey, model: modelName, steps: z.object({ plan: stepModel, code: stepModel, review: stepModel }).strict().optional(), keys: z.record(setupKey.provider, apiKey).optional() }).strict() })), saveSetupModel);
 const projectName = z.string().trim().min(1).max(80);
 router.post('/setup/project/add', validate(z.object({ body: z.object({ name: projectName }).strict() })), addSetupProject);
 router.post('/setup/project/remove', validate(z.object({ body: z.object({ projectId: uuid }).strict() })), removeSetupProject);

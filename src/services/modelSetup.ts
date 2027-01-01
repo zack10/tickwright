@@ -1,14 +1,17 @@
-// The model the web setup stores: the agent of the chosen project, else of the one the setup screens work in, with its key encrypted.
-// Only these three fields can be changed from the page, and a key is never read back.
+// The models the web setup stores in the agent of the chosen project, else of the one the setup screens work in: a main model, one per step
+// of a run where it differs, and a key per provider, encrypted. Nothing else can be changed from the page, and a key is never read back.
 import { config } from "../config";
 import prisma from "../db";
 import { AppError } from "../errors/AppError";
+import { Step, STEPS } from "../prompts";
+import { ChosenModel, eachCallModel, stepModels, storedKeys, withStepModels } from "../utils/agentConfig";
 import { decrypt, encrypt } from "../utils/crypto";
 import { describeError } from "../utils/safeError";
 import { ENDED } from "./executionService";
 import { LLMService } from "./llm/LLMService";
 import { getProviderRegistry } from "./llm/registry";
 import { HOLDS, isEmpty, projectMonths, startOfUtcMonth } from "./projectAllowance";
+import { costOf, currentPrices, promptName } from "./usageSummary";
 
 const SETUP_PROJECT_NAME = "default";
 /** The project the setup pages store into. */
@@ -16,8 +19,6 @@ export const setupProject = () => prisma.project.findFirst({ where: { isSetup: t
 export const createSetupProject = () => prisma.project.create({ data: { name: SETUP_PROJECT_NAME, isSetup: true }, include: { agents: true } });
 
 export const llm = new LLMService();
-
-type Config = Record<string, unknown>;
 
 // The agent's default mode calls tools, so a provider without them cannot run it.
 const usable = () => getProviderRegistry().list().filter((provider) => config.executionAgentMode !== "tool_loop" || provider.supportsTools);
@@ -30,7 +31,7 @@ export const projectFor = async (id?: string) => {
   return project;
 };
 
-const storedKey = (agent: { config: unknown } | undefined) => (agent?.config as Config | null)?.apiKey as string | undefined;
+const keysOf = (agent: { provider: string | null; config: unknown } | undefined) => (agent ? storedKeys(agent) : {});
 
 export const modelSetting = async () => {
   // Each project keeps its own agent. The newest first: one just made has neither a model nor a repository yet.
@@ -39,7 +40,7 @@ export const modelSetting = async () => {
     orderBy: { createdAt: "desc" },
   });
   const { used, limit, resetsAt } = await llm.usageToday();
-  const months = await projectMonths(projects.map(({ id, agents: [agent] }) => ({ id, provider: agent?.provider, model: agent?.model })));
+  const months = await projectMonths(projects);
   return {
     providers: usable().map(({ key, label }) => ({ key, label })),
     projects: projects.map(({ id, name, monthlyTokens, repositories, agents: [agent], _count }) => ({
@@ -49,7 +50,9 @@ export const modelSetting = async () => {
       repositories: repositories.map((repository) => ({ id: repository.id, busy: repository._count.executions > 0, name: `${repository.owner}/${repository.name}`, ...(months.get(id)?.repositories.get(repository.id) ?? { tokens: 0, runs: 0 }) })),
       provider: agent?.provider ?? null,
       model: agent?.model ?? null,
-      hasKey: Boolean(storedKey(agent)),
+      steps: stepModels(agent?.config),
+      // Only which providers have one.
+      keys: Object.keys(keysOf(agent)).sort(),
       monthlyTokens,
       month: { tokens: months.get(id)?.tokens ?? 0, cost: months.get(id)?.cost ?? null, lastTokens: months.get(id)?.lastTokens ?? 0, costPerMillion: months.get(id)?.costPerMillion ?? null },
     })),
@@ -58,29 +61,93 @@ export const modelSetting = async () => {
   };
 };
 
-/** The models a key can use: the given key, else the stored one of the same provider, else the server's. */
-export const modelsFor = async (provider: string, apiKey?: string, projectId?: string) => {
-  if (!usable().some((item) => item.key === provider)) throw AppError.badRequest("That provider is not configured on this server, or has no tool calling");
-  const agent = (await projectFor(projectId))?.agents[0];
-  const stored = agent?.provider === provider ? storedKey(agent) : undefined;
+/** The models a key can use; without one, the server's. */
+const namesOf = async (provider: string, apiKey?: string) => {
+  const known = usable().find((item) => item.key === provider);
+  if (!known) throw AppError.badRequest("That provider is not configured on this server, or has no tool calling");
   try {
-    const models = await llm.listModels(provider, apiKey || (stored ? decrypt(stored) : undefined));
-    return models.map((model) => model.name).sort();
+    return (await llm.listModels(provider, apiKey)).map((model) => model.name).sort();
   } catch (error) {
     console.warn("Listing models for setup failed:", describeError(error));
-    throw AppError.badRequest("The provider did not list its models. Check the API key.");
+    throw AppError.badRequest(`${known.label} did not list its models. Check the API key.`);
   }
 };
 
-export const saveModel = async ({ provider, model, apiKey, projectId }: { provider: string; model: string; apiKey?: string; projectId?: string }) => {
-  if (!(await modelsFor(provider, apiKey, projectId)).includes(model)) throw AppError.badRequest("The provider does not offer that model to this key");
+const LAST_RUNS = 20;
+
+/** The tokens each step used in one run, on average over the project's last ended runs; rounds on a pull request are not counted. */
+const usualTokens = async (projectId: string) => {
+  const rows = await prisma.$queryRaw<Array<{ id: string; purpose: string; inputTokens: number; cachedInputTokens: number; outputTokens: number }>>`
+    SELECT r."id", u."purpose", sum(u."inputTokens")::float8 AS "inputTokens", sum(u."cachedInputTokens")::float8 AS "cachedInputTokens", sum(u."outputTokens")::float8 AS "outputTokens"
+    FROM (SELECT "id" FROM "Execution" WHERE "projectId" = ${projectId} AND "parentExecutionId" IS NULL AND "status"::text = ANY(${ENDED}) ORDER BY "createdAt" DESC LIMIT ${LAST_RUNS}) r
+    JOIN "LlmUsage" u ON u."executionId" = r."id" GROUP BY 1, 2`;
+  return (step: Step) => {
+    const own = rows.filter((row) => (STEPS[step] as readonly string[]).includes(promptName(row.purpose)));
+    // A run that never got to a step says nothing about it.
+    const runs = new Set(own.map((row) => row.id)).size;
+    const mean = (of: "inputTokens" | "cachedInputTokens" | "outputTokens") => own.reduce((total, row) => total + row[of], 0) / runs;
+    return runs ? { inputTokens: mean("inputTokens"), cachedInputTokens: mean("cachedInputTokens"), outputTokens: mean("outputTokens") } : null;
+  };
+};
+
+/**
+ * The models of a provider with the given key, else the project's stored one, else the server's, and the dollars each step of a usual run
+ * of the project would cost on them: null for a step none of its runs got to, and no entry for a model without a price.
+ */
+export const modelsFor = async (provider: string, apiKey?: string, projectId?: string) => {
+  const project = await projectFor(projectId);
+  const stored = keysOf(project?.agents[0])[provider];
+  const models = await namesOf(provider, apiKey || (stored ? decrypt(stored) : undefined));
+  const [usual, priceOf] = await Promise.all([project && usualTokens(project.id), currentPrices()]);
+  const costs: Record<string, Record<Step, number | null>> = {};
+  for (const model of models) {
+    const price = priceOf(provider, model);
+    const cost = (step: Step) => {
+      const tokens = usual?.(step);
+      return tokens ? costOf(tokens, price) : null;
+    };
+    if (price) costs[model] = { plan: cost("plan"), code: cost("code"), review: cost("review") };
+  }
+  return { models, costs };
+};
+
+interface ModelChange extends ChosenModel {
+  projectId?: string;
+  /** The key of `provider`; the same as naming it in `keys`. */
+  apiKey?: string;
+  /** New keys, by provider. */
+  keys?: Record<string, string>;
+  /** A step's own model, null for the main one; a step left out keeps what it has. */
+  steps?: Partial<Record<Step, ChosenModel | null>>;
+}
+
+export const saveModel = async ({ provider, model, apiKey, keys, steps = {}, projectId }: ModelChange) => {
+  const agent = (await projectFor(projectId))?.agents[0];
+  const entered = { ...keys, ...(apiKey && { [provider]: apiKey }) };
+  const stored = keysOf(agent);
+  const before = stepModels(agent?.config);
+  const same = (a: ChosenModel | null, b: ChosenModel | null) => a?.provider === b?.provider && a?.model === b?.model;
+  const main = { provider, model };
+  const chosen: Array<{ now: ChosenModel | null; was: ChosenModel | null }> = (Object.keys(STEPS) as Step[]).map((step) => ({ now: { ...before, ...steps }[step] ?? null, was: before[step] }));
+  chosen.push({ now: main, was: agent?.provider && agent.model ? { provider: agent.provider, model: agent.model } : null });
+  // Only what changed is asked for: another provider that does not answer now must not block the change.
+  const asked = new Set([...Object.keys(entered), ...chosen.flatMap(({ now, was }) => (now && !same(now, was) ? [now.provider] : []))]);
+  await Promise.all(
+    [...asked].map(async (key) => {
+      const names = await namesOf(key, entered[key] ?? (stored[key] ? decrypt(stored[key]) : undefined));
+      const missing = chosen.find(({ now }) => now?.provider === key && !names.includes(now.model))?.now;
+      if (missing) throw AppError.badRequest(`The provider does not offer ${missing.model} to this key`);
+    }),
+  );
   const project = (await projectFor(projectId)) ?? (await createSetupProject());
-  const agent = project.agents[0];
-  const next: Config = { ...((agent?.config as Config | null) ?? {}) };
-  if (apiKey) next.apiKey = encrypt(apiKey);
-  // A key belongs to its provider: it must not be sent to another one.
-  else if (agent?.provider !== provider) delete next.apiKey;
-  const data = { provider, model, config: next as object };
+  // A key belongs to its provider: the main model's stands apart, and none is sent to another provider.
+  const { [provider]: own, ...others } = { ...stored, ...Object.fromEntries(Object.entries(entered).map(([key, value]) => [key, encrypt(value)])) };
+  const next = withStepModels(agent?.config, steps);
+  delete next.apiKey;
+  delete next.keys;
+  // A new key also replaces one the API stored with a single call's model.
+  eachCallModel(next, ({ apiKey: old, ...entry }) => (old === undefined || entered[String(entry.provider)] ? entry : { ...entry, apiKey: old }));
+  const data = { provider, model, config: { ...next, ...(own && { apiKey: own }), ...(Object.keys(others).length && { keys: others }) } as object };
   if (agent) await prisma.agent.update({ where: { id: agent.id }, data });
   else await prisma.agent.create({ data: { ...data, name: "Tickwright", projectId: project.id } });
   return modelSetting();

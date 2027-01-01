@@ -24,8 +24,6 @@ export const ModelsForRun = ({ run, steps, own, onChange }: Props) => {
   const { data: setting } = useRead<Setting>("/api/setup/model", null);
   const [opened, setOpened] = useState(false);
   const [offers, setOffers] = useState<Offers>();
-  /** Whose list of models is open. */
-  const [listOpen, setListOpen] = useState<Step>();
   // By its repository: a retry runs in the project the repository is in now.
   const project = setting?.projects.find((item) => item.repositories.some((repository) => repository.id === run.repositoryId));
 
@@ -66,8 +64,6 @@ export const ModelsForRun = ({ run, steps, own, onChange }: Props) => {
             providers={setting.providers}
             costOf={(id) => stepCost(offers ?? {}, { ...draft, [step]: id }, step)}
             disabled={!offers}
-            open={listOpen === step}
-            onOpen={(open) => setListOpen(open ? step : undefined)}
             // Found by its name, the project's model is still the project's: nothing is chosen for this run.
             onPick={(id) => onChange({ ...own, [step]: id === projectsOwn(step) ? null : chosenOf(id) })}
           />

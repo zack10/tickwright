@@ -114,8 +114,6 @@ const ModelForm = ({ project, setting: { providers }, onSaved, onCancel }: FormP
   const [apiKey, setApiKey] = useState("");
   const [silent, setSilent] = useState<string[]>([]);
   const [added, setAdded] = useState("");
-  /** Whose list of models is open. */
-  const [listOpen, setListOpen] = useState("");
   const { busy, error, attempt } = useAttempt();
   const label = (key: string) => providerLabel(providers, key);
   const unchanged = JSON.stringify(draft) === JSON.stringify(stored) && !Object.keys(keys).length;
@@ -161,8 +159,7 @@ const ModelForm = ({ project, setting: { providers }, onSaved, onCancel }: FormP
 
   const total = runCost(offers, draft);
   const list = (name: keyof typeof draft) => ({
-    value: draft[name], offers, providers, disabled: busy, open: listOpen === name,
-    onOpen: (open: boolean) => setListOpen(open ? name : ""),
+    value: draft[name], offers, providers, disabled: busy,
     onPick: (id: string) => setDraft({ ...draft, [name]: id }),
   });
   /** A whole run on one model; no price and not known yet are told apart by any one step. */

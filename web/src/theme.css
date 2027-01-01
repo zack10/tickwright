@@ -589,9 +589,10 @@ main.narrow .month h2, main.narrow .project h2 { margin: 0; font-size: 16px; }
 .modelpicker .row { flex-wrap: wrap; }
 .modelpicker .row:hover { background: var(--raised); }
 .modelpicker .row[aria-pressed="true"] { background: var(--accent-soft); font-weight: 600; }
-.modelpicker .list { display: flex; flex-direction: column; gap: 8px; padding: 8px; border: 1px solid var(--accent); border-radius: 12px; background: var(--bg); }
-.modelpicker .list input { box-sizing: border-box; width: 100%; min-height: 44px; padding: 0 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--text); font: inherit; }
-.modelpicker .rows { display: flex; flex-direction: column; gap: 8px; max-height: 400px; overflow-y: auto; overscroll-behavior: contain; }
+.modelpicker .list { position: fixed; inset: auto; box-sizing: border-box; margin: 0; padding: 8px; border: 1px solid var(--accent); border-radius: 12px; background: var(--bg); color: var(--text); box-shadow: var(--shadow); }
+.modelpicker .list:popover-open { display: flex; flex-direction: column; gap: 8px; }
+.modelpicker .list input { flex: none; box-sizing: border-box; width: 100%; min-height: 44px; padding: 0 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--text); font: inherit; }
+.modelpicker .rows { display: flex; flex-direction: column; gap: 8px; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
 .modelpicker .rows .split { padding: 4px 12px; color: var(--muted); font-size: 12px; }
 .modelpicker .rows .textlink { min-height: 44px; padding: 0 12px; text-align: left; }
 .modelpicker .rows p { margin: 0; padding: 12px; }

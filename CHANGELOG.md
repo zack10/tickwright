@@ -13,6 +13,10 @@ Prompt files keep their own versions (`src/prompts/execution/*.vN.md`).
 
 ## [Unreleased]
 
+## [0.5.0] - 2027-01-01
+
+Tickwright can now add, remove or upgrade a dependency when a ticket asks for it, asks you what only you can settle before it starts, and no longer deletes a change that passed its checks but falls short of the ticket or ran out of budget: you decide. Each repository's run limits and each project's model can be set on the web page. Nothing in your settings or your database needs to change. One thing can break an API client: approving a plan that has questions now needs `answers`.
+
 ### Added
 
 - **See and change a repository's run limits on the Repositories page.** Each repository shows how long a run may take, the agent's steps per attempt, the tokens per run, the files one change may touch and how much of the project's instructions is read, and whether each is the default or its own. "Change limits" sets each with a slider or an exact number, with the default marked; no other setting of the repository changes. Save is off until something is changed, also for who can give pull request feedback.
@@ -320,7 +324,8 @@ First tagged version. It covers roadmap Phases 0–3 and the Phase 4 work done s
 - A failed model listing (`GET /api/llm/models`, `POST /api/llm/discover`) answers 502 `BAD_GATEWAY` with the provider's message instead of a generic 500.
 - An MCP resource type without a connector fails with an error instead of returning a simulated success.
 
-[Unreleased]: https://github.com/zack10/tickwright/compare/v0.4.1...HEAD
+[Unreleased]: https://github.com/zack10/tickwright/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/zack10/tickwright/compare/v0.4.1...v0.5.0
 [0.4.1]: https://github.com/zack10/tickwright/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/zack10/tickwright/compare/v0.3.2...v0.4.0
 [0.3.2]: https://github.com/zack10/tickwright/compare/v0.3.1...v0.3.2

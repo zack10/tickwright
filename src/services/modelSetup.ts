@@ -4,7 +4,7 @@ import { config } from "../config";
 import prisma from "../db";
 import { AppError } from "../errors/AppError";
 import { Step, STEPS } from "../prompts";
-import { ChosenModel, eachCallModel, stepModels, storedKeys, withStepModels } from "../utils/agentConfig";
+import { ChosenModel, chosenWith, eachCallModel, RunModels, stepModels, storedKeys, withStepModels } from "../utils/agentConfig";
 import { decrypt, encrypt } from "../utils/crypto";
 import { describeError } from "../utils/safeError";
 import { ENDED } from "./executionService";
@@ -111,6 +111,31 @@ export const modelsFor = async (provider: string, apiKey?: string, projectId?: s
   return { models, costs };
 };
 
+const same = (a?: ChosenModel | null, b?: ChosenModel | null) => a?.provider === b?.provider && a?.model === b?.model;
+
+/** Refuses a chosen model that its provider, asked with the key a run would use, does not offer. */
+const refuseMissing = (providers: Iterable<string>, chosen: Array<ChosenModel | null | undefined>, keyOf: (provider: string) => string | undefined) =>
+  Promise.all(
+    [...new Set(providers)].map(async (provider) => {
+      const names = await namesOf(provider, keyOf(provider));
+      const missing = chosen.find((item) => item?.provider === provider && !names.includes(item.model));
+      if (missing) throw AppError.badRequest(`The provider does not offer ${missing.model} to this key`);
+    }),
+  );
+const storedOr = (stored: Record<string, string>) => (provider: string) => (stored[provider] ? decrypt(stored[provider]) : undefined);
+
+/** Checks the models a person chooses for one run; one it already had is not asked for again. */
+export const checkRunModels = async (executionId: string, models: RunModels) => {
+  const execution = await prisma.execution.findUnique({ where: { id: executionId }, select: { models: true, projectId: true, repository: { select: { projectId: true } } } });
+  // The decision itself says that it is gone.
+  if (!execution) return;
+  // A retry runs in the repository's project now, and keeps nothing chosen in another.
+  const { projectId } = execution.repository;
+  const before = projectId === execution.projectId ? chosenWith(execution.models, undefined) : {};
+  const changed = (Object.keys(models) as Step[]).flatMap((step) => (models[step] && !same(models[step], before[step]) ? [models[step]!] : []));
+  await refuseMissing(changed.map(({ provider }) => provider), changed, storedOr(keysOf((await projectFor(projectId))?.agents[0])));
+};
+
 interface ModelChange extends ChosenModel {
   projectId?: string;
   /** The key of `provider`; the same as naming it in `keys`. */
@@ -126,19 +151,12 @@ export const saveModel = async ({ provider, model, apiKey, keys, steps = {}, pro
   const entered = { ...keys, ...(apiKey && { [provider]: apiKey }) };
   const stored = keysOf(agent);
   const before = stepModels(agent?.config);
-  const same = (a: ChosenModel | null, b: ChosenModel | null) => a?.provider === b?.provider && a?.model === b?.model;
   const main = { provider, model };
   const chosen: Array<{ now: ChosenModel | null; was: ChosenModel | null }> = (Object.keys(STEPS) as Step[]).map((step) => ({ now: { ...before, ...steps }[step] ?? null, was: before[step] }));
   chosen.push({ now: main, was: agent?.provider && agent.model ? { provider: agent.provider, model: agent.model } : null });
   // Only what changed is asked for: another provider that does not answer now must not block the change.
-  const asked = new Set([...Object.keys(entered), ...chosen.flatMap(({ now, was }) => (now && !same(now, was) ? [now.provider] : []))]);
-  await Promise.all(
-    [...asked].map(async (key) => {
-      const names = await namesOf(key, entered[key] ?? (stored[key] ? decrypt(stored[key]) : undefined));
-      const missing = chosen.find(({ now }) => now?.provider === key && !names.includes(now.model))?.now;
-      if (missing) throw AppError.badRequest(`The provider does not offer ${missing.model} to this key`);
-    }),
-  );
+  const asked = [...Object.keys(entered), ...chosen.flatMap(({ now, was }) => (now && !same(now, was) ? [now.provider] : []))];
+  await refuseMissing(asked, chosen.map(({ now }) => now), (key) => entered[key] ?? storedOr(stored)(key));
   const project = (await projectFor(projectId)) ?? (await createSetupProject());
   // A key belongs to its provider: the main model's stands apart, and none is sent to another provider.
   const { [provider]: own, ...others } = { ...stored, ...Object.fromEntries(Object.entries(entered).map(([key, value]) => [key, encrypt(value)])) };

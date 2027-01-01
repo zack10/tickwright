@@ -1,4 +1,5 @@
 // Turns what the API stores into what the screens show. Nothing here claims more than the records say.
+import type { RunModels } from "../shared/api";
 
 /** What became of a run's pull request. `mergedAsWritten` is null when it could not be told. */
 export interface Outcome {
@@ -38,7 +39,14 @@ export interface Run extends RunRow {
   approvals: Array<{ type: string; status: string; snapshotHash: string; actor: string | null; comment: string | null; requestedAt: string; decidedAt: string | null }>;
   artifacts: Array<{ type: string; storagePath: string }>;
   usage: Array<{ model: string; calls: number; inputTokens: number; cachedInputTokens: number; outputTokens: number }>;
+  projectId: string;
+  repositoryId: string;
+  /** The models a person chose for this run; a step without one uses the project's. */
+  models: RunModels | null;
+  /** Per step: the model it would use now, the run's own one, and what was used; "setup" is work that belongs to no step. */
+  steps: Array<{ step: string; now: ModelRef | null; chosen: ModelRef | null; used: Array<ModelRef & { tokens: number; cost: number | null }> }>;
 }
+type ModelRef = { provider: string; model: string };
 
 export interface ToolCall {
   id: string;

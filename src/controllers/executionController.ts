@@ -25,7 +25,8 @@ import { addProject, removeProject, saveProject, withHeld } from "../services/pr
 import { latestDiffOf, toolCallsOf, withOutcomes } from "../services/runView";
 import { sealSetupSecrets, sealTestSecrets } from "../services/setupSecrets";
 import { setupStatus } from "../services/setupStatus";
-import { modelSetting, modelsFor, saveModel } from "../services/modelSetup";
+import { currentPrices, modelsOfRun } from "../services/usageSummary";
+import { checkRunModels, modelSetting, modelsFor, saveModel } from "../services/modelSetup";
 import { connectRepository, githubSetup, saveGithubApp } from "../services/githubSetup";
 import { moveRepository } from "../services/repositoryMove";
 import { repositoryPeople, repositoryViews, saveReviewers, saveRunLimits } from "../services/repositoryView";
@@ -376,7 +377,7 @@ export const getDiff = asyncHandler(async (req: Request, res: Response) => {
 });
 export const getExecution = asyncHandler(
   async (req: Request, res: Response) => {
-    const [execution, usage] = await Promise.all([
+    const [execution, usage, byStep, priceOf] = await Promise.all([
       prisma.execution.findUniqueOrThrow({
         where: { id: req.params.id },
         include: {
@@ -399,10 +400,19 @@ export const getExecution = asyncHandler(
         _count: { _all: true },
         _sum: { inputTokens: true, cachedInputTokens: true, outputTokens: true, reasoningTokens: true },
       }),
+      prisma.llmUsage.groupBy({
+        by: ["provider", "model", "purpose"],
+        where: { executionId: req.params.id },
+        _sum: { inputTokens: true, cachedInputTokens: true, outputTokens: true },
+      }),
+      currentPrices(),
     ]);
-    const [read] = await withHeld(await withOutcomes([execution]));
+    const [[read], agent] = await Promise.all([withOutcomes([execution]).then(withHeld), prisma.agent.findFirst({ where: { projectId: execution.projectId } })]);
+    const spent = byStep.map(({ _sum, ...row }) => ({ ...row, inputTokens: _sum.inputTokens ?? 0, cachedInputTokens: _sum.cachedInputTokens ?? 0, outputTokens: _sum.outputTokens ?? 0 }));
     res.json({
       ...read,
+      // Which model did each step, and the one it would use now.
+      steps: modelsOfRun(execution, agent ?? undefined, spent, priceOf),
       usage: usage.map((row) => ({
         provider: row.provider,
         model: row.model,
@@ -424,20 +434,24 @@ export const cancel = asyncHandler(async (req: Request, res: Response) => {
 });
 
 export const retry = asyncHandler(async (req: Request, res: Response) => {
-  const execution = await retryExecution(req.params.id, config.apiAuthActor);
+  if (req.body?.models) await checkRunModels(req.params.id, req.body.models);
+  const execution = await retryExecution(req.params.id, config.apiAuthActor, req.body?.models);
   if (!execution) throw AppError.conflict("Only a ticket's newest execution that failed or was blocked can be retried");
   res.status(202).json(execution);
 });
 
 export const approve = asyncHandler(async (req: Request, res: Response) => {
+  const { models } = req.body;
+  if (models && req.params.type !== "plan") throw AppError.badRequest("Models are chosen with a plan, not with a finished change");
+  if (models) await checkRunModels(req.params.id, models);
   if (req.body.revise) {
     // A change revised: a round's is made again by a new round, a first change goes back to planning.
     const revise = req.params.type === "plan" ? requestPlanRevision : requestChangeRevision;
-    res.json(await revise(req.params.id, req.body.snapshotHash, config.apiAuthActor, req.body.comment));
+    res.json(await revise(req.params.id, req.body.snapshotHash, config.apiAuthActor, req.body.comment, models));
     return;
   }
   if (req.params.type === "plan" && req.body.approved) {
-    res.json(await approvePlan(req.params.id, req.body.snapshotHash, config.apiAuthActor, req.body.comment, req.body.answers));
+    res.json(await approvePlan(req.params.id, req.body.snapshotHash, config.apiAuthActor, req.body.comment, req.body.answers, models));
     return;
   }
   res.json(

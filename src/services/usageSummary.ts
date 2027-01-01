@@ -6,7 +6,8 @@ import { getTrackerAdapterForSystem } from "../integrations/trackerRegistry";
 import { withOutcomes } from "./runView";
 import { pageOf } from "./paging";
 import { keeper } from "../utils/keep";
-import { STEPS } from "../prompts";
+import { Step, STEPS } from "../prompts";
+import { agentForRun, ChosenModel, chosenWith, stepModels } from "../utils/agentConfig";
 
 export const MAX_RANGE_DAYS = 366;
 export const MAX_RUNS_LISTED = 200;
@@ -200,6 +201,40 @@ export const pageRuns = <T extends { title: string; createdAt: Date; planTokens:
 };
 
 /** The prices dollars are worked out from: the stored ones, else the provider profiles'. */
+interface PurposeUsage extends ChosenModel {
+  purpose: string;
+  inputTokens: number;
+  cachedInputTokens: number;
+  outputTokens: number;
+}
+
+/**
+ * Which model did each step of a run and what that cost (null without a price), and the one the step would use now: the run's own
+ * (`chosen`) or the project's. What belongs to no step, such as proposing an environment, comes last, as "setup".
+ */
+export const modelsOfRun = (run: { models: unknown }, agent: { provider: string | null; model: string | null; config: unknown } | undefined, rows: PurposeUsage[], priceOf: PriceOf) => {
+  const now = agent && stepModels(agentForRun(agent, run.models).config);
+  const main = agent?.provider && agent.model ? { provider: agent.provider, model: agent.model } : null;
+  const steps = Object.keys(STEPS) as Step[];
+  const stepOf = (purpose: string) => steps.find((step) => (STEPS[step] as readonly string[]).includes(promptName(purpose))) ?? "setup";
+  const usedIn = (step: string) => {
+    const used = new Map<string, ChosenModel & { tokens: number; cost: number | null }>();
+    for (const row of rows.filter(({ purpose }) => stepOf(purpose) === step)) {
+      const key = `${row.provider}/${row.model}`;
+      const sum = used.get(key) ?? { provider: row.provider, model: row.model, tokens: 0, cost: 0 };
+      const cost = costOf(row, priceOf(row.provider, row.model));
+      used.set(key, { ...sum, tokens: sum.tokens + row.inputTokens + row.outputTokens, cost: sum.cost === null || cost === null ? null : sum.cost + cost });
+    }
+    return [...used.values()];
+  };
+  const own = chosenWith(run.models, undefined);
+  const setup = usedIn("setup");
+  return [
+    ...steps.map((step) => ({ step, now: now?.[step] ?? main, chosen: own[step] ?? null, used: usedIn(step) })),
+    ...(setup.length ? [{ step: "setup", now: null, chosen: null, used: setup }] : []),
+  ];
+};
+
 export const currentPrices = async () => {
   const registry = getProviderRegistry();
   return priceLookup(await prisma.modelPrice.findMany(), (provider, model) => registry.priceOf(provider, model));

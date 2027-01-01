@@ -1,6 +1,8 @@
 import { useState } from "react";
 import { decide } from "../shared/api";
-import { Answer, answersState, joinFeedback, LineNote, PlanQuestion } from "./model";
+import { changedModels, Step } from "../setup/models";
+import { Answer, answersState, joinFeedback, LineNote, PlanQuestion, Run } from "./model";
+import { ModelsForRun } from "./RunModels";
 
 type Choice = "approve" | "changes" | "reject";
 
@@ -14,7 +16,7 @@ const OPTIONS: Array<{ id: Choice; label: string; plan: string; publish: string 
 ];
 
 /** Decides the approval a run waits on: the same decisions as /approve, /reject or feedback on the ticket. */
-export const Decision = ({ id, pending, questions, answers, onAsk, publishing, notes, onRemoveNote, onSent }: { id: string; pending: { type: "plan" | "publish"; snapshotHash: string }; questions: PlanQuestion[]; answers: Answer[]; onAsk: () => void; publishing: string; notes: LineNote[]; onRemoveNote: (index: number) => void; onSent: () => void }) => {
+export const Decision = ({ id, run, pending, questions, answers, onAsk, publishing, notes, onRemoveNote, onSent }: { id: string; run: Run; pending: { type: "plan" | "publish"; snapshotHash: string }; questions: PlanQuestion[]; answers: Answer[]; onAsk: () => void; publishing: string; notes: LineNote[]; onRemoveNote: (index: number) => void; onSent: () => void }) => {
   // Answering is already a step towards approving, and nothing is sent before every question has an answer.
   const [choice, setChoice] = useState<Choice | null>(questions.length ? "approve" : null);
   const [comment, setComment] = useState("");
@@ -22,11 +24,14 @@ export const Decision = ({ id, pending, questions, answers, onAsk, publishing, n
   const [busy, setBusy] = useState(false);
   const [sent, setSent] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [own, setOwn] = useState(run.models ?? {});
 
   // Line comments on the plan go out with a request for changes only.
   const text = choice === "changes" ? joinFeedback(notes, comment) : comment.trim();
   const tooLong = text.length > LIMIT;
   const { open, replans } = answersState(questions, answers);
+  // What the decision starts: the change, or a new plan. A finished change starts neither.
+  const steps: Step[] = pending.type === "publish" || choice === "reject" ? [] : choice === "changes" || (choice === "approve" && replans) ? ["plan"] : ["code", "review"];
   const asks = choice === "approve" && open > 0;
   const ready = (choice === "approve" && !open) || choice === "reject" || (choice === "changes" && text !== "" && !tooLong);
   const submitLabel = { approve: pending.type === "plan" ? (open ? `Answer ${open} more ${open === 1 ? "question" : "questions"}` : replans ? "Send answers for a new plan" : "Approve the plan") : "Approve and publish", changes: "Send feedback", reject: "Reject the run" }[choice ?? "approve"];
@@ -42,6 +47,7 @@ export const Decision = ({ id, pending, questions, answers, onAsk, publishing, n
         ...(choice === "changes" ? { revise: true } : {}),
         ...(choice === "approve" && questions.length ? { answers } : {}),
         ...(text ? { comment: text } : {}),
+        models: changedModels(run.models ?? {}, own, steps),
       });
       setSent(true);
     } catch (failed) {
@@ -98,6 +104,7 @@ export const Decision = ({ id, pending, questions, answers, onAsk, publishing, n
             </ul>
           </div>
         )}
+        {steps.length > 0 && <ModelsForRun run={run} steps={steps} own={own} onChange={setOwn} />}
         <label className="field" htmlFor={`comment-${id}`}>{choice === "changes" ? (notes.length ? "Anything else to change" : "What to change (required)") : choice === "reject" ? "Why (optional)" : "Comment (optional)"}</label>
         <textarea id={`comment-${id}`} rows={3} maxLength={2000} value={comment} onChange={(event) => setComment(event.target.value)} />
       </fieldset>

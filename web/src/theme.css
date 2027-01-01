@@ -182,6 +182,18 @@ main.run > .notice { margin: 0; border-radius: 0; }
 .decision .field { display: block; margin: 6px 0 4px; font-size: 12px; font-weight: 600; color: var(--muted); }
 .decision textarea { width: 100%; box-sizing: border-box; padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--text); font: inherit; line-height: 1.5; resize: vertical; min-height: 9rem; max-height: 60vh; field-sizing: content; }
 .decision .buttons { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.runmodels { display: flex; flex-direction: column; gap: 8px; margin: 4px 0 12px; padding: 12px; border-radius: 12px; background: var(--raised); font-size: 13px; }
+.runmodels .split { gap: 4px 8px; }
+.runmodels label { display: flex; flex-direction: column; gap: 6px; font-weight: 600; }
+.runmodels label .muted { font-weight: 400; }
+.runmodels select { box-sizing: border-box; width: 100%; min-height: 44px; padding: 0 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); color: var(--text); font: inherit; }
+.decision .runmodels .textlink { align-self: flex-start; min-height: 32px; padding: 0; border: 0; background: none; color: var(--accent-text); font-weight: 500; }
+.runmodels .total { padding-top: 8px; border-top: 1px solid var(--border); }
+.runmodels .dear { color: var(--warn); }
+.runmodels > .muted, .runmodels > .dear { font-size: 12px; }
+.modelsused { font-size: 13px; }
+.modelsused > .split { align-items: flex-end; padding: 8px 0; border-top: 1px solid var(--border); }
+.modelsused .right { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
 .decision .confirm { margin-top: 12px; }
 .decision .confirm p { margin: 0; }
 .decision button { min-height: 44px; padding: 0 16px; border: 1px solid var(--border); border-radius: 999px; background: var(--surface); color: var(--text); font-weight: 500; }

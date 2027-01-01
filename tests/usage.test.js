@@ -347,3 +347,18 @@ test("a price is entered with a model, three amounts at most, and an optional st
   assert.equal(ok({ provider: "openai", model: "x", inputPer1M: 1 }), false);
   assert.equal(modelPriceIdSchema.safeParse({ params: { id: "nope" } }).success, false);
 });
+
+test("a run shows which model did each step at its own price, and the one a step to come would use", () => {
+  const { modelsOfRun } = require("../dist/services/usageSummary");
+  const sol = { provider: "x", model: "sol" }, luna = { provider: "x", model: "luna" };
+  const row = (purpose, model, inputTokens) => ({ purpose, ...model, inputTokens, cachedInputTokens: 0, outputTokens: 0 });
+  const priceOf = (_provider, model) => ({ luna: { inputPer1M: 1, outputPer1M: 1 }, sol: { inputPer1M: 10, outputPer1M: 10 } })[model];
+  const rows = [row("planner.v1", luna, 1_000_000), row("triage.v1", luna, 1_000_000), row("planner.v1", sol, 1_000_000), row("discover.v1", { provider: "x", model: "unpriced" }, 5)];
+  const agent = { ...luna, config: null };
+  assert.deepStrictEqual(modelsOfRun({ models: { code: sol } }, agent, rows, priceOf), [
+    { step: "plan", now: luna, chosen: null, used: [{ ...luna, tokens: 2_000_000, cost: 2 }, { ...sol, tokens: 1_000_000, cost: 10 }] },
+    { step: "code", now: sol, chosen: sol, used: [] },
+    { step: "review", now: luna, chosen: null, used: [] },
+    { step: "setup", now: null, chosen: null, used: [{ provider: "x", model: "unpriced", tokens: 5, cost: null }] },
+  ]);
+});

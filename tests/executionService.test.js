@@ -1,6 +1,8 @@
 const assert = require("node:assert/strict");
 const test = require("node:test");
 const { Prisma } = require("@prisma/client");
+const sol = { provider: "openai", model: "sol" };
+const luna = { provider: "openai", model: "luna" };
 
 const prisma = require("../dist/db").default;
 const { createExecution, createFollowUpExecution, submitPlan, ticketOf, ExecutionCanceledError } = require("../dist/services/executionService");
@@ -75,7 +77,7 @@ test("a retry and a feedback round of a repository that moved run in its project
   const real = { execution: prisma.execution, $transaction: prisma.$transaction, plan: prisma.plan };
   t.after(() => Object.assign(prisma, real));
   const created = [], order = [];
-  const root = { id: "root", status: "FAILED", parentExecutionId: null, projectId: "old", workItemId: "wi", repositoryId: "r", idempotencyKey: "k", branchName: "agent/root", correlationId: "c", ticketTitle: "T", ticketDescription: null, taskType: null };
+  const root = { id: "root", status: "FAILED", parentExecutionId: null, projectId: "old", workItemId: "wi", repositoryId: "r", idempotencyKey: "k", branchName: "agent/root", correlationId: "c", ticketTitle: "T", ticketDescription: null, taskType: null, models: { code: sol } };
   const tx = {
     $queryRaw: async (strings) => (order.push(strings.join("?")), []),
     repository: { findUnique: async () => (order.push("read"), { projectId: "new", executionPolicy: null, project: { monthlyTokens: 7_000_000 } }) },
@@ -94,6 +96,7 @@ test("a retry and a feedback round of a repository that moved run in its project
   assert.match(order.at(-2), /"Repository".*FOR SHARE/, "a move that is under way is waited for before its project is read");
   await createFollowUpExecution(root, ["f1"], "head");
   assert.deepEqual(created.map((data) => [data.projectId, data.budget.maxTokens]), [["new", 7_000_000], ["new", 7_000_000]]);
+  assert.deepEqual(created.map((data) => data.models), [Prisma.DbNull, Prisma.DbNull], "the new project may have no key for the models chosen in the old one");
 });
 
 // Row 96: a ticket's live execution, `status`, planned from `ticketTitle`; every write in the transaction is recorded.
@@ -260,7 +263,7 @@ test("a retry plans a failed or blocked ticket again from its text, and only fro
   const real = { $transaction: prisma.$transaction };
   t.after(() => Object.assign(prisma, real));
   const failed = { id: "f", status: "FAILED", parentExecutionId: null, workItemId: "wi", projectId: "p", repositoryId: "r", idempotencyKey: "wi:rev", correlationId: "c", ticketTitle: "Fix the total", ticketDescription: "Round to cents.", taskType: "refactor", workItem: { title: "edited", description: "" } };
-  const run = async (execution, newest = execution.id) => {
+  const run = async (execution, newest = execution.id, models = undefined) => {
     const created = [];
     const events = [];
     const tx = {
@@ -275,7 +278,7 @@ test("a retry plans a failed or blocked ticket again from its text, and only fro
       outboxEvent: { create: async ({ data }) => events.push({ type: data.topic }) },
     };
     prisma.$transaction = async (fn) => fn(tx);
-    return { result: await retryExecution(execution.id, "trello:zack"), created, events };
+    return { result: await retryExecution(execution.id, "trello:zack", models), created, events };
   };
 
   const { result, created, events } = await run(failed);
@@ -283,6 +286,13 @@ test("a retry plans a failed or blocked ticket again from its text, and only fro
   assert.deepEqual([created[0].idempotencyKey, created[0].ticketTitle, created[0].ticketDescription, created[0].taskType], ["wi:rev:retry", "Fix the total", "Round to cents.", "refactor"]);
   assert.deepEqual(events.map((e) => e.type), ["EXECUTION_CREATED", "execution.plan", "EXECUTION_RETRIED"]);
   assert.equal((await run({ ...failed, status: "BLOCKED" })).result.id, "new", "a blocked run is retried too");
+
+  // A ticket's /retry names no models: it keeps the ones chosen for the run before. The page can change each.
+  const own = { ...failed, models: { code: sol, review: sol } };
+  const stored = async (models) => (await run(own, "f", models)).created[0].models;
+  assert.deepEqual(await stored(), { code: sol, review: sol });
+  assert.deepEqual(await stored({ plan: luna, code: null }), { review: sol, plan: luna });
+  assert.equal(await stored({ code: null, review: null }), Prisma.DbNull);
 
   for (const [why, execution, newest] of [
     ["canceled by a person", { ...failed, status: "CANCELED" }, "f"],
@@ -437,4 +447,26 @@ test("repository API accepts and persists maxRunTokens and rejects values outsid
     assert.equal(rejected.status, 400);
     assert.match(JSON.stringify(rejected.body), /maxRunTokens must be a whole number from 200,000 to 50,000,000/);
   }
+});
+
+test("the models chosen with a plan decision are stored in the same step as the decision, and a decision without any leaves them", async (t) => {
+  const { approvePlan, requestPlanRevision } = require("../dist/services/executionService");
+  const real = { $transaction: prisma.$transaction, plan: prisma.plan };
+  t.after(() => Object.assign(prisma, real));
+  prisma.plan = { findFirst: async () => null };
+  let moved;
+  const tx = {
+    execution: { findUnique: async () => ({ id: "e", status: "AWAITING_PLAN_APPROVAL", correlationId: "c", models: { review: sol } }), updateMany: async ({ data }) => ((moved = data), { count: 1 }) },
+    approval: { findFirst: async () => ({ id: "a", snapshotHash: "h" }), updateMany: async () => ({ count: 1 }), findUniqueOrThrow: async () => ({}) },
+    plan: { count: async () => 1, updateMany: async () => ({}) },
+    executionEvent: { findFirst: async () => null, create: async () => ({}) },
+    outboxEvent: { create: async () => ({}) },
+  };
+  prisma.$transaction = async (fn) => fn(tx);
+  await approvePlan("e", "h", "sam", undefined, [], { code: sol, review: null });
+  assert.deepEqual(moved, { status: "QUEUED", models: { code: sol } });
+  await requestPlanRevision("e", "h", "sam", "Keep the header", { plan: sol });
+  assert.deepEqual(moved, { status: "PLANNING", models: { review: sol, plan: sol } });
+  await approvePlan("e", "h", "sam");
+  assert.deepEqual(moved, { status: "QUEUED" });
 });

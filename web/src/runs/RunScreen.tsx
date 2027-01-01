@@ -7,6 +7,7 @@ import { Icon } from "../shared/Icon";
 import { PlanView } from "./PlanView";
 import { Questions } from "./Questions";
 import { Retry } from "./Retry";
+import { ModelsUsed } from "./RunModels";
 import { StepView } from "./StepView";
 import { ago, Answer, buildSteps, byTicket, canRetry, hasEnded, LineNote, MAX_ATTEMPTS, outcomeInfo, parseDiff, pendingApproval, planParts, planRequests, pullRequestUrl, repositoryOf, Run, rowStatus, RunRow, runStatus, summaryMark, summaryOpen, titleOf, ToolCall, verdictOf } from "./model";
 
@@ -123,8 +124,6 @@ export const RunScreen = ({ id }: { id: string }) => {
   const verdict = verdictOf(run.events);
   const attempt = [...groups].reverse().find((group) => group.attempt)?.attempt;
   const modelCalls = run.usage.reduce((total, row) => total + row.calls, 0);
-  const models = [...new Set(run.usage.map((row) => row.model))];
-  const tokens = run.usage.reduce((total, row) => total + row.inputTokens + row.outputTokens, 0);
   const pullRequest = pullRequestUrl(run);
   const pending = pendingApproval(run);
   const publishing = run.parentExecutionId
@@ -316,7 +315,7 @@ export const RunScreen = ({ id }: { id: string }) => {
           {status.group === "waiting" &&
             (pending ? (
               // Keyed by the approval, so a new plan or change starts with a fresh form.
-              <Decision key={pending.snapshotHash} id={id} pending={pending} questions={questions} answers={answers} onAsk={() => { setAsked(asked + 1); pick(PLAN); }} publishing={publishing} notes={queued} onRemoveNote={removeNote} onSent={() => { setNoted({ hash: "", items: [] }); setDecided((count) => count + 1); }} />
+              <Decision key={pending.snapshotHash} id={id} run={run} pending={pending} questions={questions} answers={answers} onAsk={() => { setAsked(asked + 1); pick(PLAN); }} publishing={publishing} notes={queued} onRemoveNote={removeNote} onSent={() => { setNoted({ hash: "", items: [] }); setDecided((count) => count + 1); }} />
             ) : (
               <div className="notice warn">
                 <strong>Waiting for you</strong>
@@ -344,7 +343,7 @@ export const RunScreen = ({ id }: { id: string }) => {
               <pre>{run.lastError}</pre>
             </div>
           )}
-          {canRetry(run, ofTicket ?? []) && <Retry id={id} />}
+          {canRetry(run, ofTicket ?? []) && <Retry run={run} />}
           {(pullRequest || became) && (
             <p className="check">
               {pullRequest ? (
@@ -392,6 +391,7 @@ export const RunScreen = ({ id }: { id: string }) => {
               })}
             </>
           )}
+          <ModelsUsed steps={run.steps} ended={hasEnded(run.status)} />
           <h2 className="label">Run</h2>
           <p className="muted">
             Started {ago(run.createdAt)} ago
@@ -403,14 +403,6 @@ export const RunScreen = ({ id }: { id: string }) => {
               </>
             )}
             {modelCalls} model {modelCalls === 1 ? "call" : "calls"}
-            <br />
-            {models.map((model) => (
-              <span key={model} className="chip accent">
-                {model}
-              </span>
-            ))}
-            <br />
-            {tokens.toLocaleString("en")} tokens
           </p>
           </div>
         </aside>

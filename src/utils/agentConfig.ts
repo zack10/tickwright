@@ -60,6 +60,21 @@ export const withStepModels = (config: unknown, steps: Partial<Record<Step, Chos
   return next;
 };
 
+/** The models chosen for one run, by step; null or missing: the project's. */
+export type RunModels = Partial<Record<Step, ChosenModel | null>>;
+
+/** The run's choice with what a person just decided: null goes back to the project's model. */
+export const chosenWith = (stored: unknown, change: RunModels | undefined) =>
+  Object.fromEntries(Object.entries({ ...(isRecord(stored) ? stored : {}), ...change }).filter(([, chosen]) => chosen)) as RunModels;
+
+/** The project's agent as one run uses it: the run's own models, each on the key the project has for its provider. */
+export const agentForRun = <T extends StoredAgent>(agent: T, models: unknown): T => {
+  const chosen = chosenWith(models, undefined);
+  if (!Object.keys(chosen).length) return agent;
+  // Before a step's entries are replaced: one of them may be all that holds its provider's key.
+  return { ...agent, config: { ...withStepModels(agent.config, chosen), keys: storedKeys(agent) } };
+};
+
 export const protectAgentConfig = (
   value: unknown,
 ): Prisma.InputJsonObject | undefined => {

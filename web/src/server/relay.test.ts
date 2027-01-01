@@ -155,14 +155,22 @@ describe("deciding an approval through the relay", () => {
     expect(seen.length).toBe(before);
   });
 
-  it("passes a retry of a run, which carries nothing", async () => {
+  it("passes a retry of a run, with only the models chosen for it", async () => {
     const url = `/api/executions/${id}/retry`;
     expect((await post(url, "{}")).status).toBe(200);
     expect(seen.at(-1)).toMatchObject({ method: "POST", url });
     const before = seen.length;
     expect((await post(url, JSON.stringify({ model: "x" }))).status).toBe(400);
+    expect((await post(url, JSON.stringify({ models: { code: { provider: "openai", model: "m", apiKey: "k" } } }))).status).toBe(400);
     expect((await post(url, "{}", { origin: "http://evil.example" })).status).toBe(403);
     expect(seen.length).toBe(before);
+    const models = { plan: null, code: { provider: "openai", model: "m" } };
+    expect((await post(url, JSON.stringify({ models }))).status).toBe(200);
+    expect(JSON.parse(seen.at(-1)!.body)).toEqual({ models });
+    const decision = { approved: true, snapshotHash: hash, models };
+    expect((await post(`/api/executions/${id}/approvals/plan`, JSON.stringify(decision))).status).toBe(200);
+    expect(JSON.parse(seen.at(-1)!.body)).toEqual(decision);
+    expect((await post(`/api/executions/${id}/approvals/plan`, JSON.stringify({ ...decision, models: "m" }))).status).toBe(400);
   });
 
   it("sends on only the decision, with the token the page never sees", async () => {

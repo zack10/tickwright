@@ -19,7 +19,12 @@ export interface Decision {
   revise?: boolean;
   /** One per question of the plan: an option's number, or the person's own words. */
   answers?: Array<number | string | null>;
+  /** What changed in the models chosen for this run; null is the project's. */
+  models?: RunModels;
 }
+
+/** The models chosen for one run, by step. */
+export type RunModels = Partial<Record<"plan" | "code" | "review", { provider: string; model: string } | null>>;
 
 /** One of the few changes the relay passes on. */
 export const send = async <T = unknown>(path: string, change: object) => {
@@ -35,7 +40,7 @@ export const decide = async (executionId: string, type: "plan" | "publish", deci
 };
 
 /** Plans a ticket again after its run failed or was blocked; answers the new run. */
-export const retryRun = (executionId: string) => send<{ id: string }>(`/api/executions/${executionId}/retry`, {});
+export const retryRun = (executionId: string, models: RunModels) => send<{ id: string }>(`/api/executions/${executionId}/retry`, { models });
 
 /**
  * The last answer for `key`, kept while the next one is read: turning a page must not blank the screen.

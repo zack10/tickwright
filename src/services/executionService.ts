@@ -3,9 +3,15 @@ import crypto from "crypto";
 import { config } from "../config";
 import prisma from "../db";
 import { AppError } from "../errors/AppError";
+import { chosenWith, RunModels } from "../utils/agentConfig";
 import { DecisionAnswers, readDecisions, settleDecisions } from "./planDecisions";
 
 const json = (value: unknown) => value as Prisma.InputJsonValue;
+/** The run's own models as stored: nothing when every step uses the project's. */
+const modelsData = (stored: unknown, change?: RunModels) => {
+  const models = chosenWith(stored, change);
+  return { models: Object.keys(models).length ? json(models) : Prisma.DbNull };
+};
 export const hashSnapshot = (value: unknown) =>
   crypto.createHash("sha256").update(JSON.stringify(value)).digest("hex");
 
@@ -154,7 +160,7 @@ export const createExecution = async (input: {
       }
       replaced = { id: live.id, ticket: before };
     }
-    const execution = await startRoot(tx, { ...input, idempotencyKey }, replaced ? { replaces: replaced.id } : {});
+    const execution = await startRoot(tx, { ...input, idempotencyKey, models: live?.models }, replaced ? { replaces: replaced.id } : {});
     return { execution, ...(replaced ? { replaced } : {}) };
   }).catch(async (error: unknown) => ({ execution: await alreadyCreated(idempotencyKey)(error) }));
 };
@@ -162,12 +168,16 @@ export const createExecution = async (input: {
 /** A new root execution of a ticket, sent to the plan step. */
 const startRoot = async (
   tx: Prisma.TransactionClient,
-  input: { projectId: string; workItemId: string; repositoryId: string; idempotencyKey: string; ticket: { title: string; description: string | null }; taskType: string | null },
+  input: { projectId: string; workItemId: string; repositoryId: string; idempotencyKey: string; ticket: { title: string; description: string | null }; taskType: string | null; models: unknown },
   created: Record<string, unknown>,
+  models?: RunModels,
 ) => {
+  const place = await placeOf(tx, input);
   const execution = await tx.execution.create({
     data: {
-      ...(await placeOf(tx, input)),
+      ...place,
+      // Chosen for the run before this one, in its project: another project may have no key for them.
+      ...modelsData(place.projectId === input.projectId ? input.models : null, models),
       workItemId: input.workItemId,
       repositoryId: input.repositoryId,
       idempotencyKey: input.idempotencyKey,
@@ -198,9 +208,9 @@ export const RETRYABLE: ExecutionStatus[] = ["FAILED", "BLOCKED"];
  * Plans a ticket again after its execution failed or was blocked, from the same text: the polls
  * find the failed execution under the ticket's version and start nothing (row 100). Null when it
  * cannot be retried (not a root, not ended that way, or not the ticket's newest), so a second
- * `/retry` starts nothing.
+ * `/retry` starts nothing. It keeps the models chosen for the failed run, with what `models` changes.
  */
-export const retryExecution = async (executionId: string, actor: string) =>
+export const retryExecution = async (executionId: string, actor: string, models?: RunModels) =>
   prisma.$transaction(async (tx) => {
     const failed = await tx.execution.findUnique({ where: { id: executionId }, include: { workItem: true } });
     if (!failed || failed.parentExecutionId || !RETRYABLE.includes(failed.status)) return null;
@@ -215,6 +225,7 @@ export const retryExecution = async (executionId: string, actor: string) =>
       tx,
       { ...failed, idempotencyKey: `${failed.idempotencyKey}:retry`, ticket: ticketOf(failed) },
       { retryOf: failed.id },
+      models,
     );
     await event(tx, failed.id, "EXECUTION_RETRIED", { actor, executionId: execution.id }, failed.correlationId);
     return execution;
@@ -263,7 +274,7 @@ export const recordEditAfterPullRequest = async (rootId: string, revisionHash: s
  * Returns undefined when another poll started this round first.
  */
 export const createFollowUpExecution = async (
-  root: { id: string; projectId: string; workItemId: string; repositoryId: string; branchName: string | null; correlationId: string; ticketTitle: string | null; ticketDescription: string | null; taskType: string | null },
+  root: { id: string; projectId: string; workItemId: string; repositoryId: string; branchName: string | null; correlationId: string; ticketTitle: string | null; ticketDescription: string | null; taskType: string | null; models?: unknown },
   feedbackIds: string[],
   headSha: string,
 ) => {
@@ -282,9 +293,12 @@ export const createFollowUpExecution = async (
   const idempotencyKey = `${root.id}:follow-up:${round}`;
   return prisma
     .$transaction(async (tx) => {
+      const place = await placeOf(tx, root);
       const execution = await tx.execution.create({
         data: {
-          ...(await placeOf(tx, root)),
+          ...place,
+          // The root's own models, as on a retry.
+          ...modelsData(place.projectId === root.projectId ? root.models : null),
           workItemId: root.workItemId,
           repositoryId: root.repositoryId,
           parentExecutionId: root.id,
@@ -482,6 +496,7 @@ export const requestPlanRevision = async (
   snapshotHash: string,
   actor: string,
   feedback: string,
+  models?: RunModels,
 ) =>
   prisma.$transaction(async (tx) => {
     const execution = await tx.execution.findUnique({ where: { id: executionId } });
@@ -506,7 +521,7 @@ export const requestPlanRevision = async (
     const moved = await tx.execution.updateMany({
       where: { id: executionId, status: "AWAITING_PLAN_APPROVAL" },
       data: revised
-        ? { status: "PLANNING" }
+        ? { status: "PLANNING", ...(models && modelsData(execution.models, models)) }
         : {
             status: "BLOCKED",
             lastError: `The plan was revised ${versions} times without being approved (PLAN_MAX_VERSIONS)`,
@@ -538,6 +553,7 @@ export const decideApproval = async (
   snapshotHash: string,
   actor: string,
   comment?: string,
+  models?: RunModels,
 ) =>
   prisma.$transaction(async (tx) => {
     const execution = await tx.execution.findUnique({
@@ -571,7 +587,7 @@ export const decideApproval = async (
     const moved = await tx.execution.updateMany({
       where: { id: executionId, status: transition.from },
       data: approved
-        ? { status: transition.to }
+        ? { status: transition.to, ...(models && modelsData(execution.models, models)) }
         : {
             status: "CANCELED",
             lastError: `${type} rejected: ${comment ?? "No reason supplied"}`,
@@ -617,6 +633,7 @@ export const approvePlan = async (
   actor: string,
   comment?: string,
   answers: DecisionAnswers = [],
+  models?: RunModels,
 ) => {
   const plan = await prisma.plan.findFirst({
     where: { executionId, snapshotHash, status: "PENDING_APPROVAL" },
@@ -628,8 +645,8 @@ export const approvePlan = async (
     throw AppError.conflict(`The plan needs an answer before it can be approved: ${open.map(({ question }) => question).join(" ")}`);
   const note = [text, comment].filter(Boolean).join("\n\n") || undefined;
   return replan
-    ? requestPlanRevision(executionId, snapshotHash, actor, note ?? "")
-    : decideApproval(executionId, "PLAN", true, snapshotHash, actor, note);
+    ? requestPlanRevision(executionId, snapshotHash, actor, note ?? "", models)
+    : decideApproval(executionId, "PLAN", true, snapshotHash, actor, note, models);
 };
 
 /**

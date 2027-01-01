@@ -37,6 +37,7 @@ const SETUP: Array<[RegExp, string[]]> = [
   [/^\/api\/setup\/tickets\/remove$/, ["id"]],
   [/^\/api\/setup\/tickets\/edit$/, ["id"]],
   [/^\/api\/setup\/repositories\/people$/, ["repositoryId"]],
+  [/^\/api\/setup\/repositories\/move$/, ["repositoryId", "projectId"]],
   [/^\/api\/setup\/repositories\/reviewers$/, ["repositoryId", "reviewers", "reviewBots"]],
   [/^\/api\/setup\/repositories\/limits$/, ["repositoryId", "maxRunSeconds", "maxAgentSteps", "maxRunTokens", "maxChangedFiles", "maxInstructionChars"]],
   // Retrying a failed or blocked run: nothing is sent with it.

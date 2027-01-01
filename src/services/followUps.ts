@@ -47,7 +47,7 @@ export const formatConflictComment = (base: string) =>
  * conflict is told again. The agent does not resolve conflicts (roadmap Phase 7).
  */
 export const handBackConflict = async (
-  root: { id: string; projectId: string; workItem: Parameters<typeof commentOnWorkItem>[1] },
+  root: { id: string; repositoryId: string; workItem: Parameters<typeof commentOnWorkItem>[1] },
   sourceControl: Pick<Awaited<ReturnType<typeof sourceControlFor>>, "commentOnPullRequest">,
   number: number,
   conflict: { head: string; base: string },
@@ -56,7 +56,7 @@ export const handBackConflict = async (
   if (told) return false;
   await graphEvent(root.id, CONFLICT_EVENT, conflict);
   const note = formatConflictComment(conflict.base);
-  await commentOnWorkItem(root.projectId, root.workItem, note).catch((error) =>
+  await commentOnWorkItem(root.repositoryId, root.workItem, note).catch((error) =>
     console.error(`Conflict note on the ticket failed for ${root.id}: ${describeError(error)}`),
   );
   await sourceControl.commentOnPullRequest(number, note).catch((error) =>
@@ -77,13 +77,13 @@ export const formatUnchangedAnswer = (summary: string) =>
  * a token, 2026-12-01).
  */
 export const answerUnchangedRound = async (
-  round: { id: string; projectId: string; workItem: Parameters<typeof commentOnWorkItem>[1] },
+  round: { id: string; repositoryId: string; workItem: Parameters<typeof commentOnWorkItem>[1] },
   sourceControl: Pick<Awaited<ReturnType<typeof sourceControlFor>>, "commentOnPullRequest"> | undefined,
   number: number | undefined,
   summary: string,
 ) => {
   const note = formatUnchangedAnswer(summary);
-  await commentOnWorkItem(round.projectId, round.workItem, note).catch((error) =>
+  await commentOnWorkItem(round.repositoryId, round.workItem, note).catch((error) =>
     console.error(`Answer on the ticket failed for ${round.id}: ${describeError(error)}`),
   );
   if (sourceControl && number !== undefined)
@@ -169,7 +169,7 @@ export const releaseFailedRounds = async () => {
       }
       await graphEvent(round.id, FAILED_ROUND_EVENT, { released: 0, inARow, limit });
       const note = formatFailedRoundsComment(inARow);
-      await commentOnWorkItem(root.projectId, root.workItem, note).catch((error) =>
+      await commentOnWorkItem(root.repositoryId, root.workItem, note).catch((error) =>
         console.error(`Failed rounds note on the ticket failed for ${root.id}: ${describeError(error)}`),
       );
       const number = (root.artifacts[0]?.metadata as { number?: unknown } | null)?.number;
@@ -350,7 +350,7 @@ export const formatFindingReply = (verdict: string, note: string | null, pushed:
  * commit is on the branch; a round that changed nothing says so.
  */
 export const replyToFindings = async (
-  round: { id: string; projectId: string; workItem: Parameters<typeof commentOnWorkItem>[1] },
+  round: { id: string; repositoryId: string; workItem: Parameters<typeof commentOnWorkItem>[1] },
   sourceControl: Pick<Awaited<ReturnType<typeof sourceControlFor>>, "commentOnPullRequest" | "replyToReviewComment">,
   number: number,
   pushed: boolean,
@@ -383,7 +383,7 @@ export const replyToFindings = async (
       : `**My answers to the review bot's findings.** None needed a change, so nothing was pushed:`,
     ...lines,
   ].join("\n");
-  await commentOnWorkItem(round.projectId, round.workItem, summary).catch((error) =>
+  await commentOnWorkItem(round.repositoryId, round.workItem, summary).catch((error) =>
     console.error(`Findings summary on the ticket failed for ${round.id}: ${describeError(error)}`),
   );
   await sourceControl.commentOnPullRequest(number, signed(summary)).catch((error) =>
@@ -494,7 +494,7 @@ export const startFollowUps = async () => {
         if (told) continue;
         await graphEvent(root.id, ROUND_LIMIT_EVENT, { rounds, limit });
         const note = formatRoundLimitComment(rounds);
-        await commentOnWorkItem(root.projectId, root.workItem, note).catch((error) =>
+        await commentOnWorkItem(root.repositoryId, root.workItem, note).catch((error) =>
           console.error(`Round limit note on the ticket failed for ${root.id}: ${describeError(error)}`),
         );
         await sourceControl.commentOnPullRequest(number, note).catch((error) =>
@@ -509,7 +509,7 @@ export const startFollowUps = async () => {
           if (told) continue;
           await graphEvent(root.id, BOT_ROUND_LIMIT_EVENT, { rounds: botRounds, limit: policy?.maxBotRounds ?? DEFAULT_MAX_BOT_ROUNDS });
           const note = formatBotRoundLimitComment(botRounds);
-          await commentOnWorkItem(root.projectId, root.workItem, note).catch((error) =>
+          await commentOnWorkItem(root.repositoryId, root.workItem, note).catch((error) =>
             console.error(`Bot round limit note on the ticket failed for ${root.id}: ${describeError(error)}`),
           );
           await sourceControl.commentOnPullRequest(number, note).catch((error) =>
@@ -523,7 +523,7 @@ export const startFollowUps = async () => {
       if (!created) continue;
       started++;
       const note = formatFollowUpComment(created.round, root.feedback);
-      await commentOnWorkItem(root.projectId, root.workItem, note).catch((error) =>
+      await commentOnWorkItem(root.repositoryId, root.workItem, note).catch((error) =>
         console.error(`Follow-up note on the ticket failed for ${created.execution.id}: ${describeError(error)}`),
       );
       await sourceControl.commentOnPullRequest(number, note).catch((error) =>

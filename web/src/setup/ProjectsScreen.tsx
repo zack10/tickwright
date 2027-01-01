@@ -244,8 +244,44 @@ const LimitForm = ({ project, setting, onSaved, onCancel }: FormProps) => {
   );
 };
 
+interface MoveProps {
+  repository: Project["repositories"][number];
+  project: Project;
+  others: Project[];
+  onSaved: FormProps["onSaved"];
+  onCancel: () => void;
+}
+
+const MoveForm = ({ repository, project, others, onSaved, onCancel }: MoveProps) => {
+  const [target, setTarget] = useState("");
+  const { busy, error, attempt } = useAttempt();
+  const to = others.find((item) => item.id === target);
+  const move = (event: FormEvent) => {
+    event.preventDefault();
+    attempt(async () => onSaved(await send<Setting>("/api/setup/repositories/move", { repositoryId: repository.id, projectId: target }), `${repository.name} is now in ${to?.name}.`));
+  };
+  return (
+    <form className="form inrow preview" aria-label={`Move ${repository.name}`} onSubmit={move}>
+      {error && <p role="alert" className="notice danger">{error}</p>}
+      <label>
+        Move to
+        <select value={target} disabled={busy} autoFocus onChange={(event) => setTarget(event.target.value)}>
+          <option value="">Choose a project</option>
+          {others.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
+        </select>
+      </label>
+      <p className="muted">
+        Its ticket source and GitHub connection go with it. {to ? `From its next run it uses the model and tokens of ${to.name}. Tokens it used this month stay counted in ${project.name}.` : "Tokens it used this month stay counted in this project."}
+      </p>
+      {to && !to.model && <p className="notice warn">{to.name} has no model yet, so tickets cannot start there.</p>}
+      <Buttons word="Move repository" ready={!busy && !!to} onCancel={onCancel} />
+    </form>
+  );
+};
+
 const FORMS = { name: NameForm, remove: RemoveForm, model: ModelForm, limit: LimitForm };
-type Editing = { project: string; form: keyof typeof FORMS | "new" } | null;
+/** `project` is the repository's id when one is being moved. */
+type Editing = { project: string; form: keyof typeof FORMS | "new" | "move" } | null;
 
 export const ProjectsScreen = () => {
   const { data: read, error } = useRead<Setting>("/api/setup/model", null);
@@ -320,8 +356,18 @@ export const ProjectsScreen = () => {
               )}
               <div className="part">
                 <div className="split"><strong>Repositories</strong><a href={`#/setup/github${project.id ? `/${project.id}` : ""}`}>Connect a repository</a></div>
-                {project.repositories.map((repository) => <span key={repository.name}>{repository.name}</span>)}
-                {!project.repositories.length && <span className="muted">No repository yet.</span>}
+                {project.repositories.map((repository) => {
+                  const moving = editing?.form === "move" && editing.project === repository.id;
+                  return (
+                    <div key={repository.id} className="repo">
+                      <span>{repository.name}</span>
+                      {/* With one project there is nowhere to move it. */}
+                      {projects.length > 1 && !moving && (repository.busy ? <span className="sub">A run has not ended</span> : <button type="button" className="action" aria-label={`Move ${repository.name} to another project`} onClick={() => start({ project: repository.id, form: "move" })}>Move</button>)}
+                      {moving && <MoveForm repository={repository} project={project} others={projects.filter((item) => item !== project)} onSaved={saveAs} onCancel={() => setEditing(null)} />}
+                    </div>
+                  );
+                })}
+                {!project.repositories.length && <span className="muted">{projects.length > 1 ? "No repository yet. Connect one, or move one here from another project." : "No repository yet."}</span>}
               </div>
               <div className="part">
                 {part(

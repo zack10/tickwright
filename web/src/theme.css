@@ -564,6 +564,8 @@ main.narrow .month h2, main.narrow .project h2 { margin: 0; font-size: 16px; }
 .form label.option:has(:checked) { border-color: var(--accent); background: var(--accent-soft); }
 .form label.option input { flex: none; width: 18px; height: 18px; min-height: 0; margin: 2px 0 0; accent-color: var(--accent); }
 .form .preview { align-self: stretch; display: flex; flex-direction: column; gap: 8px; padding: 14px; border-radius: 14px; background: var(--raised); }
+.card.project .repo { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 8px 12px; min-height: 44px; overflow-wrap: anywhere; }
+.card.project .repo .form { grid-column: 1 / -1; padding: 14px; border-radius: 14px; background: var(--raised); }
 .links { display: flex; gap: 20px; }
 .split.pagehead { margin-bottom: 16px; }
 .pagehead h1 { margin-bottom: 4px; }

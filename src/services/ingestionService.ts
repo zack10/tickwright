@@ -75,7 +75,7 @@ export const syncIntegrationConnection = async (connectionId: string) => {
       // An edit is not planned either, but the ticket says so and how to have it made (row 96).
       const after = await recordEditAfterPullRequest(finished.id, item.revisionHash, ticket);
       if (after)
-        await commentOnWorkItem(connection.projectId, workItem, formatTicketEditedAfterPullRequest(after.planned, ticket, after.closed)).catch((error) =>
+        await commentOnWorkItem(repositoryId, workItem, formatTicketEditedAfterPullRequest(after.planned, ticket, after.closed)).catch((error) =>
           console.error(`Ticket change note failed for ${workItem.id}: ${describeError(error)}`),
         );
       continue;
@@ -91,7 +91,7 @@ export const syncIntegrationConnection = async (connectionId: string) => {
     // Once: the next poll finds the new execution by its key, or the recorded edit.
     const note = replaced ? formatTicketChange(replaced.ticket, ticket) : edited ? formatTicketEditedDuringChange(edited.planned, ticket, edited.publishing) : "";
     if (note)
-      await commentOnWorkItem(connection.projectId, workItem, note).catch((error) =>
+      await commentOnWorkItem(repositoryId, workItem, note).catch((error) =>
         console.error(`Ticket change note failed for ${workItem.id}: ${describeError(error)}`),
       );
     ingested++;
@@ -112,15 +112,15 @@ export const syncIntegrationConnection = async (connectionId: string) => {
 };
 
 /**
- * Posts a comment on the source ticket through the project's enabled
- * connection for that tracker. No-op when no adapter or connection exists.
+ * Posts a comment on the source ticket through the enabled connection
+ * of its repository for that tracker. No-op when no adapter or connection exists.
  */
 export const commentOnWorkItem = async (
-  projectId: string,
+  repositoryId: string,
   workItem: { externalSystem: ExternalSystem; externalId: string },
   text: string,
 ) => {
-  const tracker = await trackerFor(projectId, workItem.externalSystem);
+  const tracker = await trackerFor(repositoryId, workItem.externalSystem);
   if (!tracker) return;
   await tracker.adapter.comment(tracker.config, workItem.externalId, signed(text));
 };

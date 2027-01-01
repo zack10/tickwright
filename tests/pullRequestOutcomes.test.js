@@ -212,7 +212,7 @@ registerTrackerAdapter({
 
 test("a merge records whether the issue was closed, and is still recorded when that cannot be read", async (t) => {
   const real = prisma.integrationConnection;
-  prisma.integrationConnection = { findFirst: async () => ({ encryptedConfig: sealIntegrationConfig({}) }) };
+  prisma.integrationConnection = { findMany: async () => [{ encryptedConfig: sealIntegrationConfig({}) }] };
   t.after(() => (prisma.integrationConnection = real));
   const ids = ["closed", "open", "unreadable"];
   const executions = ids.map((id, index) => {
@@ -239,7 +239,7 @@ test("a merge seconds old waits for the next check, so the host has closed its i
     { ...execution("card", 31), projectId: "p", workItem: { externalSystem: "TRELLO", externalId: "card" } },
   ]);
   const real = prisma.integrationConnection;
-  prisma.integrationConnection = { findFirst: async () => null };
+  prisma.integrationConnection = { findMany: async () => [] };
   t.after(() => (prisma.integrationConnection = real));
   await recordPullRequestOutcomes();
   assert.deepEqual(saved.events.map((event) => event.executionId), ["card"]);

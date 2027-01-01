@@ -71,6 +71,31 @@ test("an execution keeps the ticket text and task type it started from, and a fo
   assert.deepEqual(ticketOf({ ticketTitle: null, ticketDescription: null, workItem }), workItem, "an execution made before the copy existed reads the work item");
 });
 
+test("a retry and a feedback round of a repository that moved run in its project now, not in the one the first run was in", async (t) => {
+  const real = { execution: prisma.execution, $transaction: prisma.$transaction, plan: prisma.plan };
+  t.after(() => Object.assign(prisma, real));
+  const created = [], order = [];
+  const root = { id: "root", status: "FAILED", parentExecutionId: null, projectId: "old", workItemId: "wi", repositoryId: "r", idempotencyKey: "k", branchName: "agent/root", correlationId: "c", ticketTitle: "T", ticketDescription: null, taskType: null };
+  const tx = {
+    $queryRaw: async (strings) => (order.push(strings.join("?")), []),
+    repository: { findUnique: async () => (order.push("read"), { projectId: "new", executionPolicy: null, project: { monthlyTokens: 7_000_000 } }) },
+    execution: { findUnique: async () => root, findFirst: async () => ({ id: "root" }), create: async ({ data }) => (created.push(data), { id: "next", correlationId: "c2" }) },
+    executionEvent: { findFirst: async () => null, create: async () => ({}) },
+    outboxEvent: { create: async () => ({}) },
+    plan: { create: async () => ({ id: "plan" }) },
+    planTask: { create: async () => ({}) },
+    approval: { create: async () => ({}) },
+    executionFeedback: { updateMany: async ({ where }) => ({ count: where.id.in.length }) },
+  };
+  prisma.$transaction = async (fn) => fn(tx);
+  prisma.plan = { findFirst: async () => ({ acceptanceCriteria: [], tasks: [{ key: "k", title: "T", description: "", type: "FEATURE", expectedOutput: {} }] }) };
+  prisma.execution = { count: async () => 0 };
+  await retryExecution("root", "sam");
+  assert.match(order.at(-2), /"Repository".*FOR SHARE/, "a move that is under way is waited for before its project is read");
+  await createFollowUpExecution(root, ["f1"], "head");
+  assert.deepEqual(created.map((data) => [data.projectId, data.budget.maxTokens]), [["new", 7_000_000], ["new", 7_000_000]]);
+});
+
 // Row 96: a ticket's live execution, `status`, planned from `ticketTitle`; every write in the transaction is recorded.
 const stubLiveExecution = (t, status, ticketTitle = "Fix the total", told = null) => {
   const real = { execution: prisma.execution, $transaction: prisma.$transaction };

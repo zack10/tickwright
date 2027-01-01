@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { compact, dollars } from "../cost/cost";
-import { allowed, attention, fullness, Project, resetDay, Setting, sharedBy } from "./allowance";
+import { allowed, attention, fullness, movedAway, Project, resetDay, Setting, sharedBy } from "./allowance";
 import { Icon } from "./Icon";
 
 const Bar = ({ used, max, label }: { used: number; max: number; label: string }) => {
@@ -110,14 +110,15 @@ export const MonthCard = ({ setting }: { setting?: Setting }) => {
   const limited = allowed(setting?.projects ?? []);
   const shown = [...limited, ...(setting?.projects.filter((project) => !project.monthlyTokens && project.month.tokens) ?? [])];
   if (!setting || !shown.length) return null;
-  const parts = ({ repositories, month }: Project) => (
+  const parts = (project: Project) => (
     <div className="parts">
-      {repositories.filter((repository) => repository.tokens).map((repository) => (
+      {project.repositories.filter((repository) => repository.tokens).map((repository) => (
         <div key={repository.name}>
           <div className="split"><span>{repository.name}</span><span className="muted">{compact(repository.tokens)}, {repository.runs} {repository.runs === 1 ? "run" : "runs"}</span></div>
-          <div className="allowancebar part" aria-hidden="true"><div style={{ width: `${(repository.tokens / month.tokens) * 100}%` }} /></div>
+          <div className="allowancebar part" aria-hidden="true"><div style={{ width: `${(repository.tokens / project.month.tokens) * 100}%` }} /></div>
         </div>
       ))}
+      {movedAway(project) > 0 && <div className="split"><span className="muted">Moved to another project since</span><span className="muted">{compact(movedAway(project))}</span></div>}
     </div>
   );
   return (

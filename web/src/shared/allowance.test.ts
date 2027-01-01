@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { rowStatus } from "../runs/model";
-import { ALLOWANCE, ALLOWANCE_KIND, allowed, attention, fullness, Project, resetDay, sharedBy, tokensLeft } from "./allowance";
+import { ALLOWANCE, ALLOWANCE_KIND, allowed, attention, fullness, movedAway, Project, resetDay, sharedBy, tokensLeft } from "./allowance";
 import { sliderOf } from "../setup/repositories";
 
 describe("a project's monthly allowance", () => {
@@ -20,6 +20,10 @@ describe("a project's monthly allowance", () => {
     expect(of(50_000_000, 21_300_000)).toBe("28.7M of 50M left this month");
     expect(of(50_000_000, 51_000_000)).toBe("0 of 50M left this month");
     expect(of(null, 51_000_000)).toBe("each run up to 5M");
+  });
+
+  it("still counts the tokens of a repository that has moved away", () => {
+    expect(movedAway({ month: { tokens: 10 }, repositories: [{ tokens: 4 }, { tokens: 1 }] } as Project)).toBe(5);
   });
 
   it("names up to two repositories and counts more", () => {

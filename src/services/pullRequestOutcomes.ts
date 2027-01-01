@@ -92,10 +92,10 @@ export const reopenClosedPullRequests = async () => {
  * trackers. Read, not assumed: the issue stays open if the closing line was removed from the description.
  * A failed read is logged and left out, so it never stops the outcome being recorded.
  */
-const closedTicketEvent = async (projectId: string, workItem: { externalSystem: ExternalSystem; externalId: string } | null) => {
+const closedTicketEvent = async (repositoryId: string, workItem: { externalSystem: ExternalSystem; externalId: string } | null) => {
   if (!workItem) return;
   try {
-    const tracker = await trackerFor(projectId, workItem.externalSystem);
+    const tracker = await trackerFor(repositoryId, workItem.externalSystem);
     if (!tracker?.adapter.closing) return;
     const closed = await tracker.adapter.closing.isClosed(tracker.config, workItem.externalId);
     return { type: closed ? "TICKET_CLOSED" : "TICKET_STILL_OPEN", payload: { issue: workItem.externalId } };
@@ -168,7 +168,7 @@ export const recordPullRequestOutcomes = async () => {
         filesChangedByPersonCount: personChanged?.length,
         followUpRounds,
       };
-      const ticketEvent = outcome.state === "MERGED" ? await closedTicketEvent(execution.projectId, execution.workItem) : undefined;
+      const ticketEvent = outcome.state === "MERGED" ? await closedTicketEvent(execution.repositoryId, execution.workItem) : undefined;
       await prisma.$transaction(async (tx) => {
         if (mergedPath && outcome.diff !== undefined)
           await tx.artifact.create({

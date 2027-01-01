@@ -7,7 +7,8 @@ export interface Project {
   name: string;
   /** No repositories and no past runs: it can be deleted. */
   empty: boolean;
-  repositories: Array<{ name: string; tokens: number; runs: number }>;
+  /** `busy`: a run of it has not ended, so it cannot be moved to another project. */
+  repositories: Array<{ id: string; busy: boolean; name: string; tokens: number; runs: number }>;
   provider: string | null;
   model: string | null;
   hasKey: boolean;
@@ -43,6 +44,9 @@ export const resetDay = (at: string) => new Date(at).toLocaleDateString("en-US",
 /** Who shares an allowance, by name while there are at most two. */
 export const sharedBy = (repositories: Array<{ name: string }>) =>
   repositories.length > 2 ? `${repositories.length} repositories` : repositories.map(({ name }) => name.slice(name.indexOf("/") + 1)).join(", ") || "no repository yet";
+
+/** This month's tokens of repositories that were moved to another project since: they stay counted where they were used. */
+export const movedAway = ({ month, repositories }: Project) => month.tokens - repositories.reduce((sum, { tokens }) => sum + tokens, 0);
 
 /** The projects with an allowance, the fullest first, as it stops first; with a repository, only the project it is in. */
 export const allowed = (projects: Project[], repository?: string) => {

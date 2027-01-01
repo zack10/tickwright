@@ -63,11 +63,14 @@ export const useRead = <T>(path: string | null, every: number | null, version: s
     if (!path) return;
     let stopped = false;
     let timer: number | undefined;
+    // A page opened in a background tab has nothing to show yet: only the reads after the first wait for it to be looked at.
+    let first = true;
     const again = (ms: number) => {
       timer = window.setTimeout(read, ms);
     };
     const read = async () => {
-      if (document.hidden && every) return again(every);
+      if (document.hidden && every && !first) return again(every);
+      first = false;
       try {
         const { data, busy } = await get<T>(path);
         if (stopped) return;

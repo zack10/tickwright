@@ -30,6 +30,10 @@ Prompt files keep their own versions (`src/prompts/execution/*.vN.md`).
 - **Changing a project's provider keeps the old provider's key**, so you can go back or use its models for one step. It was deleted before.
 - **The Models page is now the Projects page.** Each project shows its repositories, its model and its tokens this month, and each is changed there.
 
+### Fixed
+
+- **A page opened in a background tab is ready when you get to it.** It read nothing until you looked at it, so a run could say "Reading…" for up to 5 seconds, and other pages for longer.
+
 ## [0.5.0] - 2027-01-01
 
 Tickwright can now add, remove or upgrade a dependency when a ticket asks for it, asks you what only you can settle before it starts, and no longer deletes a change that passed its checks but falls short of the ticket or ran out of budget: you decide. Each repository's run limits and each project's model can be set on the web page. Nothing in your settings or your database needs to change. One thing can break an API client: approving a plan that has questions now needs `answers`.

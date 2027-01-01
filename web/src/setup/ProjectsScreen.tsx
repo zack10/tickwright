@@ -31,9 +31,9 @@ const useAttempt = () => {
   return { busy, error, attempt };
 };
 
-const Buttons = ({ ready, onCancel }: { ready: boolean; onCancel: () => void }) => (
+const Buttons = ({ ready, onCancel, word = "Save" }: { ready: boolean; onCancel: () => void; word?: string }) => (
   <div className="choices">
-    <button type="submit" className="action primary" disabled={!ready}>Save</button>
+    <button type="submit" className="action primary" disabled={!ready}>{word}</button>
     <button type="button" className="action" onClick={onCancel}>Cancel</button>
   </div>
 );
@@ -55,6 +55,48 @@ const NameForm = ({ project, onSaved, onCancel }: FormProps) => {
       </label>
       <p className="muted">Only the name changes. Its runs and tokens stay.</p>
       <Buttons ready={!busy && next !== "" && next !== project.name} onCancel={onCancel} />
+    </form>
+  );
+};
+
+const NewForm = ({ onSaved, onCancel }: Pick<FormProps, "onSaved" | "onCancel">) => {
+  const [name, setName] = useState("");
+  const { busy, error, attempt } = useAttempt();
+  const next = name.trim();
+  const save = (event: FormEvent) => {
+    event.preventDefault();
+    attempt(async () => onSaved(await send<Setting>("/api/setup/project/add", { name: next }), `${next} is created. Choose its model next.`));
+  };
+  return (
+    <form className="card form" aria-label="New project" onSubmit={save}>
+      <h2>New project</h2>
+      {error && <p role="alert" className="notice danger">{error}</p>}
+      <label>
+        Name
+        <input type="text" autoFocus maxLength={80} placeholder="For example: Website" value={name} onChange={(event) => setName(event.target.value)} />
+      </label>
+      <p className="muted">Next you choose its model and connect repositories.</p>
+      <Buttons word="Create project" ready={!busy && next !== ""} onCancel={onCancel} />
+    </form>
+  );
+};
+
+/** Only an empty project gets here; the server refuses any other. */
+const RemoveForm = ({ project, onSaved, onCancel }: FormProps) => {
+  const { busy, error, attempt } = useAttempt();
+  const remove = (event: FormEvent) => {
+    event.preventDefault();
+    attempt(async () => onSaved(await send<Setting>("/api/setup/project/remove", { projectId: project.id }), `${project.name} is deleted.`));
+  };
+  return (
+    <form className="form inrow" aria-label={`Delete ${project.name}`} onSubmit={remove}>
+      <h2>{project.name}</h2>
+      {error && <p role="alert" className="notice danger">{error}</p>}
+      <p>It has no repositories and no past runs. {project.hasKey ? "Its model and its stored key are deleted with it." : project.model ? "Its model is deleted with it." : ""}</p>
+      <div className="choices">
+        <button type="submit" className="action primary" disabled={busy}>Yes, delete</button>
+        <button type="button" className="action" autoFocus onClick={onCancel}>Keep it</button>
+      </div>
     </form>
   );
 };
@@ -202,8 +244,8 @@ const LimitForm = ({ project, setting, onSaved, onCancel }: FormProps) => {
   );
 };
 
-const FORMS = { name: NameForm, model: ModelForm, limit: LimitForm };
-type Editing = { project: string; form: keyof typeof FORMS } | null;
+const FORMS = { name: NameForm, remove: RemoveForm, model: ModelForm, limit: LimitForm };
+type Editing = { project: string; form: keyof typeof FORMS | "new" } | null;
 
 export const ProjectsScreen = () => {
   const { data: read, error } = useRead<Setting>("/api/setup/model", null);
@@ -213,24 +255,38 @@ export const ProjectsScreen = () => {
   const setting = saved ?? read;
   const projects: Project[] = setting?.projects.length
     ? setting.projects
-    : [{ name: "default", repositories: [], provider: null, model: null, hasKey: false, monthlyTokens: null, month: { tokens: 0, cost: null, lastTokens: 0, costPerMillion: null } }];
+    : [{ name: "default", empty: false, repositories: [], provider: null, model: null, hasKey: false, monthlyTokens: null, month: { tokens: 0, cost: null, lastTokens: 0, costPerMillion: null } }];
   const first = !projects.some((project) => project.model);
+
+  const saveAs = (next: Setting, words: string) => {
+    setSaved(next);
+    setEditing(null);
+    setDone(words);
+  };
+  const start = (next: Editing) => {
+    setEditing(next);
+    setDone("");
+  };
 
   return (
     <main className="narrow">
       <p className="crumbs"><a href="#/setup">← Setup</a></p>
-      <h1>Projects</h1>
-      <p className="muted">Repositories in a project share its model and its tokens.</p>
+      <div className="split pagehead">
+        <div>
+          <h1>Projects</h1>
+          <p className="muted">Repositories in a project share its model and its tokens.</p>
+        </div>
+        {/* On a new install the first project comes with the first model. */}
+        {!!setting?.projects.length && <button type="button" className="action" onClick={() => start({ project: "", form: "new" })}>New project</button>}
+      </div>
       {error && <p role="alert" className="notice danger">{error}</p>}
       <div role="status">{done && <p className="notice ok">{done}</p>}</div>
       {!setting && !error && <p className="muted">Reading…</p>}
+      {editing?.form === "new" && <NewForm onSaved={saveAs} onCancel={() => setEditing(null)} />}
       {setting &&
         projects.map((project) => {
           const key = project.id ?? "";
-          const open = (form: keyof typeof FORMS) => () => {
-            setEditing({ project: key, form });
-            setDone("");
-          };
+          const open = (form: keyof typeof FORMS) => () => start({ project: key, form });
           /** What is stored, or its form while it is being changed. */
           const part = (form: keyof typeof FORMS, shown: ReactNode) => {
             if (editing?.project !== key || editing.form !== form) return shown;
@@ -243,9 +299,7 @@ export const ProjectsScreen = () => {
                 onSaved={(next, words) => {
                   // The first model is a step of the setup, which goes on.
                   if (first && form === "model") return void (window.location.hash = "#/setup");
-                  setSaved(next);
-                  setEditing(null);
-                  setDone(words);
+                  saveAs(next, words);
                 }}
               />
             );
@@ -253,14 +307,19 @@ export const ProjectsScreen = () => {
           return (
             <section key={key} className="card project" aria-label={`Project ${project.name}`}>
               {part(
-                "name",
+                editing?.form === "remove" ? "remove" : "name",
                 <div className="split">
                   <h2>{project.name}</h2>
-                  {project.id && <button type="button" className="textlink" aria-label={`Rename ${project.name}`} onClick={open("name")}>Rename</button>}
+                  {project.id && (
+                    <div className="links">
+                      <button type="button" className="textlink" aria-label={`Rename ${project.name}`} onClick={open("name")}>Rename</button>
+                      {project.empty && <button type="button" className="textlink" aria-label={`Delete ${project.name}`} onClick={open("remove")}>Delete</button>}
+                    </div>
+                  )}
                 </div>,
               )}
               <div className="part">
-                <div className="split"><strong>Repositories</strong><a href="#/setup/github">Connect a repository</a></div>
+                <div className="split"><strong>Repositories</strong><a href={`#/setup/github${project.id ? `/${project.id}` : ""}`}>Connect a repository</a></div>
                 {project.repositories.map((repository) => <span key={repository.name}>{repository.name}</span>)}
                 {!project.repositories.length && <span className="muted">No repository yet.</span>}
               </div>

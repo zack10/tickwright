@@ -1,4 +1,5 @@
 import { FormEvent, useEffect, useState } from "react";
+import { Setting, tokensLeft } from "../shared/allowance";
 import { send, useRead } from "../shared/api";
 import { fromGithub, newAppUrl } from "./github";
 import { Needed } from "./Needed";
@@ -10,7 +11,7 @@ interface GitHub {
   repositories: Array<{ installationId: string; owner: string; name: string; defaultBranch: string; connected: boolean }>;
 }
 
-export const GitHubScreen = () => {
+export const GitHubScreen = ({ project }: { project?: string }) => {
   const [version, setVersion] = useState(0);
   const [returned, setReturned] = useState(false);
   const [error, setError] = useState("");
@@ -22,6 +23,10 @@ export const GitHubScreen = () => {
   // Read only after a code from GitHub has been stored, so the screen does not offer to create a second app meanwhile.
   const read = useRead<GitHub>(returned ? "/api/setup/github" : null, null, version);
   const data = read.data;
+  const [chosen, setChosen] = useState(project);
+  const { data: setting, error: unread } = useRead<Setting>(data?.app ? "/api/setup/model" : null, null, version);
+  const projects = setting?.projects ?? [];
+  const into = projects.find((item) => item.id === chosen) ?? projects[0];
 
   const attempt = async (work: () => Promise<unknown>) => {
     setBusy(true);
@@ -79,7 +84,7 @@ export const GitHubScreen = () => {
   const connect = () =>
     attempt(async () => {
       for (const item of open.filter((repo) => picked.includes(`${repo.owner}/${repo.name}`)))
-        await send("/api/setup/github/repository", { installationId: item.installationId, owner: item.owner, name: item.name });
+        await send("/api/setup/github/repository", { installationId: item.installationId, owner: item.owner, name: item.name, projectId: into?.id });
       setPicked([]);
     });
 
@@ -88,7 +93,7 @@ export const GitHubScreen = () => {
       <p className="crumbs"><a href="#/setup">← Setup</a></p>
       <h1>Connect GitHub</h1>
       <p className="muted">Tickwright works through a GitHub App that belongs to you.</p>
-      {(error || read.error) && <p role="alert" className="notice danger">{error || read.error}</p>}
+      {(error || read.error || unread) && <p role="alert" className="notice danger">{error || read.error || unread}</p>}
       {!data && !read.error && <p className="muted">Reading…</p>}
 
       {data && !data.app && (
@@ -141,7 +146,22 @@ export const GitHubScreen = () => {
             );
           })}
           {!data.repositories.length && <p className="empty">The app is not installed on any repository yet.</p>}
-          <button type="button" className="action primary" disabled={busy || !picked.length} onClick={connect}>
+          {projects.length > 1 && open.length > 0 && (
+            <>
+              <label>
+                Add to project
+                <select value={into.id} disabled={busy} onChange={(event) => setChosen(event.target.value)}>
+                  {projects.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
+                </select>
+              </label>
+              <div className="preview">
+                <strong>{into.name}</strong>
+                <span className="muted">Model: {into.model ?? "none yet, its tickets cannot start"}</span>
+                <span className="muted">Tokens: {tokensLeft(into, setting!.limits.run)}</span>
+              </div>
+            </>
+          )}
+          <button type="button" className="action primary" disabled={busy || !picked.length || !setting} onClick={connect}>
             Connect {picked.length || ""} {picked.length === 1 ? "repository" : "repositories"}
           </button>
           {data.repositories.some((item) => !item.connected) && <Needed missing={picked.length ? [] : ["tick at least one repository"]} />}

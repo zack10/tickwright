@@ -15,8 +15,8 @@ prisma.hostApp.findUnique = async () => stored;
 prisma.hostApp.create = async ({ data }) => (stored = data);
 prisma.repository.findMany = async () => connected;
 prisma.repository.create = async ({ data }) => connected.push(data);
-prisma.project.findFirst = async () => ({ id: "p" });
-prisma.integrationConnection.upsert = async () => ({ id: "c" });
+prisma.project.findFirst = async ({ where }) => (where.isSetup ? { id: "p" } : where.id === "q" ? { id: "q" } : null);
+prisma.integrationConnection.upsert = async ({ create }) => ({ id: `connection of ${create.projectId}` });
 axios.get = async (url) => {
   if (url.endsWith("/app")) return { data: { name: "Tickwright x", html_url: "https://github.com/apps/x" } };
   if (url.endsWith("/app/installations")) return { data: [{ id: 7 }] };
@@ -47,4 +47,14 @@ test("only a repository GitHub lists for the app can be connected, with its own 
   const after = await connectRepository({ installationId: "7", owner: "acme", name: "shop" });
   assert.equal(connected[0].defaultBranch, "trunk");
   assert.equal(after.repositories[0].connected, true);
+});
+
+test("a repository goes into the chosen project with that project's own connection, and into no other when it is gone", async () => {
+  assert.equal(connected[0].projectId, "p");
+  connected.length = 0;
+  const shop = { installationId: "7", owner: "acme", name: "shop" };
+  await assert.rejects(connectRepository({ ...shop, projectId: "gone" }), /Project not found/);
+  assert.equal(connected.length, 0);
+  await connectRepository({ ...shop, projectId: "q" });
+  assert.deepStrictEqual([connected[0].projectId, connected[0].connectionId], ["q", "connection of q"]);
 });

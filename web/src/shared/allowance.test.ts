@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { rowStatus } from "../runs/model";
-import { ALLOWANCE, ALLOWANCE_KIND, allowed, attention, fullness, Project, resetDay, sharedBy } from "./allowance";
+import { ALLOWANCE, ALLOWANCE_KIND, allowed, attention, fullness, Project, resetDay, sharedBy, tokensLeft } from "./allowance";
 import { sliderOf } from "../setup/repositories";
 
 describe("a project's monthly allowance", () => {
@@ -13,6 +13,13 @@ describe("a project's monthly allowance", () => {
 
   it("names the day in UTC, where the month is counted", () => {
     expect(resetDay("2027-02-01T00:00:00.000Z")).toBe("February 1");
+  });
+
+  it("says what a project's next run can use, never less than nothing", () => {
+    const of = (monthlyTokens: number | null, tokens: number) => tokensLeft({ monthlyTokens, month: { tokens } } as Project, 5_000_000);
+    expect(of(50_000_000, 21_300_000)).toBe("28.7M of 50M left this month");
+    expect(of(50_000_000, 51_000_000)).toBe("0 of 50M left this month");
+    expect(of(null, 51_000_000)).toBe("each run up to 5M");
   });
 
   it("names up to two repositories and counts more", () => {

@@ -2,7 +2,7 @@ const test = require("node:test");
 const assert = require("node:assert");
 const prisma = require("../dist/db").default;
 const rabbitMQService = require("../dist/services/rabbitMQService").default;
-const { HELD_FOR_ALLOWANCE, heldForAllowance, monthOf, saveProject, startOfUtcMonth, withHeld } = require("../dist/services/projectAllowance");
+const { addProject, removeProject, HELD_FOR_ALLOWANCE, heldForAllowance, monthOf, saveProject, startOfUtcMonth, withHeld } = require("../dist/services/projectAllowance");
 const { flushOutbox } = require("../dist/services/outboxService");
 
 // Run "a" is in a project that used 50M of 50M, "b" in one that used 49M of 50M, "c" in one with no allowance.
@@ -70,4 +70,34 @@ test("a project keeps what a change leaves out, and two projects cannot have one
   assert.deepStrictEqual(saved, [{ name: undefined, monthlyTokens: null }, { name: "Website", monthlyTokens: undefined }]);
   await assert.rejects(saveProject({ projectId: "p", name: "Taken" }), /Another project has this name/);
   await assert.rejects(saveProject({ projectId: "gone", name: "x" }), /Project not found/);
+});
+
+test("a new project needs a name no other project has", async () => {
+  const made = [];
+  prisma.project.findFirst = async ({ where }) => (where.name.equals === "Taken" ? { id: "q" } : null);
+  prisma.project.create = async ({ data }) => made.push(data);
+  await addProject("Website");
+  await assert.rejects(addProject("Taken"), /Another project has this name/);
+  assert.deepStrictEqual(made, [{ name: "Website" }]);
+});
+
+test("only a project that holds nothing but its model is deleted, past runs included", async () => {
+  const done = [];
+  let holds = {};
+  const tx = {
+    $queryRaw: async () => done.push("lock"),
+    project: { findUnique: async ({ where }) => (where.id === "p" ? { id: "p", _count: { repositories: 0, integrations: 0, workItems: 0, executions: 0, tasks: 0, ...holds } } : null), delete: async () => done.push("project") },
+    agent: { deleteMany: async () => done.push("agents") },
+  };
+  prisma.$transaction = async (work) => work(tx);
+  for (const what of ["repositories", "integrations", "workItems", "executions", "tasks"]) {
+    holds = { [what]: 1 };
+    await assert.rejects(removeProject("p"), /Only a project with no repositories/);
+  }
+  await assert.rejects(removeProject("gone"), /Project not found/);
+  assert.ok(!done.includes("project") && !done.includes("agents"));
+  holds = {};
+  done.length = 0;
+  await removeProject("p");
+  assert.deepStrictEqual(done, ["lock", "agents", "project"]);
 });

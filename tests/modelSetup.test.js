@@ -7,10 +7,10 @@ const { decrypt, encrypt } = require("../dist/utils/crypto");
 
 let project;
 const sent = [];
-const other = { id: "q", name: "other", repositories: [{ id: "r", owner: "acme", name: "shop" }], monthlyTokens: 50_000_000, agents: [{ id: "b", provider: "openai", model: "old", config: { apiKey: encrypt("other-key") } }] };
+const other = { id: "q", name: "other", repositories: [{ id: "r", owner: "acme", name: "shop" }], monthlyTokens: 50_000_000, _count: { repositories: 1, executions: 2 }, agents: [{ id: "b", provider: "openai", model: "old", config: { apiKey: encrypt("other-key") } }] };
 prisma.project.findFirst = async ({ where }) => (where.id ? [other].find((item) => item.id === where.id) : project) ?? null;
 prisma.project.findMany = async () => [project, other].filter(Boolean);
-prisma.project.create = async ({ data }) => (project = { id: "p", ...data, repositories: [], agents: [] });
+prisma.project.create = async ({ data }) => (project = { id: "p", ...data, repositories: [], agents: [], _count: { repositories: 0, executions: 0 } });
 prisma.agent.create = async ({ data }) => project.agents.push({ id: "a", ...data });
 prisma.agent.update = async ({ where, data }) => Object.assign([project, other].flatMap((item) => item.agents).find((agent) => agent.id === where.id), data);
 llm.usageToday = async () => ({ used: 60, limit: 100, resetsAt: new Date(0) });
@@ -29,8 +29,8 @@ test("saving a model stores its key encrypted, keeps it for the same provider on
   const { providers, projects, limits } = saved;
   assert.ok(providers.some((item) => item.key === "openai"));
   assert.deepStrictEqual(projects, [
-    { id: "p", name: "default", repositories: [], provider: "openai", model: "openai-model", hasKey: true, monthlyTokens: undefined, month: { tokens: 0, cost: 0, lastTokens: 0, costPerMillion: null } },
-    { id: "q", name: "other", repositories: [{ name: "acme/shop", tokens: 2_000_000, runs: 2 }], provider: "openai", model: "old", hasKey: true, monthlyTokens: 50_000_000, month: { tokens: 2_000_000, cost: 11, lastTokens: 8_000_000, costPerMillion: 1 } },
+    { id: "p", name: "default", empty: true, repositories: [], provider: "openai", model: "openai-model", hasKey: true, monthlyTokens: undefined, month: { tokens: 0, cost: 0, lastTokens: 0, costPerMillion: null } },
+    { id: "q", name: "other", empty: false, repositories: [{ name: "acme/shop", tokens: 2_000_000, runs: 2 }], provider: "openai", model: "old", hasKey: true, monthlyTokens: 50_000_000, month: { tokens: 2_000_000, cost: 11, lastTokens: 8_000_000, costPerMillion: 1 } },
   ]);
   assert.deepStrictEqual([limits.day, limits.usedToday, limits.run > 0], [100, 60, true]);
   assert.equal(project.name, "default");

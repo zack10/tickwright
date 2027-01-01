@@ -34,7 +34,9 @@ export const App = () => {
   const onNew = hash === "#/whats-new";
   // Its address while it was the Models page.
   const onProjects = hash === "#/setup/projects" || hash === "#/setup/model";
-  const onGitHub = hash === "#/setup/github";
+  // With the project a repository is connected to, when the link came from its card.
+  const gitHub = /^#\/setup\/github(?:\/([0-9a-f-]{36}))?$/.exec(hash);
+  const onGitHub = gitHub !== null;
   const onSetupTickets = hash === "#/setup/tickets";
   // One repository's ticket settings live under Repositories; the old #/setup/tickets/<id> address still opens them.
   const repositoryTickets = /^#\/(?:repositories\/([0-9a-f-]{36})\/tickets|setup\/tickets\/([0-9a-f-]{36}))$/.exec(hash);
@@ -89,7 +91,7 @@ export const App = () => {
           </button>
         </div>
       </header>
-      {runId ? <RunScreen key={runId} id={runId} /> : onProjects ? <ProjectsScreen /> : onGitHub ? <GitHubScreen /> : onTickets ? <TicketsScreen key={hash} only={only} /> : onRepositories ? <RepositoriesScreen /> : onSetup ? <SetupScreen status={setup} /> : onPrices ? <PricesScreen /> : onCost ? <CostScreen /> : onNew ? <WhatsNewScreen /> : <RunsScreen />}
+      {runId ? <RunScreen key={runId} id={runId} /> : onProjects ? <ProjectsScreen /> : onGitHub ? <GitHubScreen key={hash} project={gitHub[1]} /> : onTickets ? <TicketsScreen key={hash} only={only} /> : onRepositories ? <RepositoriesScreen /> : onSetup ? <SetupScreen status={setup} /> : onPrices ? <PricesScreen /> : onCost ? <CostScreen /> : onNew ? <WhatsNewScreen /> : <RunsScreen />}
     </>
   );
 };

@@ -101,10 +101,35 @@ export const withHeld = async <T extends { id: string }>(runs: T[]) => {
   return runs.map((run) => ({ ...run, waitsForAllowance: held.has(run.id) }));
 };
 
+const nameTaken = async (name: string, except?: string) =>
+  Boolean(await prisma.project.findFirst({ where: { id: { not: except }, name: { equals: name, mode: "insensitive" } }, select: { id: true } }));
+
 /** Renames a project or changes its monthly allowance (null: each run has its own limit); what is left out stays. */
 export const saveProject = async ({ projectId, name, monthlyTokens }: { projectId: string; name?: string; monthlyTokens?: number | null }) => {
   if (!(await prisma.project.findUnique({ where: { id: projectId }, select: { id: true } }))) throw AppError.notFound("Project not found");
-  if (name !== undefined && (await prisma.project.findFirst({ where: { id: { not: projectId }, name: { equals: name, mode: "insensitive" } }, select: { id: true } })))
-    throw AppError.conflict("Another project has this name");
+  if (name !== undefined && (await nameTaken(name, projectId))) throw AppError.conflict("Another project has this name");
   await prisma.project.update({ where: { id: projectId }, data: { name, monthlyTokens } });
 };
+
+/** A project with a name only: its model and its repositories are chosen next. */
+export const addProject = async (name: string) => {
+  if (await nameTaken(name)) throw AppError.conflict("Another project has this name");
+  await prisma.project.create({ data: { name } });
+};
+
+/** What a project can hold besides its model. */
+export const HOLDS = { _count: { select: { repositories: true, integrations: true, workItems: true, executions: true, tasks: true } } };
+/** Nothing is lost with it: also no past runs, whose tokens and cost the Cost page still shows. */
+export const isEmpty = (project: { _count: Record<string, number> }) => Object.values(project._count).every((count) => count === 0);
+
+/** Deletes an empty project with its model and key. */
+export const removeProject = (projectId: string) =>
+  prisma.$transaction(async (tx) => {
+    // Deleting a project deletes its repositories: one being connected now must be seen first, or wait and fail.
+    await tx.$queryRaw`SELECT id FROM "Project" WHERE id = ${projectId} FOR UPDATE`;
+    const project = await tx.project.findUnique({ where: { id: projectId }, include: HOLDS });
+    if (!project) throw AppError.notFound("Project not found");
+    if (!isEmpty(project)) throw AppError.conflict("Only a project with no repositories and no past runs can be deleted");
+    await tx.agent.deleteMany({ where: { projectId } });
+    await tx.project.delete({ where: { id: projectId } });
+  });

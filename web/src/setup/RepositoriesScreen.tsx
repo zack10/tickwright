@@ -1,7 +1,8 @@
-import { CSSProperties, FormEvent, useEffect, useState } from "react";
+import { FormEvent, useEffect, useState } from "react";
 import { send, useRead } from "../shared/api";
 import { People, Person } from "./People";
-import { LIMITS, Repository, nearestStop, readLimit, sameNames, shownLimit, sliderOf, spokenLimit, stateOf } from "./repositories";
+import { SliderField } from "./SliderField";
+import { LIMITS, Repository, readLimit, sameNames, shownLimit, sliderOf, spokenLimit, stateOf } from "./repositories";
 
 /** What would be approved, in full: these commands run in every later run of the repository. */
 const Proposal = ({ environment }: { environment: NonNullable<Repository["environment"]> }) => (
@@ -87,6 +88,8 @@ const FeedbackForm = ({ repository, onSaved, onCancel }: { repository: Repositor
   );
 };
 
+const NOT_USED = "Not used now: its project has a monthly allowance.";
+
 const Limits = ({ repository }: { repository: Repository }) => (
   <dl>
     {LIMITS.map((kind) => {
@@ -96,6 +99,7 @@ const Limits = ({ repository }: { repository: Repository }) => (
           <dt>{kind.label}</dt>
           <dd>{shownLimit(kind, own ?? standard)} {kind.unit}</dd>
           <span className={own === null ? "chip" : "chip accent"}>{own === null ? "default" : "set here"}</span>
+          {kind.name === "maxRunTokens" && repository.monthlyTokens !== null && <span className="muted">{NOT_USED}</span>}
         </div>
       );
     })}
@@ -141,36 +145,30 @@ const LimitsForm = ({ repository, onSaved, onCancel }: { repository: Repository;
         {fields.map(({ kind, limit, text, value, error: wrong }) => {
           const id = `limit-${repository.id}-${kind.name}`;
           const now = value ?? limit.standard;
-          const { stops, marks } = sliderOf(kind, limit);
-          const stop = nearestStop(stops, now);
           const isDefault = value === undefined && !wrong;
           // A default this repository has set itself stays its own, so going back to it is no change.
           const pick = (chosen: number) => set(kind.name, chosen === limit.standard && limit.own !== chosen ? null : shownLimit(kind, chosen));
           return (
-            <div key={kind.name} className="field">
-              <div className="limithead">
-                <div>
-                  <label htmlFor={id}>{kind.label}</label>
-                  <span className={isDefault ? "chip" : "chip accent"}>{isDefault ? "default" : "set here"}</span>
-                </div>
-                <input id={id} type="text" inputMode={kind.tenths ? "decimal" : "numeric"} autoComplete="off" placeholder={shownLimit(kind, limit.standard)} aria-label={kind.field} aria-invalid={!!wrong} aria-describedby={`${id}-help`} value={text ?? shownLimit(kind, limit.standard)} onChange={(event) => set(kind.name, event.target.value)} />
-                <span className="muted">{kind.unit}</span>
-              </div>
-              <input type="range" min={0} max={stops.length - 1} step={1} value={stop} aria-label={`${kind.label}, slider`} aria-valuetext={spokenLimit(kind, now)} style={{ "--at": stop / (stops.length - 1) } as CSSProperties} onChange={(event) => pick(stops[Number(event.target.value)])} />
-              {/* Not in the tab order: the slider and the number box reach every value by keyboard. */}
-              <div className="marks">
-                {marks.map((mark) => (
-                  <button key={mark.value} type="button" tabIndex={-1} className={`${mark.at === 0 ? "start" : mark.at === 1 ? "end" : ""} ${mark.value === now && !wrong ? "on" : ""}`} aria-label={`Set ${kind.label.toLowerCase()} to ${spokenLimit(kind, mark.value)}`} style={{ "--at": mark.at } as CSSProperties} onClick={() => pick(mark.value)}>
-                    {spokenLimit(kind, mark.value, true)}
-                    {mark.value === limit.standard && <small>default</small>}
-                  </button>
-                ))}
-              </div>
-              <div className="limitfoot">
-                <p id={`${id}-help`} className={wrong ? "wrong" : "muted"}>{wrong ?? (kind.name === "maxRunSeconds" && `A run stops after ${spokenLimit(kind, now)}.`)}</p>
-                {!isDefault && <button type="button" className="textlink" onClick={() => { set(kind.name, null); document.getElementById(id)?.focus(); }}>Use the default</button>}
-              </div>
-            </div>
+            <SliderField
+              key={kind.name}
+              id={id}
+              label={kind.label}
+              field={kind.field}
+              unit={kind.unit}
+              decimal={kind.tenths}
+              text={text ?? shownLimit(kind, limit.standard)}
+              placeholder={shownLimit(kind, limit.standard)}
+              value={now}
+              wrong={wrong}
+              {...sliderOf(kind, limit)}
+              spoken={(amount, short) => spokenLimit(kind, amount, short)}
+              standard={limit.standard}
+              tag={<span className={isDefault ? "chip" : "chip accent"}>{isDefault ? "default" : "set here"}</span>}
+              help={kind.name === "maxRunSeconds" ? `A run stops after ${spokenLimit(kind, now)}.` : kind.name === "maxRunTokens" && repository.monthlyTokens !== null && NOT_USED}
+              foot={!isDefault && <button type="button" className="textlink" onClick={() => { set(kind.name, null); document.getElementById(id)?.focus(); }}>Use the default</button>}
+              onText={(typed) => set(kind.name, typed)}
+              onPick={pick}
+            />
           );
         })}
       </div>

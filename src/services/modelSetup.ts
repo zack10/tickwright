@@ -7,9 +7,12 @@ import { decrypt, encrypt } from "../utils/crypto";
 import { describeError } from "../utils/safeError";
 import { LLMService } from "./llm/LLMService";
 import { getProviderRegistry } from "./llm/registry";
-import { startOfUtcDay } from "./llm/usageLedger";
+import { projectMonths, startOfUtcMonth } from "./projectAllowance";
 
-export const SETUP_PROJECT = "default";
+const SETUP_PROJECT_NAME = "default";
+/** The project the setup pages store into. */
+export const setupProject = () => prisma.project.findFirst({ where: { isSetup: true }, include: { agents: true }, orderBy: { createdAt: "asc" } });
+export const createSetupProject = () => prisma.project.create({ data: { name: SETUP_PROJECT_NAME, isSetup: true }, include: { agents: true } });
 
 export const llm = new LLMService();
 
@@ -19,48 +22,37 @@ type Config = Record<string, unknown>;
 const usable = () => getProviderRegistry().list().filter((provider) => config.executionAgentMode !== "tool_loop" || provider.supportsTools);
 
 const projectFor = async (id?: string) => {
-  const project = await prisma.project.findFirst({ where: id ? { id } : { name: SETUP_PROJECT }, include: { agents: true }, orderBy: { createdAt: "asc" } });
-  if (id && !project) throw AppError.notFound("Project not found");
+  if (!id) return setupProject();
+  const project = await prisma.project.findFirst({ where: { id }, include: { agents: true } });
+  if (!project) throw AppError.notFound("Project not found");
   return project;
 };
 
 const storedKey = (agent: { config: unknown } | undefined) => (agent?.config as Config | null)?.apiKey as string | undefined;
 
-/** Tokens each project's runs used today (UTC): the usage rows name the run, and the run its project. */
-const tokensToday = async () => {
-  const rows = await prisma.llmUsage.groupBy({ by: ["executionId"], where: { createdAt: { gte: startOfUtcDay() }, executionId: { not: null } }, _sum: { inputTokens: true, outputTokens: true } });
-  const runs = await prisma.execution.findMany({ where: { id: { in: rows.map((row) => row.executionId!) } }, select: { id: true, projectId: true } });
-  const projectOf = new Map(runs.map((run) => [run.id, run.projectId]));
-  const totals = new Map<string, number>();
-  for (const { executionId, _sum } of rows) {
-    const project = projectOf.get(executionId!);
-    if (project) totals.set(project, (totals.get(project) ?? 0) + (_sum.inputTokens ?? 0) + (_sum.outputTokens ?? 0));
-  }
-  return totals;
-};
-
 export const modelSetting = async () => {
   // Each project keeps its own agent. One with neither a model nor a repository has nothing to run.
   const projects = await prisma.project.findMany({
-    where: { OR: [{ name: SETUP_PROJECT }, { agents: { some: {} } }, { repositories: { some: {} } }] },
-    include: { agents: true, repositories: { select: { name: true }, orderBy: { name: "asc" } } },
+    where: { OR: [{ isSetup: true }, { agents: { some: {} } }, { repositories: { some: {} } }] },
+    include: { agents: true, repositories: { select: { id: true, owner: true, name: true }, orderBy: { name: "asc" } } },
     orderBy: { createdAt: "asc" },
   });
   const { used, limit, resetsAt } = await llm.usageToday();
-  const tokens = await tokensToday();
+  const months = await projectMonths(projects.map(({ id, agents: [agent] }) => ({ id, provider: agent?.provider, model: agent?.model })));
   return {
     providers: usable().map(({ key, label }) => ({ key, label })),
-    projects: projects.map(({ id, name, repositories, agents: [agent] }) => ({
+    projects: projects.map(({ id, name, monthlyTokens, repositories, agents: [agent] }) => ({
       id,
       name,
-      repositories: repositories.map((repository) => repository.name),
+      repositories: repositories.map((repository) => ({ name: `${repository.owner}/${repository.name}`, ...(months.get(id)?.repositories.get(repository.id) ?? { tokens: 0, runs: 0 }) })),
       provider: agent?.provider ?? null,
       model: agent?.model ?? null,
       hasKey: Boolean(storedKey(agent)),
-      tokensToday: tokens.get(id) ?? 0,
+      monthlyTokens,
+      month: { tokens: months.get(id)?.tokens ?? 0, cost: months.get(id)?.cost ?? null, lastTokens: months.get(id)?.lastTokens ?? 0, costPerMillion: months.get(id)?.costPerMillion ?? null },
     })),
     // Set on the server, for all projects together; a run keeps the limit it was created with.
-    limits: { run: config.executionMaxTokens, day: limit, usedToday: used, resetsAt },
+    limits: { run: config.executionMaxTokens, day: limit, usedToday: used, resetsAt, monthResetsAt: startOfUtcMonth(1) },
   };
 };
 
@@ -80,7 +72,7 @@ export const modelsFor = async (provider: string, apiKey?: string, projectId?: s
 
 export const saveModel = async ({ provider, model, apiKey, projectId }: { provider: string; model: string; apiKey?: string; projectId?: string }) => {
   if (!(await modelsFor(provider, apiKey, projectId)).includes(model)) throw AppError.badRequest("The provider does not offer that model to this key");
-  const project = (await projectFor(projectId)) ?? (await prisma.project.create({ data: { name: SETUP_PROJECT }, include: { agents: true } }));
+  const project = (await projectFor(projectId)) ?? (await createSetupProject());
   const agent = project.agents[0];
   const next: Config = { ...((agent?.config as Config | null) ?? {}) };
   if (apiKey) next.apiKey = encrypt(apiKey);

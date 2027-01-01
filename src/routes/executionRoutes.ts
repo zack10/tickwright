@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { IntegrationType } from '@prisma/client';
 import { z } from 'zod';
-import { approve, cancel, retry, createIntegration, createPlan, createRepository, getExecution, updateRepository, approveEnvironment, getDiff, getToolCalls, getWorkItem,listExecutions, listIntegrations, listRepositories, listTickets, getSetupStatus, getSetupModel, listSetupModels, saveSetupModel, getSetupGithub, saveSetupGithubApp, connectSetupRepository, getSetupTickets, listSetupTicketFields, saveSetupTickets, checkSetupTickets, removeSetupTickets, editSetupTickets, getSetupRepositories, listSetupRepositoryPeople, saveSetupReviewers, saveSetupLimits, listWorkItems, startExecution, syncIntegration, updateIntegration } from '../controllers/executionController';
+import { approve, cancel, retry, createIntegration, createPlan, createRepository, getExecution, updateRepository, approveEnvironment, getDiff, getToolCalls, getWorkItem,listExecutions, listIntegrations, listRepositories, listTickets, getSetupStatus, getSetupModel, listSetupModels, saveSetupModel, saveSetupProject, getSetupGithub, saveSetupGithubApp, connectSetupRepository, getSetupTickets, listSetupTicketFields, saveSetupTickets, checkSetupTickets, removeSetupTickets, editSetupTickets, getSetupRepositories, listSetupRepositoryPeople, saveSetupReviewers, saveSetupLimits, listWorkItems, startExecution, syncIntegration, updateIntegration } from '../controllers/executionController';
 import { validate } from '../middleware/validate';
 import { TOOL_OUTPUT_CEILINGS } from '../services/sandbox/tools';
 import { verificationConfigSchema } from '../services/toolchain';
@@ -40,6 +40,8 @@ const setupKey = { projectId: uuid.optional(), provider: z.string().min(1).max(6
 router.get('/setup/model', getSetupModel);
 router.post('/setup/models', validate(z.object({ body: z.object(setupKey).strict() })), listSetupModels);
 router.post('/setup/model', validate(z.object({ body: z.object({ ...setupKey, model: z.string().min(1).max(200) }).strict() })), saveSetupModel);
+// A name, or the monthly allowance (null: each run has its own limit); what is left out stays.
+router.post('/setup/project', validate(z.object({ body: z.object({ projectId: uuid, name: z.string().trim().min(1).max(80).optional(), monthlyTokens: z.number().int().min(1_000_000).max(1_000_000_000).nullable().optional() }).strict() })), saveSetupProject);
 const repoName = z.string().regex(/^[a-zA-Z0-9_.-]+$/).max(100);
 router.get('/setup/github', getSetupGithub);
 router.post('/setup/github/app', validate(z.object({ body: z.union([z.object({ code: z.string().regex(/^[a-zA-Z0-9_-]{1,200}$/) }).strict(), z.object({ appId: z.string().regex(/^[0-9]{1,20}$/), privateKey: z.string().max(6000).regex(/PRIVATE KEY/) }).strict()]) })), saveSetupGithubApp);

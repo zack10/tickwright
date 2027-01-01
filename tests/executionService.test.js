@@ -284,9 +284,10 @@ test("new root and follow-up executions snapshot their repository token limit", 
   const real = { execution: prisma.execution, plan: prisma.plan, $transaction: prisma.$transaction };
   t.after(() => Object.assign(prisma, real));
   let maxRunTokens = 50000000;
+  let monthlyTokens = null;
   const created = [];
   const tx = {
-    repository: { findUnique: async () => ({ executionPolicy: { maxRunTokens } }) },
+    repository: { findUnique: async () => ({ executionPolicy: { maxRunTokens }, project: { monthlyTokens } }) },
     execution: { create: async ({ data }) => (created.push(data), { id: `e${created.length}`, correlationId: "c" }) },
     executionEvent: { findFirst: async () => null, create: async () => ({}) },
     outboxEvent: { create: async () => ({}) },
@@ -314,6 +315,10 @@ test("new root and follow-up executions snapshot their repository token limit", 
   await createExecution({ ...input, revisionHash: "fallback", taskType: "feature" });
   assert.equal(created[3].budget.maxTokens, config.executionMaxTokens);
   assert.equal(created[1].budget.maxTokens, 500000, "an existing execution keeps its creation-time budget");
+  maxRunTokens = 500000;
+  monthlyTokens = 80000000;
+  await createExecution({ ...input, revisionHash: "monthly", taskType: "feature" });
+  assert.equal(created[4].budget.maxTokens, 80000000, "a project's monthly allowance takes the place of a run's own limit");
 });
 
 test("the snapshotted token budget is enforced by planning, agent, and review calls after execution creation", async (t) => {

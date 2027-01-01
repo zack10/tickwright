@@ -1,0 +1,317 @@
+import { FormEvent, ReactNode, useEffect, useState } from "react";
+import { compact, dollars } from "../cost/cost";
+import { ALLOWANCE, ALLOWANCE_KIND, Project, Setting } from "../shared/allowance";
+import { Allowance } from "../shared/AllowanceBar";
+import { send, useRead } from "../shared/api";
+import { Needed } from "./Needed";
+import { readLimit, shownLimit, sliderOf } from "./repositories";
+import { SliderField } from "./SliderField";
+
+interface FormProps {
+  project: Project;
+  setting: Setting;
+  onSaved: (next: Setting, done: string) => void;
+  onCancel: () => void;
+}
+
+/** One form at a time: whether it is sending, and what went wrong. */
+const useAttempt = () => {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const attempt = async (work: () => Promise<void>) => {
+    setBusy(true);
+    setError("");
+    try {
+      await work();
+    } catch (failure) {
+      setError((failure as Error).message);
+    }
+    setBusy(false);
+  };
+  return { busy, error, attempt };
+};
+
+const Buttons = ({ ready, onCancel }: { ready: boolean; onCancel: () => void }) => (
+  <div className="choices">
+    <button type="submit" className="action primary" disabled={!ready}>Save</button>
+    <button type="button" className="action" onClick={onCancel}>Cancel</button>
+  </div>
+);
+
+const NameForm = ({ project, onSaved, onCancel }: FormProps) => {
+  const [name, setName] = useState(project.name);
+  const { busy, error, attempt } = useAttempt();
+  const next = name.trim();
+  const save = (event: FormEvent) => {
+    event.preventDefault();
+    attempt(async () => onSaved(await send<Setting>("/api/setup/project", { projectId: project.id, name: next }), `The project is now called ${next}.`));
+  };
+  return (
+    <form className="form inrow" onSubmit={save}>
+      {error && <p role="alert" className="notice danger">{error}</p>}
+      <label>
+        Name
+        <input type="text" autoFocus maxLength={80} value={name} onChange={(event) => setName(event.target.value)} />
+      </label>
+      <p className="muted">Only the name changes. Its runs and tokens stay.</p>
+      <Buttons ready={!busy && next !== "" && next !== project.name} onCancel={onCancel} />
+    </form>
+  );
+};
+
+/** A project with a key only picks a model; its provider and key open on request. */
+const ModelForm = ({ project, setting: { providers }, onSaved, onCancel }: FormProps) => {
+  const [provider, setProvider] = useState(project.provider ?? providers[0]?.key ?? "");
+  const [apiKey, setApiKey] = useState("");
+  const [detailed, setDetailed] = useState(!project.model);
+  const [models, setModels] = useState<string[]>();
+  const [model, setModel] = useState("");
+  const { busy, error, attempt } = useAttempt();
+  // A stored key that stopped working must be replaceable at once.
+  const open = detailed || (!models && error !== "");
+  const keyStored = project.hasKey && project.provider === provider;
+  const unchanged = provider === project.provider && model === project.model && !apiKey;
+
+  const list = () =>
+    attempt(async () => {
+      const { models: found } = await send<{ models: string[] }>("/api/setup/models", { projectId: project.id, provider, apiKey: apiKey || undefined });
+      setModels(found);
+      setModel(project.model && found.includes(project.model) ? project.model : (found[0] ?? ""));
+    });
+  // A stored model has a key that worked: its list opens at once.
+  useEffect(() => {
+    if (project.model) list();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  // Another provider or key is another list of models.
+  const changed = (set: (value: string) => void) => (value: string) => {
+    set(value);
+    setModels(undefined);
+  };
+  const save = (event: FormEvent) => {
+    event.preventDefault();
+    if (unchanged) return;
+    attempt(async () => {
+      const next = await send<Setting>("/api/setup/model", { projectId: project.id, provider, model, apiKey: apiKey || undefined });
+      onSaved(next, `${project.name} now uses ${model}, from the next plan or change that starts.`);
+    });
+  };
+
+  return (
+    <form className="form inrow" onSubmit={save}>
+      {error && <p role="alert" className="notice danger">{error}</p>}
+      {open && (
+        <>
+          <label>
+            Provider
+            <select value={provider} disabled={busy} onChange={(event) => changed(setProvider)(event.target.value)}>
+              {providers.map((item) => <option key={item.key} value={item.key}>{item.label}</option>)}
+            </select>
+          </label>
+          <label>
+            API key
+            <input type="password" autoComplete="off" disabled={busy} value={apiKey} placeholder={keyStored ? "A key is stored. Leave empty to keep it." : ""} onChange={(event) => changed(setApiKey)(event.target.value)} />
+          </label>
+          <span className="sub">Stored encrypted on your server and never shown again.</span>
+          {!models && <button type="button" className="action" disabled={busy || !provider} onClick={list}>Check key</button>}
+        </>
+      )}
+      {models ? (
+        <label>
+          Model
+          <select value={model} disabled={busy} autoFocus onChange={(event) => setModel(event.target.value)}>
+            {models.map((name) => <option key={name} value={name}>{name}</option>)}
+          </select>
+        </label>
+      ) : (
+        busy && <p className="muted">Reading the models…</p>
+      )}
+      {!open && <button type="button" className="textlink" onClick={() => setDetailed(true)}>Change provider or key</button>}
+      <Needed missing={busy ? [] : !models ? ["the API key, checked with Check key"] : model ? [] : ["a model"]} />
+      <Buttons ready={!busy && !!models && !!model && !unchanged} onCancel={onCancel} />
+    </form>
+  );
+};
+
+const LimitForm = ({ project, setting, onSaved, onCancel }: FormProps) => {
+  const own = project.monthlyTokens;
+  const [monthly, setMonthly] = useState(own !== null);
+  const [text, setText] = useState(shownLimit(ALLOWANCE_KIND, own ?? ALLOWANCE.standard));
+  const { busy, error, attempt } = useAttempt();
+  const limit = { ...ALLOWANCE, own };
+  const read = readLimit(ALLOWANCE_KIND, limit, text);
+  // There is no default to fall back to: an empty box is not an allowance.
+  const wrong = text.trim() ? read.error : "Enter how many million tokens a month.";
+  const value = read.value ?? ALLOWANCE.standard;
+  const unchanged = monthly ? !wrong && value === own : own === null;
+  const { month } = project;
+
+  const save = (event: FormEvent) => {
+    event.preventDefault();
+    attempt(async () =>
+      onSaved(
+        await send<Setting>("/api/setup/project", { projectId: project.id, monthlyTokens: monthly ? value : null }),
+        monthly ? `${project.name} may now use ${compact(value)} tokens a month. Runs created before this keep their own limit too.` : `Each new run of ${project.name} now has its own token limit.`,
+      ),
+    );
+  };
+  const choice = (chosen: boolean, name: string, words: string) => (
+    <label className="option">
+      <input type="radio" name={`limit-${project.id}`} checked={monthly === chosen} onChange={() => setMonthly(chosen)} />
+      <span>{name}<span className="sub">{words}</span></span>
+    </label>
+  );
+
+  return (
+    <form className="form inrow" aria-label={`Token limit of ${project.name}`} onSubmit={save}>
+      {error && <p role="alert" className="notice danger">{error}</p>}
+      <fieldset className="options" aria-label="How tokens are limited">
+        {choice(true, "Monthly allowance", "All runs of the project share one total. No run is stopped for being large.")}
+        {choice(false, "Limit each run", "A run stops at its own limit. There is no total for the month.")}
+      </fieldset>
+      {monthly ? (
+        <>
+          <SliderField
+            id={`allowance-${project.id}`}
+            label="Tokens a month"
+            field="Tokens a month, in millions"
+            unit="million"
+            text={text}
+            value={value}
+            wrong={wrong}
+            {...sliderOf(ALLOWANCE_KIND, limit)}
+            spoken={(amount, short) => (short ? compact(amount) : `${shownLimit(ALLOWANCE_KIND, amount)} million`)}
+            help={[month.costPerMillion !== null && `About ${dollars((month.costPerMillion * value) / 1_000_000)} a month on ${project.model}, going by its own runs.`, month.lastTokens > 0 && `Last month it used ${compact(month.lastTokens)}.`].filter(Boolean).join(" ")}
+            onText={setText}
+            onPick={(amount) => setText(shownLimit(ALLOWANCE_KIND, amount))}
+          />
+          {!wrong && (
+            <div className="preview">
+              <span className="sub">With this allowance</span>
+              <Allowance month={month} max={value} resetsAt={setting.limits.monthResetsAt} label="Tokens used this month, with this allowance" />
+            </div>
+          )}
+          <p className="muted">When it is used up, runs already going finish and new ones wait. You can raise it at any time.</p>
+        </>
+      ) : (
+        <p className="muted">Each run stops at {compact(setting.limits.run)} tokens, or at the limit its repository sets.</p>
+      )}
+      <Buttons ready={!busy && !(monthly && wrong) && !unchanged} onCancel={onCancel} />
+      {unchanged && <p className="muted">Nothing is changed yet. Change the limit above, or Cancel.</p>}
+    </form>
+  );
+};
+
+const FORMS = { name: NameForm, model: ModelForm, limit: LimitForm };
+type Editing = { project: string; form: keyof typeof FORMS } | null;
+
+export const ProjectsScreen = () => {
+  const { data: read, error } = useRead<Setting>("/api/setup/model", null);
+  const [saved, setSaved] = useState<Setting>();
+  const [editing, setEditing] = useState<Editing>(null);
+  const [done, setDone] = useState("");
+  const setting = saved ?? read;
+  const projects: Project[] = setting?.projects.length
+    ? setting.projects
+    : [{ name: "default", repositories: [], provider: null, model: null, hasKey: false, monthlyTokens: null, month: { tokens: 0, cost: null, lastTokens: 0, costPerMillion: null } }];
+  const first = !projects.some((project) => project.model);
+
+  return (
+    <main className="narrow">
+      <p className="crumbs"><a href="#/setup">← Setup</a></p>
+      <h1>Projects</h1>
+      <p className="muted">Repositories in a project share its model and its tokens.</p>
+      {error && <p role="alert" className="notice danger">{error}</p>}
+      <div role="status">{done && <p className="notice ok">{done}</p>}</div>
+      {!setting && !error && <p className="muted">Reading…</p>}
+      {setting &&
+        projects.map((project) => {
+          const key = project.id ?? "";
+          const open = (form: keyof typeof FORMS) => () => {
+            setEditing({ project: key, form });
+            setDone("");
+          };
+          /** What is stored, or its form while it is being changed. */
+          const part = (form: keyof typeof FORMS, shown: ReactNode) => {
+            if (editing?.project !== key || editing.form !== form) return shown;
+            const Form = FORMS[form];
+            return (
+              <Form
+                project={project}
+                setting={setting}
+                onCancel={() => setEditing(null)}
+                onSaved={(next, words) => {
+                  // The first model is a step of the setup, which goes on.
+                  if (first && form === "model") return void (window.location.hash = "#/setup");
+                  setSaved(next);
+                  setEditing(null);
+                  setDone(words);
+                }}
+              />
+            );
+          };
+          return (
+            <section key={key} className="card project" aria-label={`Project ${project.name}`}>
+              {part(
+                "name",
+                <div className="split">
+                  <h2>{project.name}</h2>
+                  {project.id && <button type="button" className="textlink" aria-label={`Rename ${project.name}`} onClick={open("name")}>Rename</button>}
+                </div>,
+              )}
+              <div className="part">
+                <div className="split"><strong>Repositories</strong><a href="#/setup/github">Connect a repository</a></div>
+                {project.repositories.map((repository) => <span key={repository.name}>{repository.name}</span>)}
+                {!project.repositories.length && <span className="muted">No repository yet.</span>}
+              </div>
+              <div className="part">
+                {part(
+                  "model",
+                  <div className="split">
+                    <div>
+                      <strong>Model</strong>
+                      {project.model ? (
+                        <>
+                          <div>{project.model}</div>
+                          <span className="sub">{setting.providers.find((item) => item.key === project.provider)?.label ?? project.provider}, {project.hasKey ? "key stored" : "the server's key"}</span>
+                        </>
+                      ) : (
+                        <div><span className="chip warn">No model yet</span> <span className="muted">Its tickets cannot start</span></div>
+                      )}
+                    </div>
+                    <button type="button" className={project.model ? "action" : "action primary"} aria-label={`${project.model ? "Change" : "Choose"} the model of ${project.name}`} onClick={open("model")}>
+                      {project.model ? "Change model" : "Choose a model"}
+                    </button>
+                  </div>,
+                )}
+              </div>
+              {project.id && (
+                <div className="part">
+                  {editing?.project === key && editing.form === "limit" && <strong>Tokens</strong>}
+                  {part(
+                    "limit",
+                    <>
+                      <div className="split">
+                        <strong>Tokens</strong>
+                        <button type="button" className="action" aria-label={`Change the token limit of ${project.name}`} onClick={open("limit")}>Change limit</button>
+                      </div>
+                      {project.monthlyTokens ? (
+                        <Allowance month={project.month} max={project.monthlyTokens} resetsAt={setting.limits.monthResetsAt} label={`Tokens ${project.name} used this month`} />
+                      ) : (
+                        <span className="muted">Each run up to {compact(setting.limits.run)} tokens, or the limit its repository sets. {compact(project.month.tokens)} used this month, with no monthly limit.</span>
+                      )}
+                    </>,
+                  )}
+                </div>
+              )}
+            </section>
+          );
+        })}
+      {setting && setting.limits.day > 0 && (
+        <p className="muted">
+          All projects together also stop at {compact(setting.limits.day)} tokens a day ({compact(setting.limits.usedToday)} used today). That limit is set on the server and starts again at {new Date(setting.limits.resetsAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}.
+        </p>
+      )}
+    </main>
+  );
+};

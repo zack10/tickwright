@@ -20,9 +20,16 @@ export const LIMITS = [
   { name: "maxInstructionChars", label: "Project instructions", field: "Project instructions read, in characters", unit: "characters", per: 1, tenths: false, stops: [1000, 2000, 5000, 10_000, 15_000, ...every(20_000, 100_000, 10_000), 125_000, 150_000, 175_000, 200_000], marks: [20_000, 60_000] },
 ] as const;
 export type LimitKind = (typeof LIMITS)[number];
+/** What the number box and the slider need of a limit; a project's monthly allowance has the same. */
+export interface SliderKind {
+  per: number;
+  tenths: boolean;
+  stops: readonly number[];
+  marks: readonly number[];
+}
 
 /** A limit in the page's unit, with at most one decimal. */
-export const shownLimit = (kind: Pick<LimitKind, "per">, value: number) => (value / kind.per).toLocaleString("en-US", { maximumFractionDigits: 1 });
+export const shownLimit = (kind: Pick<SliderKind, "per">, value: number) => (value / kind.per).toLocaleString("en-US", { maximumFractionDigits: 1 });
 
 /** A limit in words: time in hours and minutes, the others with their unit; `short` names a mark. */
 export const spokenLimit = (kind: Pick<LimitKind, "name" | "per" | "unit">, value: number, short = false) => {
@@ -35,7 +42,7 @@ export const spokenLimit = (kind: Pick<LimitKind, "name" | "per" | "unit">, valu
 };
 
 /** A limit's slider, in the API's unit: its stops, and the marks with room for their names; the default and both ends come first. */
-export const sliderOf = (kind: Pick<LimitKind, "per" | "stops" | "marks">, { min, max, standard }: Limit) => {
+export const sliderOf = (kind: Pick<SliderKind, "per" | "stops" | "marks">, { min, max, standard }: Limit) => {
   const inRange = (values: number[]) => values.filter((value) => value >= min && value <= max);
   const inApi = (values: readonly number[]) => values.map((value) => Math.round(value * kind.per));
   const stops = [...new Set(inRange([min, standard, max, ...inApi(kind.stops)]))].sort((a, b) => a - b);
@@ -51,7 +58,7 @@ export const sliderOf = (kind: Pick<LimitKind, "per" | "stops" | "marks">, { min
 export const nearestStop = (stops: number[], value: number) => stops.reduce((best, stop, n) => (Math.abs(stop - value) < Math.abs(stops[best] - value) ? n : best), 0);
 
 /** What a field holds, in the API's unit: a value, undefined for the default, or what is wrong with it. */
-export const readLimit = (kind: Pick<LimitKind, "per" | "tenths">, limit: Limit, text: string): { value?: number; error?: string } => {
+export const readLimit = (kind: Pick<SliderKind, "per" | "tenths">, limit: Limit, text: string): { value?: number; error?: string } => {
   const typed = text.trim();
   if (!typed) return {};
   // A value set through the API can be finer than the page shows (1,000 seconds); left as it was, it is kept exactly.
@@ -68,6 +75,8 @@ export interface Repository {
   id: string;
   name: string;
   project: string;
+  /** Its project's monthly allowance, which takes the place of a run's token limit; null without one. */
+  monthlyTokens: number | null;
   reviewers: string[];
   reviewBots: string[];
   limits: Record<LimitKind["name"], Limit>;

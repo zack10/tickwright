@@ -17,6 +17,8 @@ export interface RunRow {
   parentExecutionId: string | null;
   createdAt: string;
   updatedAt: string;
+  /** Its next step has not started because its project's monthly tokens are used up. */
+  waitsForAllowance?: boolean;
 }
 
 export interface RunEvent {
@@ -72,6 +74,12 @@ export const statusInfo = (status: string) => {
   return { label, group, tone };
 };
 
+/** A run's status, or that it waits for its project's monthly tokens. */
+export const rowStatus = (run: Pick<RunRow, "status" | "waitsForAllowance">) => {
+  const info = statusInfo(run.status);
+  return run.waitsForAllowance && !hasEnded(run.status) ? { ...info, label: "Waits for the allowance", tone: "warn" as Tone } : info;
+};
+
 /** MAX_ATTEMPTS in src/services/agentGraph/executionGraph.ts. */
 export const MAX_ATTEMPTS = 3;
 
@@ -79,8 +87,8 @@ export const MAX_ATTEMPTS = 3;
 const AGENT_AT_WORK = new Set(["GRAPH_AGENT_STEP", "GRAPH_STEP_PROGRESS", "GRAPH_RESUMED"]);
 
 /** The run's status with its attempt. The stored status stays VERIFYING through later attempts, so the events say when the agent works again. */
-export const runStatus = (run: Pick<Run, "status" | "events">) => {
-  const info = statusInfo(run.status);
+export const runStatus = (run: Pick<Run, "status" | "events" | "waitsForAllowance">) => {
+  const info = rowStatus(run);
   if (run.status !== "RUNNING" && run.status !== "VERIFYING") return info;
   const events = [...run.events].sort((a, b) => a.sequence - b.sequence);
   const types = events.map((event) => event.type);

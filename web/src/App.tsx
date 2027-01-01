@@ -3,7 +3,7 @@ import { Build } from "./shared/Build";
 import { CostScreen } from "./cost/CostScreen";
 import { Icon } from "./shared/Icon";
 import { PricesScreen } from "./cost/PricesScreen";
-import { ModelScreen } from "./setup/ModelScreen";
+import { ProjectsScreen } from "./setup/ProjectsScreen";
 import { GitHubScreen } from "./setup/GitHubScreen";
 import { TicketsScreen } from "./setup/TicketsScreen";
 import { RepositoriesScreen } from "./setup/RepositoriesScreen";
@@ -32,14 +32,15 @@ export const App = () => {
   const onPrices = hash === "#/cost/prices";
   const onCost = hash === "#/cost" || onPrices;
   const onNew = hash === "#/whats-new";
-  const onModel = hash === "#/setup/model";
+  // Its address while it was the Models page.
+  const onProjects = hash === "#/setup/projects" || hash === "#/setup/model";
   const onGitHub = hash === "#/setup/github";
   const onSetupTickets = hash === "#/setup/tickets";
   // One repository's ticket settings live under Repositories; the old #/setup/tickets/<id> address still opens them.
   const repositoryTickets = /^#\/(?:repositories\/([0-9a-f-]{36})\/tickets|setup\/tickets\/([0-9a-f-]{36}))$/.exec(hash);
   const only = repositoryTickets?.[1] ?? repositoryTickets?.[2];
   const onTickets = onSetupTickets || only !== undefined;
-  const onSetup = hash === "#/setup" || onModel || onGitHub || onSetupTickets;
+  const onSetup = hash === "#/setup" || onProjects || onGitHub || onSetupTickets;
   const onRepositories = hash === "#/repositories" || only !== undefined;
   // GitHub sends the browser back to the bare address with a query: its screen reads it.
   useEffect(() => {
@@ -88,7 +89,7 @@ export const App = () => {
           </button>
         </div>
       </header>
-      {runId ? <RunScreen key={runId} id={runId} /> : onModel ? <ModelScreen /> : onGitHub ? <GitHubScreen /> : onTickets ? <TicketsScreen key={hash} only={only} /> : onRepositories ? <RepositoriesScreen /> : onSetup ? <SetupScreen status={setup} /> : onPrices ? <PricesScreen /> : onCost ? <CostScreen /> : onNew ? <WhatsNewScreen /> : <RunsScreen />}
+      {runId ? <RunScreen key={runId} id={runId} /> : onProjects ? <ProjectsScreen /> : onGitHub ? <GitHubScreen /> : onTickets ? <TicketsScreen key={hash} only={only} /> : onRepositories ? <RepositoriesScreen /> : onSetup ? <SetupScreen status={setup} /> : onPrices ? <PricesScreen /> : onCost ? <CostScreen /> : onNew ? <WhatsNewScreen /> : <RunsScreen />}
     </>
   );
 };

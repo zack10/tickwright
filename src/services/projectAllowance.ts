@@ -1,0 +1,110 @@
+// A project's tokens by month (UTC): what its runs used, what that cost, and the monthly allowance that holds new work once it is used up.
+// Work already going is never stopped by it: only the outbox's messages that start planning or coding wait.
+import prisma from "../db";
+import { AppError } from "../errors/AppError";
+import { costOf, currentPrices, PriceOf } from "./usageSummary";
+
+/** The first moment of this month, or of the month `offset` months away. */
+export const startOfUtcMonth = (offset = 0, now = new Date()) => new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + offset, 1));
+
+/** Tokens of one project's calls to one model for one repository on one day. */
+export interface MonthRow {
+  projectId: string;
+  repositoryId: string;
+  provider: string;
+  model: string;
+  at: Date;
+  inputTokens: number;
+  cachedInputTokens: number;
+  outputTokens: number;
+}
+
+const tokensOf = (row: MonthRow) => row.inputTokens + row.outputTokens;
+const sum = (rows: MonthRow[], of: (row: MonthRow) => number) => rows.reduce((total, row) => total + of(row), 0);
+
+/** What a project used since `month` began, and before it (the month before is all that is read). */
+export const monthOf = (rows: MonthRow[], month: Date, now: { provider?: string | null; model?: string | null }, priceOf: PriceOf) => {
+  const current = rows.filter((row) => row.at >= month);
+  const costs = current.map((row) => costOf(row, priceOf(row.provider, row.model, row.at)));
+  const price = now.provider && now.model ? priceOf(now.provider, now.model) : undefined;
+  const all = sum(rows, tokensOf);
+  return {
+    tokens: sum(current, tokensOf),
+    // Each model at its own price. Unknown rather than too low when one of them has none.
+    cost: costs.some((cost) => cost === null) ? null : costs.reduce<number>((total, cost) => total + (cost ?? 0), 0),
+    lastTokens: all - sum(current, tokensOf),
+    // What a million tokens would cost on the project's model now, with this project's own share of cached input and output.
+    costPerMillion: price && all ? (sum(rows, (row) => costOf(row, price) ?? 0) / all) * 1_000_000 : null,
+  };
+};
+
+/** This month's and last month's use of each project, by the project its runs were created in. */
+export const projectMonths = async (projects: Array<{ id: string; provider?: string | null; model?: string | null }>) => {
+  const month = startOfUtcMonth();
+  const ids = projects.map((project) => project.id);
+  const [rows, runs, priceOf] = await Promise.all([
+    prisma.$queryRaw<MonthRow[]>`
+      SELECT e."projectId", e."repositoryId", u."provider", u."model", max(u."createdAt") AS "at",
+        sum(u."inputTokens")::float8 AS "inputTokens", sum(u."cachedInputTokens")::float8 AS "cachedInputTokens", sum(u."outputTokens")::float8 AS "outputTokens"
+      FROM "LlmUsage" u JOIN "Execution" e ON e."id" = u."executionId"
+      WHERE u."createdAt" >= ${startOfUtcMonth(-1)} AND e."projectId" = ANY(${ids})
+      GROUP BY 1, 2, 3, 4, date_trunc('day', u."createdAt")`,
+    // A follow-up round belongs to its first change, as on the Cost page.
+    prisma.$queryRaw<Array<{ projectId: string; repositoryId: string; runs: number }>>`
+      SELECT e."projectId", e."repositoryId", count(DISTINCT coalesce(e."parentExecutionId", e."id"))::int AS "runs"
+      FROM "LlmUsage" u JOIN "Execution" e ON e."id" = u."executionId"
+      WHERE u."createdAt" >= ${month} AND e."projectId" = ANY(${ids})
+      GROUP BY 1, 2`,
+    currentPrices(),
+  ]);
+  return new Map(
+    projects.map((project) => {
+      const own = rows.filter((row) => row.projectId === project.id);
+      const repositories = new Map(
+        runs.filter((row) => row.projectId === project.id).map(({ repositoryId, runs: count }) => [repositoryId, { tokens: sum(own.filter((row) => row.repositoryId === repositoryId && row.at >= month), tokensOf), runs: count }]),
+      );
+      return [project.id, { ...monthOf(own, month, project, priceOf), repositories }];
+    }),
+  );
+};
+
+/** On an outbox row that waits for its project's allowance; the page reads it to say why a run has not started. */
+export const HELD_FOR_ALLOWANCE = "Waiting for the project's monthly token allowance";
+
+const STARTS_WORK = ["execution.plan", "execution.run"];
+
+/** The messages that would start planning or coding in a project that has used up its month's tokens. */
+export const heldForAllowance = async (rows: Array<{ id: string; topic: string; aggregateId: string; payload: unknown }>) => {
+  // A run taken up again after its worker stopped had started before: it finishes.
+  const starting = rows.filter((row) => STARTS_WORK.includes(row.topic) && !(row.payload as { resumed?: boolean } | null)?.resumed);
+  if (!starting.length) return new Set<string>();
+  const executions = await prisma.execution.findMany({
+    where: { id: { in: starting.map((row) => row.aggregateId) }, project: { monthlyTokens: { not: null } } },
+    select: { id: true, projectId: true, project: { select: { monthlyTokens: true } } },
+  });
+  const allowed = new Map(executions.map((execution) => [execution.projectId, execution.project.monthlyTokens!]));
+  if (!allowed.size) return new Set<string>();
+  const used = await prisma.$queryRaw<Array<{ projectId: string; tokens: number }>>`
+    SELECT e."projectId", sum(u."inputTokens" + u."outputTokens")::float8 AS "tokens"
+    FROM "LlmUsage" u JOIN "Execution" e ON e."id" = u."executionId"
+    WHERE u."createdAt" >= ${startOfUtcMonth()} AND e."projectId" = ANY(${[...allowed.keys()]})
+    GROUP BY 1`;
+  const usedUp = new Set(used.filter((row) => row.tokens >= allowed.get(row.projectId)!).map((row) => row.projectId));
+  const waiting = new Set(executions.filter((execution) => usedUp.has(execution.projectId)).map((execution) => execution.id));
+  return new Set(starting.filter((row) => waiting.has(row.aggregateId)).map((row) => row.id));
+};
+
+/** Adds to each run whether its next step waits for the allowance. */
+export const withHeld = async <T extends { id: string }>(runs: T[]) => {
+  const rows = await prisma.outboxEvent.findMany({ where: { status: "PENDING", lastError: HELD_FOR_ALLOWANCE, aggregateId: { in: runs.map((run) => run.id) } }, select: { aggregateId: true } });
+  const held = new Set(rows.map((row) => row.aggregateId));
+  return runs.map((run) => ({ ...run, waitsForAllowance: held.has(run.id) }));
+};
+
+/** Renames a project or changes its monthly allowance (null: each run has its own limit); what is left out stays. */
+export const saveProject = async ({ projectId, name, monthlyTokens }: { projectId: string; name?: string; monthlyTokens?: number | null }) => {
+  if (!(await prisma.project.findUnique({ where: { id: projectId }, select: { id: true } }))) throw AppError.notFound("Project not found");
+  if (name !== undefined && (await prisma.project.findFirst({ where: { id: { not: projectId }, name: { equals: name, mode: "insensitive" } }, select: { id: true } })))
+    throw AppError.conflict("Another project has this name");
+  await prisma.project.update({ where: { id: projectId }, data: { name, monthlyTokens } });
+};

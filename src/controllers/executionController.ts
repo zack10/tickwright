@@ -21,6 +21,7 @@ import { getTrackerAdapter, trackerFor } from "../integrations/trackerRegistry";
 import { taskTypeOf } from "../services/taskTypes";
 import { syncIntegrationConnection } from "../services/ingestionService";
 import { TicketGroup, ticketPage } from "../services/paging";
+import { saveProject, withHeld } from "../services/projectAllowance";
 import { latestDiffOf, toolCallsOf, withOutcomes } from "../services/runView";
 import { sealSetupSecrets, sealTestSecrets } from "../services/setupSecrets";
 import { setupStatus } from "../services/setupStatus";
@@ -149,6 +150,11 @@ export const listSetupModels = asyncHandler(async (req: Request, res: Response) 
 
 export const saveSetupModel = asyncHandler(async (req: Request, res: Response) => {
   res.json(await saveModel(req.body));
+});
+
+export const saveSetupProject = asyncHandler(async (req: Request, res: Response) => {
+  await saveProject(req.body);
+  res.json(await modelSetting());
 });
 
 export const getSetupGithub = asyncHandler(async (_req: Request, res: Response) => {
@@ -330,7 +336,7 @@ export const listExecutions = asyncHandler(
       }),
     ]);
     const listed = new Set(newest.map((execution) => execution.id));
-    res.json(await withOutcomes([...newest, ...waiting.filter((execution) => !listed.has(execution.id))]));
+    res.json(await withHeld(await withOutcomes([...newest, ...waiting.filter((execution) => !listed.has(execution.id))])));
   },
 );
 // The runs list, one page of tickets at a time, each with all its runs; `counts` are for the filter buttons.
@@ -344,7 +350,7 @@ export const listTickets = asyncHandler(async (req: Request, res: Response) => {
     size: Number(req.query.size ?? 10),
   });
   const runs = await prisma.execution.findMany({ where: { ...where, workItemId: { in: workItemIds } }, orderBy: { createdAt: "desc" }, include: named });
-  res.json({ ...view, runs: await withOutcomes(runs) });
+  res.json({ ...view, runs: await withHeld(await withOutcomes(runs)) });
 });
 export const getToolCalls = asyncHandler(async (req: Request, res: Response) => {
   res.json(await toolCallsOf(req.params.id));
@@ -378,7 +384,7 @@ export const getExecution = asyncHandler(
         _sum: { inputTokens: true, cachedInputTokens: true, outputTokens: true, reasoningTokens: true },
       }),
     ]);
-    const [read] = await withOutcomes([execution]);
+    const [read] = await withHeld(await withOutcomes([execution]));
     res.json({
       ...read,
       usage: usage.map((row) => ({

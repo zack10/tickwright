@@ -425,6 +425,8 @@ export const recoverStalledExecutions = async () => {
               payload: {
                 executionId: execution.id,
                 correlationId: execution.correlationId,
+                // It had started: a used up monthly allowance does not hold it (outboxService).
+                resumed: true,
               },
             },
           });

@@ -35,7 +35,7 @@ const runLimitsOf = (policy: unknown) => {
 
 export const repositoryViews = async () => {
   const [repositories, connections] = await Promise.all([
-    prisma.repository.findMany({ where: { active: true }, include: { project: { select: { name: true } } }, orderBy: [{ owner: "asc" }, { name: "asc" }], take: 200 }),
+    prisma.repository.findMany({ where: { active: true }, include: { project: { select: { name: true, monthlyTokens: true } } }, orderBy: [{ owner: "asc" }, { name: "asc" }], take: 200 }),
     prisma.integrationConnection.findMany({ where: { enabled: true, type: { in: trackerIntegrationTypes() } } }),
   ]);
   const sources = await Promise.all(
@@ -58,6 +58,8 @@ export const repositoryViews = async () => {
       id: repository.id,
       name: `${repository.owner}/${repository.name}`,
       project: repository.project.name,
+      // With a monthly allowance its runs have no token limit of their own.
+      monthlyTokens: repository.project.monthlyTokens,
       reviewers: repository.reviewers,
       reviewBots: repository.reviewBots,
       limits: runLimitsOf(repository.executionPolicy),

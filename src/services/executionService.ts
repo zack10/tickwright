@@ -96,9 +96,10 @@ const defaultBudget = () => ({
 });
 
 const budgetForRepository = async (tx: Prisma.TransactionClient, repositoryId: string) => {
-  const repository = await tx.repository.findUnique({ where: { id: repositoryId }, select: { executionPolicy: true } });
+  const repository = await tx.repository.findUnique({ where: { id: repositoryId }, select: { executionPolicy: true, project: { select: { monthlyTokens: true } } } });
   const policy = (repository?.executionPolicy ?? {}) as { maxRunTokens?: unknown };
-  const maxTokens = typeof policy.maxRunTokens === "number" ? policy.maxRunTokens : config.executionMaxTokens;
+  // With a monthly allowance a run has no smaller limit of its own: only one that alone uses a whole month's tokens is stopped.
+  const maxTokens = repository?.project?.monthlyTokens ?? (typeof policy.maxRunTokens === "number" ? policy.maxRunTokens : config.executionMaxTokens);
   return { ...defaultBudget(), maxTokens };
 };
 

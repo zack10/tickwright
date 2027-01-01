@@ -40,9 +40,10 @@ test("one repository's list goes further back than the list of all, and a waitin
     return args.where.status ? [{ id: "new" }, { id: "old-waiting" }] : [{ id: "new" }];
   });
   stub(t, "executionEvent", "findMany", async () => []);
+  stub(t, "outboxEvent", "findMany", async () => [{ aggregateId: "old-waiting" }]);
   const { listExecutions } = require("../dist/controllers/executionController");
   const list = (query) => new Promise((resolve, reject) => listExecutions({ query }, { json: resolve }, reject));
-  assert.deepEqual((await list({})).map((run) => run.id), ["new", "old-waiting"]);
+  assert.deepEqual((await list({})).map((run) => [run.id, run.waitsForAllowance]), [["new", false], ["old-waiting", true]]);
   assert.equal(asked[0].take, 100);
   await list({ repositoryId: "r" });
   assert.equal(asked[2].take, 500);

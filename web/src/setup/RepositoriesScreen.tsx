@@ -1,7 +1,7 @@
-import { FormEvent, useEffect, useState } from "react";
+import { CSSProperties, FormEvent, useEffect, useState } from "react";
 import { send, useRead } from "../shared/api";
 import { People, Person } from "./People";
-import { LIMITS, Repository, readLimit, shownLimit, stateOf } from "./repositories";
+import { LIMITS, Repository, nearestStop, readLimit, sameNames, shownLimit, sliderOf, spokenLimit, stateOf } from "./repositories";
 
 /** What would be approved, in full: these commands run in every later run of the repository. */
 const Proposal = ({ environment }: { environment: NonNullable<Repository["environment"]> }) => (
@@ -43,12 +43,15 @@ const FeedbackForm = ({ repository, onSaved, onCancel }: { repository: Repositor
     );
   }, [repository.id]);
 
+  const listed = people ? reviewers : names(typed);
+  const unchanged = sameNames(listed, repository.reviewers) && sameNames(names(bots), repository.reviewBots);
+
   const save = async (event: FormEvent) => {
     event.preventDefault();
     setBusy(true);
     setError("");
     try {
-      await send("/api/setup/repositories/reviewers", { repositoryId: repository.id, reviewers: people ? reviewers : names(typed), reviewBots: names(bots) });
+      await send("/api/setup/repositories/reviewers", { repositoryId: repository.id, reviewers: listed, reviewBots: names(bots) });
       onSaved();
     } catch (failure) {
       setError((failure as Error).message);
@@ -76,9 +79,10 @@ const FeedbackForm = ({ repository, onSaved, onCancel }: { repository: Repositor
       </div>
       {error && <p role="alert" className="notice danger">{error}</p>}
       <div className="choices">
-        <button type="submit" className="action primary" disabled={busy || people === undefined}>Save</button>
+        <button type="submit" className="action primary" disabled={busy || people === undefined || unchanged}>Save</button>
         <button type="button" className="action" onClick={onCancel}>Cancel</button>
       </div>
+      {people !== undefined && unchanged && <p className="muted">Nothing is changed yet. Change who is listed above, or Cancel.</p>}
     </form>
   );
 };
@@ -99,23 +103,29 @@ const Limits = ({ repository }: { repository: Repository }) => (
 );
 
 const LimitsForm = ({ repository, onSaved, onCancel }: { repository: Repository; onSaved: () => void; onCancel: () => void }) => {
-  const [texts, setTexts] = useState<Record<string, string>>(() =>
+  // What each number box holds; null is the default.
+  const [texts, setTexts] = useState<Record<string, string | null>>(() =>
     Object.fromEntries(LIMITS.map((kind) => {
       const { own } = repository.limits[kind.name];
-      return [kind.name, own === null ? "" : shownLimit(kind, own)];
+      return [kind.name, own === null ? null : shownLimit(kind, own)];
     })),
   );
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const fields = LIMITS.map((kind) => ({ kind, limit: repository.limits[kind.name], text: texts[kind.name], ...readLimit(kind, repository.limits[kind.name], texts[kind.name]) }));
-  const set = (name: string, text: string) => setTexts((current) => ({ ...current, [name]: text }));
+  const fields = LIMITS.map((kind) => {
+    const limit = repository.limits[kind.name];
+    return { kind, limit, text: texts[kind.name], ...readLimit(kind, limit, texts[kind.name] ?? "") };
+  });
+  const wrong = fields.some((field) => field.error);
+  const unchanged = fields.every(({ limit, value, error }) => !error && (value ?? null) === limit.own);
+  const set = (name: string, text: string | null) => setTexts((current) => ({ ...current, [name]: text }));
 
   const save = async (event: FormEvent) => {
     event.preventDefault();
     setBusy(true);
     setError("");
     try {
-      // An empty field is undefined, so it is not sent and goes back to the default.
+      // A limit at its default is undefined, so it is not sent.
       await send("/api/setup/repositories/limits", { repositoryId: repository.id, ...Object.fromEntries(fields.map(({ kind, value }) => [kind.name, value])) });
       onSaved();
     } catch (failure) {
@@ -128,14 +138,38 @@ const LimitsForm = ({ repository, onSaved, onCancel }: { repository: Repository;
     <form className="saved" aria-label={`Run limits of ${repository.name}`} onSubmit={save}>
       <strong>Run limits</strong>
       <div className="limitfields">
-        {fields.map(({ kind, limit, text, error: wrong }) => {
+        {fields.map(({ kind, limit, text, value, error: wrong }) => {
           const id = `limit-${repository.id}-${kind.name}`;
+          const now = value ?? limit.standard;
+          const { stops, marks } = sliderOf(kind, limit);
+          const stop = nearestStop(stops, now);
+          const isDefault = value === undefined && !wrong;
+          // A default this repository has set itself stays its own, so going back to it is no change.
+          const pick = (chosen: number) => set(kind.name, chosen === limit.standard && limit.own !== chosen ? null : shownLimit(kind, chosen));
           return (
             <div key={kind.name} className="field">
-              <label htmlFor={id}>{kind.field}</label>
-              <input id={id} type="text" inputMode={kind.tenths ? "decimal" : "numeric"} autoComplete="off" placeholder={shownLimit(kind, limit.standard)} aria-invalid={!!wrong} aria-describedby={`${id}-help`} value={text} onChange={(event) => set(kind.name, event.target.value)} />
-              <p id={`${id}-help`} className={wrong ? "wrong" : "muted"}>{wrong ?? `${text.trim() ? "From" : "Uses the default. You can set"} ${shownLimit(kind, limit.min)} to ${shownLimit(kind, limit.max)}.`}</p>
-              {text !== "" && <button type="button" className="textlink" onClick={() => { set(kind.name, ""); document.getElementById(id)?.focus(); }}>Use the default ({shownLimit(kind, limit.standard)})</button>}
+              <div className="limithead">
+                <div>
+                  <label htmlFor={id}>{kind.label}</label>
+                  <span className={isDefault ? "chip" : "chip accent"}>{isDefault ? "default" : "set here"}</span>
+                </div>
+                <input id={id} type="text" inputMode={kind.tenths ? "decimal" : "numeric"} autoComplete="off" placeholder={shownLimit(kind, limit.standard)} aria-label={kind.field} aria-invalid={!!wrong} aria-describedby={`${id}-help`} value={text ?? shownLimit(kind, limit.standard)} onChange={(event) => set(kind.name, event.target.value)} />
+                <span className="muted">{kind.unit}</span>
+              </div>
+              <input type="range" min={0} max={stops.length - 1} step={1} value={stop} aria-label={`${kind.label}, slider`} aria-valuetext={spokenLimit(kind, now)} style={{ "--at": stop / (stops.length - 1) } as CSSProperties} onChange={(event) => pick(stops[Number(event.target.value)])} />
+              {/* Not in the tab order: the slider and the number box reach every value by keyboard. */}
+              <div className="marks">
+                {marks.map((mark) => (
+                  <button key={mark.value} type="button" tabIndex={-1} className={`${mark.at === 0 ? "start" : mark.at === 1 ? "end" : ""} ${mark.value === now && !wrong ? "on" : ""}`} aria-label={`Set ${kind.label.toLowerCase()} to ${spokenLimit(kind, mark.value)}`} style={{ "--at": mark.at } as CSSProperties} onClick={() => pick(mark.value)}>
+                    {spokenLimit(kind, mark.value, true)}
+                    {mark.value === limit.standard && <small>default</small>}
+                  </button>
+                ))}
+              </div>
+              <div className="limitfoot">
+                <p id={`${id}-help`} className={wrong ? "wrong" : "muted"}>{wrong ?? (kind.name === "maxRunSeconds" && `A run stops after ${spokenLimit(kind, now)}.`)}</p>
+                {!isDefault && <button type="button" className="textlink" onClick={() => { set(kind.name, null); document.getElementById(id)?.focus(); }}>Use the default</button>}
+              </div>
             </div>
           );
         })}
@@ -143,9 +177,10 @@ const LimitsForm = ({ repository, onSaved, onCancel }: { repository: Repository;
       <p className="muted">New limits apply to runs that start after you save them. The changed files limit also counts for a run already making its change.</p>
       {error && <p role="alert" className="notice danger">{error}</p>}
       <div className="choices">
-        <button type="submit" className="action primary" disabled={busy || fields.some((field) => field.error)}>Save</button>
+        <button type="submit" className="action primary" disabled={busy || wrong || unchanged}>Save</button>
         <button type="button" className="action" onClick={onCancel}>Cancel</button>
       </div>
+      {unchanged && <p className="muted">Nothing is changed yet. Change a limit above, or Cancel.</p>}
     </form>
   );
 };

@@ -20,6 +20,7 @@ import {
   testCoverage,
 } from "../toolchain";
 import { cloneWorkspace, removeWorkspace, trackedFiles, workspacePath } from "../workspaceService";
+import { agentForRun } from "../../utils/agentConfig";
 import { CallContext, askAgent, askAgentWithTools, executionTokensUsed, graphEvent, parseJsonRecord, resolveAgentCalls } from "./agentCalls";
 import { readingAllowance } from "./agentLoop";
 import { PLAN_LEAST_TOKENS, PlanNotWrittenError, runPlanner } from "./planner";
@@ -189,8 +190,9 @@ export const planExecution = async (executionId: string): Promise<PlanningOutcom
       approvals: { where: { OR: [{ type: "PLAN" }, { type: "PUBLISH", status: "REJECTED" }] } },
     },
   });
-  const agent = execution.project.agents[0];
-  if (!agent) throw new NonRetryableError("Project has no implementation agent");
+  const projectAgent = execution.project.agents[0];
+  if (!projectAgent) throw new NonRetryableError("Project has no implementation agent");
+  const agent = agentForRun(projectAgent, execution.models);
   const { repository } = execution;
   // The text this execution started from, not the card's current one (row 97).
   const workItem = ticketOf(execution);

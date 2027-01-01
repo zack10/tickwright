@@ -26,6 +26,7 @@ import {
   resolveAgentCalls,
 } from "./agentCalls";
 import type { CallModel, ReasoningEffortConfig } from "./agentCalls";
+import { agentForRun } from "../../utils/agentConfig";
 import { ANSWER_FINDING_TOOL, COMPARE_VERSIONS_TOOL, Cases, RecordedTests, RequestedTest, ReviewVerdict, SANDBOX_TOOLS, agentTestCheck, describeBehaviour, describeCases, describeLocation, describeReproduction, otherTestCommands, touchesFinding } from "../sandbox/tools";
 import { REVIEW_LEAST_TOKENS, reviewOutcome, runReviewer } from "./reviewer";
 import { describeFailedCheck, keepFailedCheck } from "./failedCheck";
@@ -497,8 +498,9 @@ const loadExecutionContext = async (
       `Execution graph started in unexpected status ${execution.status}`,
     );
 
-  const agent = execution.project.agents[0];
-  if (!agent) throw new Error("Project has no implementation agent");
+  const projectAgent = execution.project.agents[0];
+  if (!projectAgent) throw new Error("Project has no implementation agent");
+  const agent = agentForRun(projectAgent, execution.models);
 
   const approvedPlan = execution.plans[0];
   const planTask = approvedPlan?.tasks[0];

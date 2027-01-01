@@ -40,8 +40,8 @@ const SETUP: Array<[RegExp, string[]]> = [
   [/^\/api\/setup\/repositories\/move$/, ["repositoryId", "projectId"]],
   [/^\/api\/setup\/repositories\/reviewers$/, ["repositoryId", "reviewers", "reviewBots"]],
   [/^\/api\/setup\/repositories\/limits$/, ["repositoryId", "maxRunSeconds", "maxAgentSteps", "maxRunTokens", "maxChangedFiles", "maxInstructionChars"]],
-  // Retrying a failed or blocked run: nothing is sent with it.
-  [new RegExp(`^/api/executions/${ID}/retry$`), []],
+  // Retrying a failed or blocked run, with the models chosen for it.
+  [new RegExp(`^/api/executions/${ID}/retry$`), ["models"]],
   // Approving the environment a run proposed: only the hash of what the page showed.
   [/^\/api\/repositories\/[0-9a-f-]{36}\/environment\/approve$/, ["proposalHash"]],
 ];
@@ -64,7 +64,7 @@ export const refusal = (method: string | undefined, url: string, host: string | 
   return null;
 };
 
-/** The four fields of a decision the API accepts, or null when the body is anything else. */
+/** The fields of a decision the API accepts, or null when the body is anything else. */
 export const decisionOf = (raw: string) => {
   let body: unknown;
   try {
@@ -73,12 +73,13 @@ export const decisionOf = (raw: string) => {
     return null;
   }
   if (!body || typeof body !== "object" || Array.isArray(body)) return null;
-  const { approved, snapshotHash, comment, revise, answers, ...rest } = body as Record<string, unknown>;
+  const { approved, snapshotHash, comment, revise, answers, models, ...rest } = body as Record<string, unknown>;
   if (Object.keys(rest).length || typeof approved !== "boolean" || typeof snapshotHash !== "string" || !/^[a-f0-9]{64}$/.test(snapshotHash)) return null;
   if (comment !== undefined && (typeof comment !== "string" || comment.length > 2000)) return null;
   if (revise !== undefined && typeof revise !== "boolean") return null;
   if (answers !== undefined && !(Array.isArray(answers) && answers.length <= 10 && answers.every((answer) => typeof answer === "number" || (typeof answer === "string" && answer.length <= 1000)))) return null;
-  return { approved, snapshotHash, comment, revise, answers };
+  if (models !== undefined && !isSteps(models)) return null;
+  return { approved, snapshotHash, comment, revise, answers, models };
 };
 
 // A tracker's answers: one level of names, each a text or a list of texts.
@@ -95,13 +96,13 @@ const isTexts = (value: unknown) => isAnswers(value) && Object.values(value as o
 const isSteps = (value: unknown) =>
   !!value && typeof value === "object" && !Array.isArray(value) && Object.values(value).every((chosen) => chosen === null || (isTexts(chosen) && Object.keys(chosen as object).every((name) => name === "provider" || name === "model")));
 
-/** The fields of a setup request, each a string (`values`: a tracker's answers; `taskTypes` and `keys`: a text per type or provider; `steps`: a model per step; `monthlyTokens`: a number, or null for none; LISTS: texts; NUMBERS), or null when the body is anything else. */
+/** The fields of a setup request, each a string (`values`: a tracker's answers; `taskTypes` and `keys`: a text per type or provider; `steps` and `models`: a model per step; `monthlyTokens`: a number, or null for none; LISTS: texts; NUMBERS), or null when the body is anything else. */
 export const setupOf = (raw: string, fields: string[]) => {
   try {
     const body: unknown = JSON.parse(raw);
     if (!body || typeof body !== "object" || Array.isArray(body)) return null;
     const fits = (name: string, value: unknown) =>
-      name === "values" ? isAnswers(value) : name === "taskTypes" || name === "keys" ? isTexts(value) : name === "steps" ? isSteps(value) : name === "monthlyTokens" ? value === null || typeof value === "number" : LISTS.includes(name) ? Array.isArray(value) && isText(value) : NUMBERS.includes(name) ? typeof value === "number" : typeof value === "string";
+      name === "values" ? isAnswers(value) : name === "taskTypes" || name === "keys" ? isTexts(value) : name === "steps" || name === "models" ? isSteps(value) : name === "monthlyTokens" ? value === null || typeof value === "number" : LISTS.includes(name) ? Array.isArray(value) && isText(value) : NUMBERS.includes(name) ? typeof value === "number" : typeof value === "string";
     return Object.entries(body).every(([name, value]) => fields.includes(name) && fits(name, value)) ? body : null;
   } catch {
     return null;

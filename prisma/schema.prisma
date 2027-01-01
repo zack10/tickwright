@@ -337,6 +337,8 @@ model Execution {
   ticketDescription String?
   /// The kind of task (services/taskTypes.ts), from a ticket label the ticket source maps to a type; null when no label decided it. Follow-up rounds keep the root's.
   taskType          String?
+  /// The models a person chose for this run, by step (STEPS in prompts/index.ts), never a key; a step without one uses the project's. Retries and follow-up rounds keep them.
+  models            Json?
   createdAt      DateTime         @default(now())
   updatedAt      DateTime         @updatedAt
   completedAt    DateTime?

@@ -12,6 +12,11 @@ import { taskTypeLabelsSchema, typedLabelsSchema } from '../services/taskTypes';
 const secretsSchema = z
   .record(z.string().regex(/^[A-Za-z_][A-Za-z0-9_]*$/), z.string().min(1).max(4000))
   .refine((secrets) => Object.keys(secrets).length <= 20, 'at most 20 secrets');
+// A model per step of a run; null is the project's.
+const providerName = z.string().min(1).max(64);
+const modelName = z.string().min(1).max(200);
+const stepModel = z.object({ provider: providerName, model: modelName }).strict().nullable().optional();
+const stepModels = z.object({ plan: stepModel, code: stepModel, review: stepModel }).strict();
 const router = Router();
 import { TICKET_GROUPS } from '../services/paging';
 const uuid = z.string().uuid();
@@ -37,12 +42,10 @@ router.post('/executions', validate(z.object({ body: z.object({ projectId: uuid,
 router.get('/executions', validate(z.object({ query: z.object({ projectId: z.string().optional(), repositoryId: uuid.optional(), workItemId: uuid.optional() }) })), listExecutions);
 router.get('/setup', getSetupStatus);
 const apiKey = z.string().trim().min(1).max(500);
-const setupKey = { projectId: uuid.optional(), provider: z.string().min(1).max(64), apiKey: apiKey.optional() };
-const modelName = z.string().min(1).max(200);
-const stepModel = z.object({ provider: setupKey.provider, model: modelName }).strict().nullable().optional();
+const setupKey = { projectId: uuid.optional(), provider: providerName, apiKey: apiKey.optional() };
 router.get('/setup/model', getSetupModel);
 router.post('/setup/models', validate(z.object({ body: z.object(setupKey).strict() })), listSetupModels);
-router.post('/setup/model', validate(z.object({ body: z.object({ ...setupKey, model: modelName, steps: z.object({ plan: stepModel, code: stepModel, review: stepModel }).strict().optional(), keys: z.record(setupKey.provider, apiKey).optional() }).strict() })), saveSetupModel);
+router.post('/setup/model', validate(z.object({ body: z.object({ ...setupKey, model: modelName, steps: stepModels.optional(), keys: z.record(setupKey.provider, apiKey).optional() }).strict() })), saveSetupModel);
 const projectName = z.string().trim().min(1).max(80);
 router.post('/setup/project/add', validate(z.object({ body: z.object({ name: projectName }).strict() })), addSetupProject);
 router.post('/setup/project/remove', validate(z.object({ body: z.object({ projectId: uuid }).strict() })), removeSetupProject);
@@ -72,6 +75,6 @@ router.get('/executions/:id/tool-calls', validate(z.object({ params: z.object({ 
 router.get('/executions/:id/diff', validate(z.object({ params: z.object({ id: uuid }) })), getDiff);
 router.post('/executions/:id/plans', validate(z.object({ params: z.object({ id: uuid }), body: z.object({ summary: z.string().min(1), acceptanceCriteria: z.array(z.unknown()).min(1), tasks: z.array(z.object({ key: z.string().min(1), title: z.string().min(1), description: z.string().min(1), type: z.string().optional(), dependsOn: z.array(z.string()).optional() })).min(1).max(20) }) })), createPlan);
 router.post('/executions/:id/cancel', validate(z.object({ params: z.object({ id: uuid }), body: z.object({ reason: z.string().min(1).max(2000).optional() }).strict().optional() })), cancel);
-router.post('/executions/:id/retry', validate(z.object({ params: z.object({ id: uuid }) })), retry);
-router.post('/executions/:id/approvals/:type', validate(z.object({ params: z.object({ id: uuid, type: z.enum(['plan', 'publish']) }), body: z.object({ approved: z.boolean(), snapshotHash: z.string().regex(/^[a-f0-9]{64}$/), comment: z.string().max(2000).optional(), revise: z.boolean().optional(), answers: z.array(z.union([z.number().int().positive(), z.string().trim().min(1).max(1000), z.null()])).max(10).optional() }).refine((body) => !body.revise || (!body.approved && !!body.comment?.trim()), { message: 'revise needs approved: false and the feedback as comment', path: ['revise'] }) })), approve);
+router.post('/executions/:id/retry', validate(z.object({ params: z.object({ id: uuid }), body: z.object({ models: stepModels.optional() }).strict().optional() })), retry);
+router.post('/executions/:id/approvals/:type', validate(z.object({ params: z.object({ id: uuid, type: z.enum(['plan', 'publish']) }), body: z.object({ approved: z.boolean(), snapshotHash: z.string().regex(/^[a-f0-9]{64}$/), comment: z.string().max(2000).optional(), revise: z.boolean().optional(), answers: z.array(z.union([z.number().int().positive(), z.string().trim().min(1).max(1000), z.null()])).max(10).optional(), models: stepModels.optional() }).refine((body) => !body.revise || (!body.approved && !!body.comment?.trim()), { message: 'revise needs approved: false and the feedback as comment', path: ['revise'] }).refine((body) => !body.models || body.approved || body.revise, { message: 'models go with approving a plan or asking for a new one', path: ['models'] }) })), approve);
 export default router;

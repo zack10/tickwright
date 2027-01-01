@@ -19,6 +19,8 @@ Prompt files keep their own versions (`src/prompts/execution/*.vN.md`).
 - **Projects can be made, renamed and deleted on the web page.** A new project gets its own model and tokens. Only a project without repositories and past runs can be deleted, so no cost history is lost.
 - **Choose the project when you connect a repository.** With more than one project, the page asks which one the repository joins and shows that project's model and tokens.
 - **Choose a model for planning, coding and review.** On the Projects page, each step of a run can use its own model, also from another provider, whose key you add there. A step you leave alone uses the project's main model. The page shows about what a run would cost with your choice, going by the project's last runs.
+- **Choose the models for one run.** When you approve a plan you can pick another model for coding and review, when you ask for changes another one for the new plan, and on a retry all three. If you choose nothing, the project's models are used, as before. You see about what it will cost first, with a warning from twice the usual. The choice stays with the run, its retries and its feedback rounds, and the project keeps its own models.
+- **The run page shows which model did each step and what it cost.**
 - **Move a repository to another project on the web page.** Its ticket source and GitHub connection go with it, and its next run, retry or feedback round uses the new project's model and tokens. What it used this month stays counted in the old project. It can be moved once none of its runs is open.
 
 ### Changed

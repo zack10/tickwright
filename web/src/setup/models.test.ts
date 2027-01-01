@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Project } from "../shared/allowance";
-import { chosenOf, draftOf, idOf, optionsOf, providersOf, runCost, stepCost } from "./models";
+import { changedModels, chosenOf, draftOf, idOf, optionsOf, providersOf, runCost, runDraft, stepCost } from "./models";
 
 const providers = [{ key: "openai", label: "OpenAI" }, { key: "other", label: "Other" }];
 const project: Project = {
@@ -44,5 +44,24 @@ describe("the models of a project", () => {
     expect(runCost(offers, draftOf(project))).toBeNull();
     // A provider that did not answer says nothing about a price.
     expect(stepCost({ openai: offers.openai }, draftOf(project), "review")).toBeNull();
+  });
+});
+
+describe("the models of one run", () => {
+  const big = { provider: "openai", model: "big" };
+
+  it("uses the run's own model for a step, else the project's for it, else its main one", () => {
+    expect(runDraft(draftOf(project), { code: big })).toEqual({ main: "openai/small", plan: "openai/small", code: "openai/big", review: "other/org/big" });
+  });
+
+  it("prices only the steps that are still to come", () => {
+    expect(runCost(offers, runDraft(draftOf(project), { code: big }), ["code"])).toBe(1);
+    expect(runCost(offers, runDraft(draftOf(project), {}), ["plan", "code"])).toBeCloseTo(0.16);
+  });
+
+  it("sends only what changed in the steps the decision is about", () => {
+    expect(changedModels({}, { plan: big, code: big }, ["code", "review"])).toEqual({ code: big });
+    expect(changedModels({ code: big }, {}, ["code", "review"])).toEqual({ code: null });
+    expect(changedModels({ code: big }, { code: big }, ["code", "review"])).toBeUndefined();
   });
 });

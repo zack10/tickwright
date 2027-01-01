@@ -1,4 +1,5 @@
 import type { Project, Setting } from "../shared/allowance";
+import type { RunModels } from "../shared/api";
 
 /** The steps a model can be chosen for, in the order a run does them. */
 export const STEP_NAMES = { plan: "Planning", code: "Coding", review: "Review" } as const;
@@ -43,8 +44,20 @@ export const stepCost = (offers: Offers, draft: Draft, step: Step): number | nul
   return offer ? offer.costs[chosen.model]?.[step] : null;
 };
 
-/** The dollars of a usual run; null while a part of it is not known, as a sum without it would look cheaper than it is. */
-export const runCost = (offers: Offers, draft: Draft) => {
-  const parts = STEPS.map((step) => stepCost(offers, draft, step));
+/** The dollars of these steps of a usual run; null while a part of it is not known, as a sum without it would look cheaper than it is. */
+export const runCost = (offers: Offers, draft: Draft, steps: Step[] = STEPS) => {
+  const parts = steps.map((step) => stepCost(offers, draft, step));
   return parts.every((part): part is number => typeof part === "number") ? parts.reduce((total, part) => total + part, 0) : null;
+};
+
+/** What one run uses: its own model for a step, else what the project uses for it. */
+export const runDraft = (project: Draft, own: RunModels): Draft => ({
+  main: project.main,
+  ...(Object.fromEntries(STEPS.map((step) => [step, idOf(own[step] ?? null) || project[step] || project.main])) as Record<Step, string>),
+});
+
+/** What a decision sends: only the steps it is about, and nothing when the choice is the run's already. */
+export const changedModels = (before: RunModels, now: RunModels, steps: Step[]): RunModels | undefined => {
+  const changed = steps.filter((step) => idOf(before[step] ?? null) !== idOf(now[step] ?? null));
+  return changed.length ? Object.fromEntries(changed.map((step) => [step, now[step] ?? null])) : undefined;
 };

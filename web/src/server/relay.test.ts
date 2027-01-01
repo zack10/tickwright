@@ -49,6 +49,17 @@ describe("deciding an approval through the relay", () => {
     expect(seen.length).toBe(before);
   });
 
+  it("passes on a project's name and monthly allowance, a number or none, and nothing else of it", async () => {
+    for (const change of [{ projectId: "p", name: "Website" }, { projectId: "p", monthlyTokens: 50_000_000 }, { projectId: "p", monthlyTokens: null }]) {
+      expect((await post("/api/setup/project", JSON.stringify(change))).status).toBe(200);
+      expect(JSON.parse(seen.at(-1)!.body)).toEqual(change);
+    }
+    const before = seen.length;
+    expect((await post("/api/setup/project", JSON.stringify({ projectId: "p", monthlyTokens: "50" }))).status).toBe(400);
+    expect((await post("/api/setup/project", JSON.stringify({ projectId: "p", isSetup: true }))).status).toBe(400);
+    expect(seen.length).toBe(before);
+  });
+
   it("gives each GitHub change only its own fields", async () => {
     expect((await post("/api/setup/github/app", JSON.stringify({ code: "c" }))).status).toBe(200);
     expect((await post("/api/setup/github/repository", JSON.stringify({ installationId: "1", owner: "o", name: "n" }))).status).toBe(200);

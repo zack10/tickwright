@@ -1,5 +1,6 @@
 import prisma from "../db";
 import { describeError } from "../utils/safeError";
+import { HELD_FOR_ALLOWANCE, heldForAllowance } from "./projectAllowance";
 import rabbitMQService from "./rabbitMQService";
 
 let timer: NodeJS.Timeout | null = null;
@@ -9,8 +10,14 @@ export const flushOutbox = async () => {
     orderBy: { createdAt: "asc" },
     take: 100,
   });
+  const held = await heldForAllowance(rows);
   for (const row of rows) {
     try {
+      if (held.has(row.id)) {
+        // Stays pending and is asked again: it goes out once the month turns or the allowance is raised.
+        await prisma.outboxEvent.update({ where: { id: row.id }, data: { lastError: HELD_FOR_ALLOWANCE, availableAt: new Date(Date.now() + 30_000) } });
+        continue;
+      }
       await rabbitMQService.publish(row.topic, {
         messageId: row.id,
         ...(row.payload as object),

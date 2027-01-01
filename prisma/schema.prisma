@@ -158,6 +158,10 @@ model Project {
   techStack             String?
   architectureDecisions String?
   contextData           Json?   @default("{}")
+  /// Tokens all runs of the project may use in a month (UTC); null: each run has its own limit instead.
+  monthlyTokens         Int?
+  /// The project the setup pages store into, found by this and not by its name, which a person may change.
+  isSetup               Boolean @default(false)
 
   agents       Agent[]
   tasks        Task[]

@@ -7,16 +7,18 @@ const { decrypt, encrypt } = require("../dist/utils/crypto");
 
 let project;
 const sent = [];
-const other = { id: "q", name: "other", repositories: [{ name: "shop" }], agents: [{ id: "b", provider: "openai", model: "old", config: { apiKey: encrypt("other-key") } }] };
+const other = { id: "q", name: "other", repositories: [{ id: "r", owner: "acme", name: "shop" }], monthlyTokens: 50_000_000, agents: [{ id: "b", provider: "openai", model: "old", config: { apiKey: encrypt("other-key") } }] };
 prisma.project.findFirst = async ({ where }) => (where.id ? [other].find((item) => item.id === where.id) : project) ?? null;
 prisma.project.findMany = async () => [project, other].filter(Boolean);
 prisma.project.create = async ({ data }) => (project = { id: "p", ...data, repositories: [], agents: [] });
 prisma.agent.create = async ({ data }) => project.agents.push({ id: "a", ...data });
 prisma.agent.update = async ({ where, data }) => Object.assign([project, other].flatMap((item) => item.agents).find((agent) => agent.id === where.id), data);
 llm.usageToday = async () => ({ used: 60, limit: 100, resetsAt: new Date(0) });
-// Two runs of "other" and one deleted since.
-prisma.llmUsage.groupBy = async () => [["r1", 10, 5], ["r2", 20, null], ["gone", 7, 7]].map(([executionId, inputTokens, outputTokens]) => ({ executionId, _sum: { inputTokens, outputTokens } }));
-prisma.execution.findMany = async ({ where }) => ["r1", "r2"].filter((id) => where.id.in.includes(id)).map((id) => ({ id, projectId: "q" }));
+// "other" used 2M tokens this month in two runs, one of them on another model, and 8M last month.
+const day = (offset) => new Date(Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth() + offset, 1));
+const row = (model, at, tokens) => ({ projectId: "q", repositoryId: "r", provider: "openai", model, at, inputTokens: tokens, cachedInputTokens: 0, outputTokens: 0 });
+prisma.$queryRaw = async (sql) => (sql.join("").includes("DISTINCT") ? [{ projectId: "q", repositoryId: "r", runs: 2 }] : [row("old", day(0), 1_000_000), row("big", day(0), 1_000_000), row("old", day(-1), 8_000_000)]);
+prisma.modelPrice.findMany = async () => [["old", 1], ["big", 10]].map(([model, inputPer1M]) => ({ provider: "openai", model, inputPer1M, cachedPer1M: null, outputPer1M: 0, validFrom: new Date(0) }));
 llm.listModels = async (provider, key) => {
   sent.push([provider, key]);
   return [{ name: `${provider}-model` }];
@@ -27,8 +29,8 @@ test("saving a model stores its key encrypted, keeps it for the same provider on
   const { providers, projects, limits } = saved;
   assert.ok(providers.some((item) => item.key === "openai"));
   assert.deepStrictEqual(projects, [
-    { id: "p", name: "default", repositories: [], provider: "openai", model: "openai-model", hasKey: true, tokensToday: 0 },
-    { id: "q", name: "other", repositories: ["shop"], provider: "openai", model: "old", hasKey: true, tokensToday: 35 },
+    { id: "p", name: "default", repositories: [], provider: "openai", model: "openai-model", hasKey: true, monthlyTokens: undefined, month: { tokens: 0, cost: 0, lastTokens: 0, costPerMillion: null } },
+    { id: "q", name: "other", repositories: [{ name: "acme/shop", tokens: 2_000_000, runs: 2 }], provider: "openai", model: "old", hasKey: true, monthlyTokens: 50_000_000, month: { tokens: 2_000_000, cost: 11, lastTokens: 8_000_000, costPerMillion: 1 } },
   ]);
   assert.deepStrictEqual([limits.day, limits.usedToday, limits.run > 0], [100, 60, true]);
   assert.equal(project.name, "default");

@@ -1,4 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
+import { Setting } from "../shared/allowance";
+import { MonthCard } from "../shared/AllowanceBar";
 import { useKept, useRead } from "../shared/api";
 import { CostBreakdowns } from "./CostBreakdowns";
 import { Pager, usePageSize } from "../shared/Pager";
@@ -228,6 +230,7 @@ export const CostScreen = () => {
   const data = useKept(read.data, summaryPath(filters));
   const { error } = read;
   const { data: repositories } = useRead<Array<{ id: string; owner: string; name: string }>>("/api/repositories", null);
+  const { data: setting } = useRead<Setting>("/api/setup/model", 60_000);
   // Kept from the unfiltered read: filtering to one model would otherwise leave that model alone in the list.
   const [models, setModels] = useState<string[]>([]);
   useEffect(() => {
@@ -262,6 +265,9 @@ export const CostScreen = () => {
       <h1>Cost</h1>
       <p className="muted">What the model calls used, from every call recorded. Dollars show only for a model with a price, <a href="#/cost/prices">stored or set in its provider profile</a>.</p>
       {error && <p role="alert" className="notice danger">{error}</p>}
+
+      {/* Above the filters: it is always the whole month of every project. */}
+      <MonthCard setting={setting} />
 
       <div className="filters" role="group" aria-label="Filters">
         <Picker icon="calendar" aria-label="Period" value={filters.days} onChange={(event) => set({ days: Number(event.target.value) })}>

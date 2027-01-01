@@ -95,7 +95,7 @@ export const priceLookup = (stored: StoredPrice[], fallback: PriceOf): PriceOf =
 };
 
 /** Cached input is part of the input, and reasoning part of the output: neither is added again. Without a cached price, cached input is billed as input. */
-export const costOf = (row: UsageRow, price: ModelPrice | undefined): number | null =>
+export const costOf = (row: Pick<UsageRow, "inputTokens" | "cachedInputTokens" | "outputTokens">, price: ModelPrice | undefined): number | null =>
   price
     ? ((row.inputTokens - row.cachedInputTokens) * price.inputPer1M +
         row.cachedInputTokens * (price.cachedPer1M ?? price.inputPer1M) +
@@ -196,6 +196,12 @@ export const pageRuns = <T extends { title: string; createdAt: Date; planTokens:
     return descending ? -order : order;
   });
   return pageOf(sorted, page, size);
+};
+
+/** The prices dollars are worked out from: the stored ones, else the provider profiles'. */
+export const currentPrices = async () => {
+  const registry = getProviderRegistry();
+  return priceLookup(await prisma.modelPrice.findMany(), (provider, model) => registry.priceOf(provider, model));
 };
 
 export const summarize = ({ rows, runs, events, priceOf, outcome, runsPage }: SummaryInput) => {
@@ -393,8 +399,7 @@ const computeSummary = async (query: SummaryQuery) => {
     orderBy: { createdAt: "asc" },
   });
 
-  const registry = getProviderRegistry();
-  const priceOf = priceLookup(await prisma.modelPrice.findMany(), (provider, model) => registry.priceOf(provider, model));
+  const priceOf = await currentPrices();
   return { range: { from: query.from, to: query.to }, ...summarize({ rows, runs, events, priceOf, outcome: query.outcome, runsPage: { size: Number.MAX_SAFE_INTEGER } }) };
 };
 

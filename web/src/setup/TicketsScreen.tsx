@@ -199,7 +199,7 @@ export const TicketsScreen = ({ only }: { only?: string }) => {
               </button>
             ))}
           </div>
-          {source && selected && !selected.hasModel && <p className="notice">This repository has no model yet: <a href="#/setup/model">Add a model</a>.</p>}
+          {source && selected && !selected.hasModel && <p className="notice">This repository has no model yet: <a href="#/setup/projects">Add a model</a>.</p>}
           {source && (
             <label>
               Changes are made in

@@ -29,12 +29,27 @@ export const providersOf = (project: Project) =>
 
 export const providerLabel = (providers: Setting["providers"], key: string | null) => providers.find((item) => item.key === key)?.label ?? key ?? "";
 
-/** Every model that can be chosen. What is chosen now stays in the list, also when its provider did not answer. */
-export const optionsOf = (offers: Offers, draft: Draft, providers: Setting["providers"]) => {
-  const ids = Object.entries(offers).flatMap(([provider, { models }]) => models.map((model) => idOf({ provider, model })));
-  return [...new Set([...Object.values(draft).filter(Boolean), ...ids])]
-    .map((id) => ({ id, name: `${chosenOf(id)!.model}, ${providerLabel(providers, chosenOf(id)!.provider)}` }))
-    .sort((a, b) => a.name.localeCompare(b.name));
+/**
+ * The list to choose from, by provider. `rest` is what a list should not open with: a provider also returns models
+ * that cannot code, and a known price is the one sign of a useful one that holds for every provider. A search leaves nothing out.
+ * What is chosen now stays in the list, also when its provider did not answer.
+ */
+export const groupsOf = (offers: Offers, value: string, providers: Setting["providers"], query = "") => {
+  const chosen = chosenOf(value);
+  const words = query.trim().toLowerCase();
+  const used = new Set([...Object.keys(offers), ...(chosen ? [chosen.provider] : [])]);
+  // In the server's order, which is the same in every list; one it no longer knows comes last.
+  const ordered = [...providers.map(({ key }) => key).filter((key) => used.has(key)), ...used];
+  return [...new Set(ordered)].flatMap((provider) => {
+    const { models, costs } = offers[provider] ?? { models: [], costs: {} };
+    const name = providerLabel(providers, provider);
+    const all = chosen?.provider === provider && !models.includes(chosen.model) ? [chosen.model, ...models] : models;
+    const found = all.filter((model) => `${name} ${model}`.toLowerCase().includes(words));
+    const known = found.filter((model) => costs[model] || idOf({ provider, model }) === value);
+    const first = words || !Object.keys(costs).length ? found : known;
+    const ids = (list: string[]) => list.map((model) => idOf({ provider, model }));
+    return found.length ? [{ provider, name, count: all.length, first: ids(first), rest: ids(found.filter((model) => !first.includes(model))) }] : [];
+  });
 };
 
 /** The dollars of one step of a usual run; null when no run got to it or its provider did not answer, undefined when the model has no known price. */

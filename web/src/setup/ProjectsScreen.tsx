@@ -3,7 +3,8 @@ import { compact, dollars } from "../cost/cost";
 import { ALLOWANCE, ALLOWANCE_KIND, Project, Setting } from "../shared/allowance";
 import { Allowance } from "../shared/AllowanceBar";
 import { send, useRead } from "../shared/api";
-import { chosenOf, draftOf, idOf, Offer, Offers, optionsOf, providerLabel, providersOf, runCost, Step, STEP_NAMES, stepCost, STEPS } from "./models";
+import { chosenOf, draftOf, idOf, Offer, Offers, providerLabel, providersOf, runCost, STEP_NAMES, stepCost, STEPS } from "./models";
+import { costWords, ModelPicker } from "./ModelPicker";
 import { Needed } from "./Needed";
 import { readLimit, shownLimit, sliderOf } from "./repositories";
 import { SliderField } from "./SliderField";
@@ -156,11 +157,15 @@ const ModelForm = ({ project, setting: { providers }, onSaved, onCancel }: FormP
     );
   };
 
-  const options = optionsOf(offers, draft, providers).map(({ id, name }) => <option key={id} value={id}>{name}</option>);
   const total = runCost(offers, draft);
-  const costWords = (step: Step) => {
-    const cost = stepCost(offers, draft, step);
-    return cost === undefined ? "no known price" : cost === null ? "" : `about ${dollars(cost)}`;
+  const list = (name: keyof typeof draft) => ({
+    value: draft[name], offers, providers, disabled: busy,
+    onPick: (id: string) => setDraft({ ...draft, [name]: id }),
+  });
+  /** A whole run on one model; no price and not known yet are told apart by any one step. */
+  const wholeRun = (id: string) => {
+    const only = { main: id, plan: "", code: "", review: "" };
+    return stepCost(offers, only, "code") === undefined ? undefined : runCost(offers, only);
   };
 
   return (
@@ -170,21 +175,19 @@ const ModelForm = ({ project, setting: { providers }, onSaved, onCancel }: FormP
       {silent.length > 0 && <p role="alert" className="notice warn">{silent.map(label).join(" and ")} did not list {silent.length > 1 ? "their" : "its"} models. Check the API key, or try again later.</p>}
       {draft.main && (
         <>
-          <label>
-            Main model
-            <select value={draft.main} disabled={busy} onChange={(event) => setDraft({ ...draft, main: event.target.value })}>{options}</select>
-          </label>
+          <ModelPicker label="Main model" heading="Main model" costOf={wholeRun} {...list("main")} />
           <div className="preview" role="group" aria-label="A different model for one step">
             <div><strong>A different model for one step</strong><span className="sub">Leave a step as it is to use the main model.</span></div>
             <div className="stepgrid">
               {STEPS.map((step) => (
-                <label key={step}>
-                  <span className="split">{STEP_NAMES[step]} <span className="muted">{!busy && costWords(step)}</span></span>
-                  <select aria-label={`${STEP_NAMES[step]} model`} value={draft[step]} disabled={busy} onChange={(event) => setDraft({ ...draft, [step]: event.target.value })}>
-                    <option value="">Same as the main model</option>
-                    {options}
-                  </select>
-                </label>
+                <ModelPicker
+                  key={step}
+                  label={`${STEP_NAMES[step]} model`}
+                  heading={<>{STEP_NAMES[step]} <span className="muted">{!busy && costWords(stepCost(offers, draft, step))}</span></>}
+                  none="Same as the main model"
+                  costOf={(id) => stepCost(offers, { ...draft, [step]: id }, step)}
+                  {...list(step)}
+                />
               ))}
             </div>
             {total !== null && <p className="split total"><span className="muted">A run like this project's last ones</span><strong>about {dollars(total)}</strong></p>}

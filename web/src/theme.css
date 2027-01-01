@@ -184,9 +184,6 @@ main.run > .notice { margin: 0; border-radius: 0; }
 .decision .buttons { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
 .runmodels { display: flex; flex-direction: column; gap: 8px; margin: 4px 0 12px; padding: 12px; border-radius: 12px; background: var(--raised); font-size: 13px; }
 .runmodels .split { gap: 4px 8px; }
-.runmodels label { display: flex; flex-direction: column; gap: 6px; font-weight: 600; }
-.runmodels label .muted { font-weight: 400; }
-.runmodels select { box-sizing: border-box; width: 100%; min-height: 44px; padding: 0 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); color: var(--text); font: inherit; }
 .decision .runmodels .textlink { align-self: flex-start; min-height: 32px; padding: 0; border: 0; background: none; color: var(--accent-text); font-weight: 500; }
 .runmodels .total { padding-top: 8px; border-top: 1px solid var(--border); }
 .runmodels .dear { color: var(--warn); }
@@ -582,7 +579,24 @@ main.narrow .month h2, main.narrow .project h2 { margin: 0; font-size: 16px; }
 .split.pagehead { margin-bottom: 16px; }
 .stepmodel { margin-top: 6px; }
 .form .preview > .action { align-self: flex-start; }
-.stepgrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr)); gap: 12px; }
+.modelpicker { align-self: stretch; display: flex; flex-direction: column; gap: 6px; min-width: 0; font-size: 13px; }
+.modelpicker > .split { font-weight: 600; }
+.modelpicker .muted, .modelpicker .sub { font-weight: 400; }
+.modelpicker button:not(.textlink) { box-sizing: border-box; display: flex; align-items: center; justify-content: space-between; gap: 4px 12px; width: 100%; min-height: 44px; margin: 0; padding: 6px 12px; border: 0; border-radius: 8px; background: none; color: var(--text); font: inherit; font-weight: 400; text-align: left; overflow-wrap: anywhere; cursor: pointer; }
+.modelpicker button.now { border: 1px solid var(--border); border-radius: 12px; background: var(--bg); }
+.modelpicker button.now:disabled { opacity: 0.6; cursor: default; }
+.modelpicker .now svg { flex: none; transform: rotate(90deg); }
+.modelpicker .row { flex-wrap: wrap; }
+.modelpicker .row:hover { background: var(--raised); }
+.modelpicker .row[aria-pressed="true"] { background: var(--accent-soft); font-weight: 600; }
+.modelpicker .list { position: fixed; inset: auto; box-sizing: border-box; margin: 0; padding: 8px; border: 1px solid var(--accent); border-radius: 12px; background: var(--bg); color: var(--text); box-shadow: var(--shadow); }
+.modelpicker .list:popover-open { display: flex; flex-direction: column; gap: 8px; }
+.modelpicker .list input { flex: none; box-sizing: border-box; width: 100%; min-height: 44px; padding: 0 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--text); font: inherit; }
+.modelpicker .rows { display: flex; flex-direction: column; gap: 8px; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+.modelpicker .rows .split { padding: 4px 12px; color: var(--muted); font-size: 12px; }
+.modelpicker .rows .textlink { min-height: 44px; padding: 0 12px; text-align: left; }
+.modelpicker .rows p { margin: 0; padding: 12px; }
+.stepgrid { display: grid; align-items: start; grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr)); gap: 12px; }
 .stepgrid .split { flex-wrap: nowrap; }
 .stepgrid .muted { font-weight: 400; }
 .form .total { padding-top: 10px; border-top: 1px solid var(--border); font-size: 13px; }

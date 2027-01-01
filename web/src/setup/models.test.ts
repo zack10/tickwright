@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Project } from "../shared/allowance";
-import { changedModels, chosenOf, draftOf, idOf, optionsOf, providersOf, runCost, runDraft, stepCost } from "./models";
+import { changedModels, chosenOf, draftOf, groupsOf, idOf, providersOf, runCost, runDraft, stepCost } from "./models";
 
 const providers = [{ key: "openai", label: "OpenAI" }, { key: "other", label: "Other" }];
 const project: Project = {
@@ -25,11 +25,32 @@ describe("the models of a project", () => {
   });
 
   it("lists what is chosen now even when its provider did not answer", () => {
-    expect(optionsOf({ openai: offers.openai }, draftOf(project), providers)).toEqual([
-      { id: "openai/big", name: "big, OpenAI" },
-      { id: "other/org/big", name: "org/big, Other" },
-      { id: "openai/small", name: "small, OpenAI" },
+    expect(groupsOf({ openai: offers.openai }, "other/org/big", providers)).toEqual([
+      { provider: "openai", name: "OpenAI", count: 2, first: ["openai/big", "openai/small"], rest: [] },
+      { provider: "other", name: "Other", count: 1, first: ["other/org/big"], rest: [] },
     ]);
+  });
+
+  it("opens with the models that have a known price, and shows all of a provider without any", () => {
+    const more = { openai: { ...offers.openai, models: ["big", "image", "small", "speech"] }, other: offers.other };
+    const first = (value: string) => groupsOf(more, value, providers).map((group) => [group.first, group.rest]);
+    expect(first("")).toEqual([[["openai/big", "openai/small"], ["openai/image", "openai/speech"]], [["other/org/big"], []]]);
+    expect(first("openai/speech")[0]).toEqual([["openai/big", "openai/small", "openai/speech"], ["openai/image"]]);
+  });
+
+  it("searches every model by its name or its provider's", () => {
+    const more = { openai: { ...offers.openai, models: ["big", "Image", "small"] }, other: offers.other };
+    const found = (query: string) => groupsOf(more, "", providers, query).map((group) => [group.first, group.rest]);
+    expect(found(" image ")).toEqual([[["openai/Image"], []]]);
+    expect(found("big")).toEqual([[["openai/big"], []], [["other/org/big"], []]]);
+    expect(found("other")).toEqual([[["other/org/big"], []]]);
+    expect(found("nothing")).toEqual([]);
+  });
+
+  it("keeps the providers in one order, whichever key was stored first", () => {
+    const names = (value: string) => groupsOf({ old: offers.other, other: offers.other, openai: offers.openai }, value, providers).map((group) => group.name);
+    expect(names("")).toEqual(["OpenAI", "Other", "old"]);
+    expect(names("other/org/big")).toEqual(["OpenAI", "Other", "old"]);
   });
 
   it("prices each step on its own model, and no total while a part is unknown", () => {

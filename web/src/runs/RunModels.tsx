@@ -2,7 +2,8 @@ import { useEffect, useState } from "react";
 import { dollars } from "../cost/cost";
 import type { Setting } from "../shared/allowance";
 import { RunModels, send, useRead } from "../shared/api";
-import { chosenOf, draftOf, idOf, Offer, Offers, optionsOf, providersOf, runCost, runDraft, Step, STEP_NAMES, stepCost } from "../setup/models";
+import { chosenOf, draftOf, idOf, Offer, Offers, providersOf, runCost, runDraft, Step, STEP_NAMES, stepCost } from "../setup/models";
+import { costWords, ModelPicker } from "../setup/ModelPicker";
 import type { Run } from "./model";
 
 /** From this many times the cost of the project's own models, the form says so. */
@@ -44,11 +45,6 @@ export const ModelsForRun = ({ run, steps, own, onChange }: Props) => {
   const times = total && usual ? Math.round(total / usual) : 0;
   const nameOf = (id: string) => chosenOf(id)?.model ?? "";
   const projectsOwn = (step: Step) => standard[step] || standard.main;
-  const options = offers ? optionsOf(offers, draft, setting.providers) : [];
-  const words = (step: Step) => {
-    const cost = offers && stepCost(offers, draft, step);
-    return !offers || cost === null ? "" : cost === undefined ? "no known price" : `about ${dollars(cost)}`;
-  };
 
   return (
     <div className="runmodels" role="group" aria-label="Models for this run">
@@ -58,13 +54,19 @@ export const ModelsForRun = ({ run, steps, own, onChange }: Props) => {
       </div>
       {steps.map((step) =>
         opened ? (
-          <label key={step}>
-            <span className="split">{STEP_NAMES[step]} <span className="muted">{words(step)}</span></span>
-            <select aria-label={`${STEP_NAMES[step]} model for this run`} disabled={!offers} value={idOf(own[step] ?? null)} onChange={(event) => onChange({ ...own, [step]: chosenOf(event.target.value) })}>
-              <option value="">{nameOf(projectsOwn(step))} (project's model)</option>
-              {options.filter(({ id }) => id !== projectsOwn(step) || id === idOf(own[step] ?? null)).map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
-            </select>
-          </label>
+          <ModelPicker
+            key={step}
+            label={`${STEP_NAMES[step]} model for this run`}
+            heading={<>{STEP_NAMES[step]} <span className="muted">{offers && costWords(stepCost(offers, draft, step))}</span></>}
+            value={idOf(own[step] ?? null)}
+            none={`${nameOf(projectsOwn(step))} (project's model)`}
+            offers={offers ?? {}}
+            providers={setting.providers}
+            costOf={(id) => stepCost(offers ?? {}, { ...draft, [step]: id }, step)}
+            disabled={!offers}
+            // Found by its name, the project's model is still the project's: nothing is chosen for this run.
+            onPick={(id) => onChange({ ...own, [step]: id === projectsOwn(step) ? null : chosenOf(id) })}
+          />
         ) : (
           <div key={step} className="split">
             <span className="muted">{STEP_NAMES[step]}</span>

@@ -25,7 +25,7 @@ const READS = [
 const DECISION = new RegExp(`^/api/executions/${ID}/approvals/(plan|publish)$`);
 // What the setup screens change, each with its own fields. A key goes in and is never read back.
 const SETUP: Array<[RegExp, string[]]> = [
-  [/^\/api\/setup\/(model|models)$/, ["provider", "model", "apiKey", "projectId"]],
+  [/^\/api\/setup\/(model|models)$/, ["provider", "model", "apiKey", "projectId", "steps", "keys"]],
   [/^\/api\/setup\/project$/, ["projectId", "name", "monthlyTokens"]],
   [/^\/api\/setup\/project\/add$/, ["name"]],
   [/^\/api\/setup\/project\/remove$/, ["projectId"]],
@@ -90,13 +90,18 @@ const LISTS = ["reviewers", "reviewBots"];
 // Fields that are numbers: a repository's run limits.
 const NUMBERS = ["maxRunSeconds", "maxAgentSteps", "maxRunTokens", "maxChangedFiles", "maxInstructionChars"];
 
-/** The fields of a setup request, each a string (`values`: a tracker's answers; `taskTypes`: a text per type; `monthlyTokens`: a number, or null for none; LISTS: texts; NUMBERS), or null when the body is anything else. */
+const isTexts = (value: unknown) => isAnswers(value) && Object.values(value as object).every((text) => typeof text === "string");
+/** A model per step, null for the project's main one. */
+const isSteps = (value: unknown) =>
+  !!value && typeof value === "object" && !Array.isArray(value) && Object.values(value).every((chosen) => chosen === null || (isTexts(chosen) && Object.keys(chosen as object).every((name) => name === "provider" || name === "model")));
+
+/** The fields of a setup request, each a string (`values`: a tracker's answers; `taskTypes` and `keys`: a text per type or provider; `steps`: a model per step; `monthlyTokens`: a number, or null for none; LISTS: texts; NUMBERS), or null when the body is anything else. */
 export const setupOf = (raw: string, fields: string[]) => {
   try {
     const body: unknown = JSON.parse(raw);
     if (!body || typeof body !== "object" || Array.isArray(body)) return null;
     const fits = (name: string, value: unknown) =>
-      name === "values" ? isAnswers(value) : name === "taskTypes" ? isAnswers(value) && Object.values(value as object).every((labels) => typeof labels === "string") : name === "monthlyTokens" ? value === null || typeof value === "number" : LISTS.includes(name) ? Array.isArray(value) && isText(value) : NUMBERS.includes(name) ? typeof value === "number" : typeof value === "string";
+      name === "values" ? isAnswers(value) : name === "taskTypes" || name === "keys" ? isTexts(value) : name === "steps" ? isSteps(value) : name === "monthlyTokens" ? value === null || typeof value === "number" : LISTS.includes(name) ? Array.isArray(value) && isText(value) : NUMBERS.includes(name) ? typeof value === "number" : typeof value === "string";
     return Object.entries(body).every(([name, value]) => fields.includes(name) && fits(name, value)) ? body : null;
   } catch {
     return null;

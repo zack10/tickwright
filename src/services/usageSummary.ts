@@ -6,6 +6,7 @@ import { getTrackerAdapterForSystem } from "../integrations/trackerRegistry";
 import { withOutcomes } from "./runView";
 import { pageOf } from "./paging";
 import { keeper } from "../utils/keep";
+import { STEPS } from "../prompts";
 
 export const MAX_RANGE_DAYS = 366;
 export const MAX_RUNS_LISTED = 200;
@@ -60,8 +61,8 @@ export type RunOutcome = "merged_as_written" | "merged_changed" | "pr_open" | "i
 export const OUTCOMES: RunOutcome[] = ["merged_as_written", "merged_changed", "pr_open", "in_progress", "no_merged_change"];
 
 // Groups by what the prompt's name says, never by the model: an unknown name is "other".
-const PLAN_PROMPTS = new Set(["triage", "requirements", "planner", "plan"]);
-const CHANGE_PROMPTS = new Set(["agent", "implement", "review", "reviewer", "analyze"]);
+const PLAN_PROMPTS = new Set<string>(STEPS.plan);
+const CHANGE_PROMPTS = new Set<string>([...STEPS.code, ...STEPS.review]);
 const SETUP_PROMPTS = new Set(["discover"]);
 export const promptName = (purpose: string) => purpose.replace(/\.v\d+$/, "");
 export const purposeGroup = (purpose: string): "plan" | "change" | "setup" | "other" => {

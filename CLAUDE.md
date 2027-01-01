@@ -32,7 +32,7 @@ src/
     index.ts            which version of each prompt is live (EXECUTION_PROMPTS)
     execution/*.vN.md   versioned prompt files: "<!-- system -->" and "<!-- user -->" sections, {{variables}}
   services/
-    setupStatus.ts, modelSetup.ts, githubSetup.ts, ticketSetup.ts, repositoryView.ts   the web page's setup screens and Repositories page; model and GitHub store into the chosen project, else the setup's own (`Project.isSetup`, first named `default`; it can be renamed), a ticket source into its repository's project
+    setupStatus.ts, modelSetup.ts, githubSetup.ts, ticketSetup.ts, repositoryView.ts   the web page's setup screens and Repositories page; model and GitHub store into the chosen project, else the setup's own (`Project.isSetup`, first named `default`; it can be renamed), with a model per step of a run (`STEPS` in `prompts/index.ts`, kept in the agent's `config.models`) and a key per other provider (`config.keys`), a ticket source into its repository's project
     repositoryMove.ts       moves a repository to another project with its ticket sources and code-host connection, only while none of its runs is live; past runs keep their project, so a new run reads its project from the repository (`placeOf` in `executionService.ts`) and a ticket is answered through its repository's source (`trackerFor`)
     projectAllowance.ts     a project's tokens this month (UTC) and its monthly allowance (`Project.monthlyTokens`): which outbox messages wait once it is used up, and the Projects page's rename, limit, new project and deleting an empty one
     executionService.ts     execution state machine: create, submit plan, approvals, plan revision

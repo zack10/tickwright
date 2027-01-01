@@ -1,0 +1,48 @@
+import { describe, expect, it } from "vitest";
+import type { Project } from "../shared/allowance";
+import { chosenOf, draftOf, idOf, optionsOf, providersOf, runCost, stepCost } from "./models";
+
+const providers = [{ key: "openai", label: "OpenAI" }, { key: "other", label: "Other" }];
+const project: Project = {
+  id: "p", name: "default", empty: false, repositories: [], provider: "openai", model: "small", keys: ["openai"], monthlyTokens: null,
+  steps: { plan: null, code: null, review: { provider: "other", model: "org/big" } },
+  month: { tokens: 0, cost: null, lastTokens: 0, costPerMillion: null },
+};
+const offers = {
+  openai: { models: ["big", "small"], costs: { small: { plan: 0.02, code: 0.14, review: 0.02 }, big: { plan: 0.2, code: 1, review: null } } },
+  other: { models: ["org/big"], costs: {} },
+};
+
+describe("the models of a project", () => {
+  it("keeps a model whose name has a slash with its provider", () => {
+    expect(chosenOf(idOf({ provider: "other", model: "org/big" }))).toEqual({ provider: "other", model: "org/big" });
+    expect(draftOf(project)).toEqual({ main: "openai/small", plan: "", code: "", review: "other/org/big" });
+    expect(draftOf({ ...project, provider: null, model: null }).main).toBe("");
+  });
+
+  it("reads the models of every provider with a key or in use", () => {
+    expect(providersOf(project)).toEqual(["openai", "other"]);
+  });
+
+  it("lists what is chosen now even when its provider did not answer", () => {
+    expect(optionsOf({ openai: offers.openai }, draftOf(project), providers)).toEqual([
+      { id: "openai/big", name: "big, OpenAI" },
+      { id: "other/org/big", name: "org/big, Other" },
+      { id: "openai/small", name: "small, OpenAI" },
+    ]);
+  });
+
+  it("prices each step on its own model, and no total while a part is unknown", () => {
+    const draft = { main: "openai/small", plan: "openai/big", code: "", review: "" };
+    expect(stepCost(offers, draft, "plan")).toBe(0.2);
+    expect(stepCost(offers, draft, "code")).toBe(0.14);
+    expect(runCost(offers, draft)).toBeCloseTo(0.36);
+    // No run got to the review, and a model without a price.
+    expect(stepCost(offers, { ...draft, review: "openai/big" }, "review")).toBeNull();
+    expect(runCost(offers, { ...draft, review: "openai/big" })).toBeNull();
+    expect(stepCost(offers, draftOf(project), "review")).toBeUndefined();
+    expect(runCost(offers, draftOf(project))).toBeNull();
+    // A provider that did not answer says nothing about a price.
+    expect(stepCost({ openai: offers.openai }, draftOf(project), "review")).toBeNull();
+  });
+});

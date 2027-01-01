@@ -11,10 +11,13 @@ export interface Project {
   repositories: Array<{ id: string; busy: boolean; name: string; tokens: number; runs: number }>;
   provider: string | null;
   model: string | null;
-  hasKey: boolean;
+  /** A step's own model; null: the one above. */
+  steps: Record<"plan" | "code" | "review", { provider: string; model: string } | null>;
+  /** The providers it has a key for. */
+  keys: string[];
   /** Tokens all its runs share in a month; null: each run has its own limit. */
   monthlyTokens: number | null;
-  /** `cost` is null when a model it used has no price; `costPerMillion` is on its model now, from its own runs. */
+  /** `cost` is null when a model it used has no price; `costPerMillion` is on its models now, from its own runs. */
   month: { tokens: number; cost: number | null; lastTokens: number; costPerMillion: number | null };
 }
 

@@ -79,4 +79,11 @@ test("an agent update keeps each stored key it does not mention, removes one set
   assert.equal("apiKey" in moved.models.triage, false, "so does a call model's");
   assert.equal(decrypt(moved.models.plan.apiKey), "plan-key");
   assert.equal(keepStoredKeys(stored, undefined), undefined, "an update without config leaves it alone");
+
+  // A key per other provider: encrypted, never read back, kept by an update that does not name it, removed by null.
+  const many = protectAgentConfig({ keys: { deepseek: "one", gemini: "two" } });
+  assert.equal(decrypt(many.keys.deepseek), "one");
+  assert.equal("keys" in redactAgent({ config: many }).config, false);
+  assert.deepEqual(keepStoredKeys(many, {}).keys, many.keys);
+  assert.deepEqual(keepStoredKeys(many, protectAgentConfig({ keys: { gemini: null } })).keys, { deepseek: many.keys.deepseek });
 });

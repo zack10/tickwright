@@ -34,6 +34,7 @@ export const resolveAgentCalls = (agent: Agent) => {
   const agentConfig = agent.config as
     | {
         apiKey?: string;
+        keys?: Record<string, string>;
         reviewer?: CallModel;
         models?: Partial<Record<ExecutionPromptName, CallModel>>;
         reasoningEffort?: ReasoningEffortConfig;
@@ -47,8 +48,9 @@ export const resolveAgentCalls = (agent: Agent) => {
     Object.entries({ ...(reviewer ? { review: reviewer, reviewer } : {}), ...agentConfig?.models }).map(
       ([name, entry]) => {
         const model = llm.resolveModel(entry);
-        // Without its own key, a model of the agent's provider uses the agent's key.
-        const apiKey = entry.apiKey ? decrypt(entry.apiKey) : model.provider === resolved.provider ? agentApiKey : undefined;
+        // Without its own key, a model of the agent's provider uses the agent's key, another the one stored for its provider.
+        const key = entry.apiKey ?? (model.provider === resolved.provider ? agentConfig?.apiKey : agentConfig?.keys?.[model.provider]);
+        const apiKey = key ? decrypt(key) : undefined;
         return [name, { ...model, apiKey }];
       },
     ),

@@ -3,6 +3,7 @@ import { compact, dollars } from "../cost/cost";
 import { ALLOWANCE, ALLOWANCE_KIND, Project, Setting } from "../shared/allowance";
 import { Allowance } from "../shared/AllowanceBar";
 import { send, useRead } from "../shared/api";
+import { chosenOf, draftOf, idOf, Offer, Offers, optionsOf, providerLabel, providersOf, runCost, Step, STEP_NAMES, stepCost, STEPS } from "./models";
 import { Needed } from "./Needed";
 import { readLimit, shownLimit, sliderOf } from "./repositories";
 import { SliderField } from "./SliderField";
@@ -92,7 +93,7 @@ const RemoveForm = ({ project, onSaved, onCancel }: FormProps) => {
     <form className="form inrow" aria-label={`Delete ${project.name}`} onSubmit={remove}>
       <h2>{project.name}</h2>
       {error && <p role="alert" className="notice danger">{error}</p>}
-      <p>It has no repositories and no past runs. {project.hasKey ? "Its model and its stored key are deleted with it." : project.model ? "Its model is deleted with it." : ""}</p>
+      <p>It has no repositories and no past runs. {project.keys.length ? "Its models and its stored keys are deleted with it." : project.model ? "Its model is deleted with it." : ""}</p>
       <div className="choices">
         <button type="submit" className="action primary" disabled={busy}>Yes, delete</button>
         <button type="button" className="action" autoFocus onClick={onCancel}>Keep it</button>
@@ -101,76 +102,117 @@ const RemoveForm = ({ project, onSaved, onCancel }: FormProps) => {
   );
 };
 
-/** A project with a key only picks a model; its provider and key open on request. */
+/** The main model and, where it differs, one per step; a key for another provider opens on request. */
 const ModelForm = ({ project, setting: { providers }, onSaved, onCancel }: FormProps) => {
+  const stored = draftOf(project);
+  const [draft, setDraft] = useState(stored);
+  const [offers, setOffers] = useState<Offers>({});
+  const [keys, setKeys] = useState<Record<string, string>>({});
+  const [keyOpen, setKeyOpen] = useState(!project.model);
   const [provider, setProvider] = useState(project.provider ?? providers[0]?.key ?? "");
   const [apiKey, setApiKey] = useState("");
-  const [detailed, setDetailed] = useState(!project.model);
-  const [models, setModels] = useState<string[]>();
-  const [model, setModel] = useState("");
+  const [silent, setSilent] = useState<string[]>([]);
+  const [added, setAdded] = useState("");
   const { busy, error, attempt } = useAttempt();
-  // A stored key that stopped working must be replaceable at once.
-  const open = detailed || (!models && error !== "");
-  const keyStored = project.hasKey && project.provider === provider;
-  const unchanged = provider === project.provider && model === project.model && !apiKey;
+  const label = (key: string) => providerLabel(providers, key);
+  const unchanged = JSON.stringify(draft) === JSON.stringify(stored) && !Object.keys(keys).length;
+  const read = (key: string, typed?: string) => send<Offer>("/api/setup/models", { projectId: project.id, provider: key, apiKey: typed });
 
-  const list = () =>
-    attempt(async () => {
-      const { models: found } = await send<{ models: string[] }>("/api/setup/models", { projectId: project.id, provider, apiKey: apiKey || undefined });
-      setModels(found);
-      setModel(project.model && found.includes(project.model) ? project.model : (found[0] ?? ""));
-    });
-  // A stored model has a key that worked: its list opens at once.
+  // Stored keys worked before: their models are listed at once. One provider that does not answer must not hide the others.
   useEffect(() => {
-    if (project.model) list();
+    const known = providersOf(project);
+    if (known.length)
+      attempt(async () => {
+        const answers = await Promise.all(known.map((key) => read(key).then((offer) => ({ key, offer }), () => ({ key, offer: null }))));
+        setOffers(Object.fromEntries(answers.flatMap(({ key, offer }) => (offer ? [[key, offer]] : []))));
+        const failed = answers.filter(({ offer }) => !offer).map(({ key }) => key);
+        setSilent(failed);
+        // A stored key that stopped working must be replaceable at once.
+        if (failed.length) {
+          setProvider(failed[0]);
+          setKeyOpen(true);
+        }
+      });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-  // Another provider or key is another list of models.
-  const changed = (set: (value: string) => void) => (value: string) => {
-    set(value);
-    setModels(undefined);
-  };
+
+  const check = () =>
+    attempt(async () => {
+      const typed = apiKey.trim();
+      const offer = await read(provider, typed || undefined);
+      setOffers({ ...offers, [provider]: offer });
+      if (typed) setKeys({ ...keys, [provider]: typed });
+      if (!draft.main && offer.models[0]) setDraft({ ...draft, main: idOf({ provider, model: offer.models[0] }) });
+      setSilent(silent.filter((key) => key !== provider));
+      setAdded(`The models of ${label(provider)} are in the lists above.`);
+      setApiKey("");
+      setKeyOpen(false);
+    });
   const save = (event: FormEvent) => {
     event.preventDefault();
-    if (unchanged) return;
-    attempt(async () => {
-      const next = await send<Setting>("/api/setup/model", { projectId: project.id, provider, model, apiKey: apiKey || undefined });
-      onSaved(next, `${project.name} now uses ${model}, from the next plan or change that starts.`);
-    });
+    const steps = Object.fromEntries(STEPS.map((step) => [step, chosenOf(draft[step])]));
+    attempt(async () =>
+      onSaved(await send<Setting>("/api/setup/model", { projectId: project.id, ...chosenOf(draft.main), steps, keys }), `The models of ${project.name} are saved. They count from the next plan or change that starts.`),
+    );
+  };
+
+  const options = optionsOf(offers, draft, providers).map(({ id, name }) => <option key={id} value={id}>{name}</option>);
+  const total = runCost(offers, draft);
+  const costWords = (step: Step) => {
+    const cost = stepCost(offers, draft, step);
+    return cost === undefined ? "no known price" : cost === null ? "" : `about ${dollars(cost)}`;
   };
 
   return (
-    <form className="form inrow" onSubmit={save}>
+    <form className="form inrow" aria-label={`Models of ${project.name}`} onSubmit={save}>
+      <strong>Models</strong>
       {error && <p role="alert" className="notice danger">{error}</p>}
-      {open && (
+      {silent.length > 0 && <p role="alert" className="notice warn">{silent.map(label).join(" and ")} did not list {silent.length > 1 ? "their" : "its"} models. Check the API key, or try again later.</p>}
+      {draft.main && (
         <>
           <label>
+            Main model
+            <select value={draft.main} disabled={busy} onChange={(event) => setDraft({ ...draft, main: event.target.value })}>{options}</select>
+          </label>
+          <div className="preview" role="group" aria-label="A different model for one step">
+            <div><strong>A different model for one step</strong><span className="sub">Leave a step as it is to use the main model.</span></div>
+            <div className="stepgrid">
+              {STEPS.map((step) => (
+                <label key={step}>
+                  <span className="split">{STEP_NAMES[step]} <span className="muted">{!busy && costWords(step)}</span></span>
+                  <select aria-label={`${STEP_NAMES[step]} model`} value={draft[step]} disabled={busy} onChange={(event) => setDraft({ ...draft, [step]: event.target.value })}>
+                    <option value="">Same as the main model</option>
+                    {options}
+                  </select>
+                </label>
+              ))}
+            </div>
+            {total !== null && <p className="split total"><span className="muted">A run like this project's last ones</span><strong>about {dollars(total)}</strong></p>}
+          </div>
+        </>
+      )}
+      <div role="status">{busy && !draft.main ? <p className="muted">Reading the models…</p> : added && <p className="muted">{added}</p>}</div>
+      {keyOpen ? (
+        <div className="preview">
+          <label>
             Provider
-            <select value={provider} disabled={busy} onChange={(event) => changed(setProvider)(event.target.value)}>
-              {providers.map((item) => <option key={item.key} value={item.key}>{item.label}</option>)}
+            <select value={provider} disabled={busy} onChange={(event) => { setProvider(event.target.value); setApiKey(""); }}>
+              {providers.map((item) => <option key={item.key} value={item.key}>{item.label}{project.keys.includes(item.key) ? " (key stored)" : ""}</option>)}
             </select>
           </label>
           <label>
             API key
-            <input type="password" autoComplete="off" disabled={busy} value={apiKey} placeholder={keyStored ? "A key is stored. Leave empty to keep it." : ""} onChange={(event) => changed(setApiKey)(event.target.value)} />
+            <input type="password" autoComplete="off" disabled={busy} value={apiKey} placeholder={project.keys.includes(provider) ? "A key is stored. Leave empty to keep it." : ""} onChange={(event) => setApiKey(event.target.value)} />
           </label>
-          <span className="sub">Stored encrypted on your server and never shown again.</span>
-          {!models && <button type="button" className="action" disabled={busy || !provider} onClick={list}>Check key</button>}
-        </>
-      )}
-      {models ? (
-        <label>
-          Model
-          <select value={model} disabled={busy} autoFocus onChange={(event) => setModel(event.target.value)}>
-            {models.map((name) => <option key={name} value={name}>{name}</option>)}
-          </select>
-        </label>
+          <span className="sub">Stored encrypted on your server and never shown again. Its models then appear in the lists.</span>
+          <button type="button" className="action" disabled={busy || !provider} onClick={check}>Check key</button>
+        </div>
       ) : (
-        busy && <p className="muted">Reading the models…</p>
+        <button type="button" className="textlink" onClick={() => { setKeyOpen(true); setAdded(""); }}>Add another provider, or change a key</button>
       )}
-      {!open && <button type="button" className="textlink" onClick={() => setDetailed(true)}>Change provider or key</button>}
-      <Needed missing={busy ? [] : !models ? ["the API key, checked with Check key"] : model ? [] : ["a model"]} />
-      <Buttons ready={!busy && !!models && !!model && !unchanged} onCancel={onCancel} />
+      {draft.main && <p className="muted">New plans and new changes use these models.</p>}
+      <Needed missing={busy ? [] : apiKey.trim() || !draft.main ? ["the API key, checked with Check key"] : []} />
+      <Buttons ready={!busy && !!draft.main && !apiKey.trim() && !unchanged} onCancel={onCancel} />
     </form>
   );
 };
@@ -223,7 +265,7 @@ const LimitForm = ({ project, setting, onSaved, onCancel }: FormProps) => {
             wrong={wrong}
             {...sliderOf(ALLOWANCE_KIND, limit)}
             spoken={(amount, short) => (short ? compact(amount) : `${shownLimit(ALLOWANCE_KIND, amount)} million`)}
-            help={[month.costPerMillion !== null && `About ${dollars((month.costPerMillion * value) / 1_000_000)} a month on ${project.model}, going by its own runs.`, month.lastTokens > 0 && `Last month it used ${compact(month.lastTokens)}.`].filter(Boolean).join(" ")}
+            help={[month.costPerMillion !== null && `About ${dollars((month.costPerMillion * value) / 1_000_000)} a month on its models now, going by its own runs.`, month.lastTokens > 0 && `Last month it used ${compact(month.lastTokens)}.`].filter(Boolean).join(" ")}
             onText={setText}
             onPick={(amount) => setText(shownLimit(ALLOWANCE_KIND, amount))}
           />
@@ -291,7 +333,7 @@ export const ProjectsScreen = () => {
   const setting = saved ?? read;
   const projects: Project[] = setting?.projects.length
     ? setting.projects
-    : [{ name: "default", empty: false, repositories: [], provider: null, model: null, hasKey: false, monthlyTokens: null, month: { tokens: 0, cost: null, lastTokens: 0, costPerMillion: null } }];
+    : [{ name: "default", empty: false, repositories: [], provider: null, model: null, steps: { plan: null, code: null, review: null }, keys: [], monthlyTokens: null, month: { tokens: 0, cost: null, lastTokens: 0, costPerMillion: null } }];
   const first = !projects.some((project) => project.model);
 
   const saveAs = (next: Setting, words: string) => {
@@ -310,7 +352,7 @@ export const ProjectsScreen = () => {
       <div className="split pagehead">
         <div>
           <h1>Projects</h1>
-          <p className="muted">Repositories in a project share its model and its tokens.</p>
+          <p className="muted">Repositories in a project share its models and its tokens.</p>
         </div>
         {/* On a new install the first project comes with the first model. */}
         {!!setting?.projects.length && <button type="button" className="action" onClick={() => start({ project: "", form: "new" })}>New project</button>}
@@ -322,6 +364,7 @@ export const ProjectsScreen = () => {
       {setting &&
         projects.map((project) => {
           const key = project.id ?? "";
+          const own = STEPS.filter((step) => project.steps[step]);
           const open = (form: keyof typeof FORMS) => () => start({ project: key, form });
           /** What is stored, or its form while it is being changed. */
           const part = (form: keyof typeof FORMS, shown: ReactNode) => {
@@ -374,18 +417,19 @@ export const ProjectsScreen = () => {
                   "model",
                   <div className="split">
                     <div>
-                      <strong>Model</strong>
+                      <strong>{project.model ? "Models" : "Model"}</strong>
                       {project.model ? (
                         <>
                           <div>{project.model}</div>
-                          <span className="sub">{setting.providers.find((item) => item.key === project.provider)?.label ?? project.provider}, {project.hasKey ? "key stored" : "the server's key"}</span>
+                          <span className="sub">{providerLabel(setting.providers, project.provider)}, {project.provider && project.keys.includes(project.provider) ? "key stored" : "the server's key"}{own.length ? ". Used for every step not listed here." : ""}</span>
+                          {own.map((step) => <div key={step} className="stepmodel"><span className="chip accent">{STEP_NAMES[step]}</span> {project.steps[step]!.model}</div>)}
                         </>
                       ) : (
                         <div><span className="chip warn">No model yet</span> <span className="muted">Its tickets cannot start</span></div>
                       )}
                     </div>
-                    <button type="button" className={project.model ? "action" : "action primary"} aria-label={`${project.model ? "Change" : "Choose"} the model of ${project.name}`} onClick={open("model")}>
-                      {project.model ? "Change model" : "Choose a model"}
+                    <button type="button" className={project.model ? "action" : "action primary"} aria-label={`${project.model ? "Change the models" : "Choose the model"} of ${project.name}`} onClick={open("model")}>
+                      {project.model ? "Change models" : "Choose a model"}
                     </button>
                   </div>,
                 )}

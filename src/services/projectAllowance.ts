@@ -2,15 +2,17 @@
 // Work already going is never stopped by it: only the outbox's messages that start planning or coding wait.
 import prisma from "../db";
 import { AppError } from "../errors/AppError";
-import { costOf, currentPrices, PriceOf } from "./usageSummary";
+import { callModelOf, ChosenModel } from "../utils/agentConfig";
+import { costOf, currentPrices, PriceOf, promptName } from "./usageSummary";
 
 /** The first moment of this month, or of the month `offset` months away. */
 export const startOfUtcMonth = (offset = 0, now = new Date()) => new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + offset, 1));
 
-/** Tokens of one project's calls to one model for one repository on one day. */
+/** Tokens of one project's calls of one kind to one model for one repository on one day. */
 export interface MonthRow {
   projectId: string;
   repositoryId: string;
+  purpose: string;
   provider: string;
   model: string;
   at: Date;
@@ -22,33 +24,36 @@ export interface MonthRow {
 const tokensOf = (row: MonthRow) => row.inputTokens + row.outputTokens;
 const sum = (rows: MonthRow[], of: (row: MonthRow) => number) => rows.reduce((total, row) => total + of(row), 0);
 
-/** What a project used since `month` began, and before it (the month before is all that is read). */
-export const monthOf = (rows: MonthRow[], month: Date, now: { provider?: string | null; model?: string | null }, priceOf: PriceOf) => {
+/** What a project used since `month` began, and before it (the month before is all that is read); `modelOf` is the model a kind of call runs on now. */
+export const monthOf = (rows: MonthRow[], month: Date, modelOf: (purpose: string) => ChosenModel | undefined, priceOf: PriceOf) => {
   const current = rows.filter((row) => row.at >= month);
   const costs = current.map((row) => costOf(row, priceOf(row.provider, row.model, row.at)));
-  const price = now.provider && now.model ? priceOf(now.provider, now.model) : undefined;
+  const again = rows.map((row) => {
+    const now = modelOf(row.purpose);
+    return costOf(row, now && priceOf(now.provider, now.model));
+  });
   const all = sum(rows, tokensOf);
   return {
     tokens: sum(current, tokensOf),
     // Each model at its own price. Unknown rather than too low when one of them has none.
     cost: costs.some((cost) => cost === null) ? null : costs.reduce<number>((total, cost) => total + (cost ?? 0), 0),
     lastTokens: all - sum(current, tokensOf),
-    // What a million tokens would cost on the project's model now, with this project's own share of cached input and output.
-    costPerMillion: price && all ? (sum(rows, (row) => costOf(row, price) ?? 0) / all) * 1_000_000 : null,
+    // What a million tokens would cost on the project's models now, with this project's own share of each step, cached input and output.
+    costPerMillion: all && !again.includes(null) ? (again.reduce<number>((total, cost) => total + (cost ?? 0), 0) / all) * 1_000_000 : null,
   };
 };
 
 /** This month's and last month's use of each project, by the project its runs were created in. */
-export const projectMonths = async (projects: Array<{ id: string; provider?: string | null; model?: string | null }>) => {
+export const projectMonths = async (projects: Array<{ id: string; agents: Array<{ provider: string | null; model: string | null; config: unknown }> }>) => {
   const month = startOfUtcMonth();
   const ids = projects.map((project) => project.id);
   const [rows, runs, priceOf] = await Promise.all([
     prisma.$queryRaw<MonthRow[]>`
-      SELECT e."projectId", e."repositoryId", u."provider", u."model", max(u."createdAt") AS "at",
+      SELECT e."projectId", e."repositoryId", u."purpose", u."provider", u."model", max(u."createdAt") AS "at",
         sum(u."inputTokens")::float8 AS "inputTokens", sum(u."cachedInputTokens")::float8 AS "cachedInputTokens", sum(u."outputTokens")::float8 AS "outputTokens"
       FROM "LlmUsage" u JOIN "Execution" e ON e."id" = u."executionId"
       WHERE u."createdAt" >= ${startOfUtcMonth(-1)} AND e."projectId" = ANY(${ids})
-      GROUP BY 1, 2, 3, 4, date_trunc('day', u."createdAt")`,
+      GROUP BY 1, 2, 3, 4, 5, date_trunc('day', u."createdAt")`,
     // A follow-up round belongs to its first change, as on the Cost page.
     prisma.$queryRaw<Array<{ projectId: string; repositoryId: string; runs: number }>>`
       SELECT e."projectId", e."repositoryId", count(DISTINCT coalesce(e."parentExecutionId", e."id"))::int AS "runs"
@@ -63,7 +68,9 @@ export const projectMonths = async (projects: Array<{ id: string; provider?: str
       const repositories = new Map(
         runs.filter((row) => row.projectId === project.id).map(({ repositoryId, runs: count }) => [repositoryId, { tokens: sum(own.filter((row) => row.repositoryId === repositoryId && row.at >= month), tokensOf), runs: count }]),
       );
-      return [project.id, { ...monthOf(own, month, project, priceOf), repositories }];
+      const [agent] = project.agents;
+      const main = agent?.provider && agent.model ? { provider: agent.provider, model: agent.model } : undefined;
+      return [project.id, { ...monthOf(own, month, (purpose) => callModelOf(agent?.config, promptName(purpose)) ?? main, priceOf), repositories }];
     }),
   );
 };

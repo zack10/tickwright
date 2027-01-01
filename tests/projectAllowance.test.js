@@ -53,11 +53,17 @@ test("a month's cost adds each model at its own price, and is unknown when one h
   const row = (model, at, inputTokens, cachedInputTokens = 0) => ({ projectId: "p", repositoryId: "r", provider: "x", model, at: new Date(at), inputTokens, cachedInputTokens, outputTokens: 0 });
   const prices = { small: { inputPer1M: 1, cachedPer1M: 0, outputPer1M: 1 }, big: { inputPer1M: 10, outputPer1M: 10 } };
   const priceOf = (_provider, model) => prices[model];
+  const small = { provider: "x", model: "small" };
   const rows = [row("small", "2027-01-02", 2_000_000, 1_000_000), row("big", "2027-01-03", 1_000_000), row("small", "2026-12-31T23:59:59Z", 1_000_000)];
   // 4M tokens, 1M of them cached (free on "small"): 3 dollars for 4M on that model.
-  assert.deepStrictEqual(monthOf(rows, month, { provider: "x", model: "small" }, priceOf), { tokens: 3_000_000, cost: 11, lastTokens: 1_000_000, costPerMillion: 0.75 });
-  assert.equal(monthOf([...rows, row("unknown", "2027-01-04", 5)], month, { provider: "x", model: "small" }, priceOf).cost, null);
-  assert.equal(monthOf([], month, { provider: "x", model: "small" }, priceOf).costPerMillion, null);
+  assert.deepStrictEqual(monthOf(rows, month, () => small, priceOf), { tokens: 3_000_000, cost: 11, lastTokens: 1_000_000, costPerMillion: 0.75 });
+  assert.equal(monthOf([...rows, row("unknown", "2027-01-04", 5)], month, () => small, priceOf).cost, null);
+  assert.equal(monthOf([], month, () => small, priceOf).costPerMillion, null);
+  // The planning on "big" and the rest on "small": each step's tokens at the price of the model it runs on now.
+  const steps = [{ ...row("small", "2027-01-02", 1_000_000), purpose: "planner.v1" }, { ...row("small", "2027-01-02", 3_000_000), purpose: "agent.v1" }];
+  const modelOf = (purpose) => (purpose === "planner.v1" ? { provider: "x", model: "big" } : small);
+  assert.equal(monthOf(steps, month, modelOf, priceOf).costPerMillion, (prices.big.inputPer1M + 3 * prices.small.inputPer1M) / 4);
+  assert.equal(monthOf(steps, month, (purpose) => (purpose === "agent.v1" ? undefined : small), priceOf).costPerMillion, null);
 });
 
 test("a project keeps what a change leaves out, and two projects cannot have one name", async () => {

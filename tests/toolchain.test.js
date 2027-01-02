@@ -392,6 +392,10 @@ test("verification does not block on a check that already failed before the chan
     "the reviewer sees what each of the project's checks runs",
   );
 
+  const { describeUnprovenTestsForReviewer } = require("../dist/services/agentGraph/executionGraph");
+  assert.equal(describeUnprovenTestsForReviewer(evidence), "", "nothing is said when every changed test was proven");
+  assert.match(describeUnprovenTestsForReviewer({ ...evidence, unprovenTests: ["t/a"] }), /not seen to fail on the old code: t\/a\..*It is an issue when the new result is now checked less exactly/, "a doubt reaches the reviewer, to judge");
+
   const broken = await verifyWorkspace(id, toolchain, { run: [check("lint", "exit 2"), check("test", "true")], unavailable: [] }, ["test"]);
   assert.equal(broken.passed, false, "a check that passed before still blocks");
   assert.deepEqual(broken.results.map((result) => result.script), ["lint"]);

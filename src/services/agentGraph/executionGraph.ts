@@ -217,6 +217,8 @@ const ExecutionGraphState = Annotation.Root({
   }),
   /** A review of this run sent the change back over tests; tests alone do so once (row 140). */
   testsSentBack: Annotation<boolean>({ reducer: (_old, value) => value, default: () => false }),
+  /** Changed lines of existing tests that the old code passes were sent back; they are so once. */
+  testChangesSentBack: Annotation<boolean>({ reducer: (_old, value) => value, default: () => false }),
   // How the tool loop showed the problem before changing code, for the reviewer.
   /** The reviewer's non-blocking remarks on the approved diff, shown with it. */
   reviewSuggestions: Annotation<string[]>({ reducer: (_old, value) => value, default: () => [] }),
@@ -791,6 +793,7 @@ const LOOP_FAILURES: Record<Exclude<AgentStopReason, "done">, string> = {
   max_steps: "The agent ran out of steps",
   max_tokens: "The execution's token budget ran out",
   timeout: "The execution's time budget ran out",
+  stuck: "The agent kept repeating calls that showed nothing new",
   no_finish: "The agent stopped without finishing",
 };
 const ATTEMPT_SHARE_FAILURES = {
@@ -1007,6 +1010,8 @@ const agentLoop = async (state: GraphState): Promise<typeof ExecutionGraphState.
     keepChanges = changed.length > 0;
     failure = `${ATTEMPT_SHARE_FAILURES[outcome.stopReason]}: ${outcome.summary}`;
   } else {
+    // Going in circles says nothing against the code already written.
+    keepChanges = outcome.stopReason === "stuck" && changed.length > 0;
     failure = `${LOOP_FAILURES[outcome.stopReason]}: ${outcome.summary}`;
   }
   await prisma.taskAttempt.update({
@@ -1149,9 +1154,9 @@ const unprovenFindingTests = async (
  * Proof that a changed test still tests: with only that file's change, on the
  * code as it was, a check must fail. A weakened or emptied assertion passes
  * there, in any language. `changed` lists the approved lines the change took
- * out; `rejected` the files whose new version passes on the old code, tried
- * again while attempts last; `unproven` those no check can judge, which the
- * person is told about, as for a rejected one on the last attempt.
+ * out; `rejected` the files whose new version passes on the old code, sent
+ * back once with the change kept; `unproven` those no check can judge, which the
+ * reviewer and the person are told about, as for one rejected again.
  * Lines only added to the file are left out, or a new failing test beside a weakened line would hide it.
  * shortcut: a line changed into several is cut to one, which mostly fails to build and so counts as shown; the
  * person reads the diff. A follow-up round is
@@ -1205,9 +1210,17 @@ const proveTestChanges = async (
 export const describeRejectedTestChanges = (files: string[], lines: TestLineChange[]) =>
   [
     `Your change to these existing tests is not shown to test the new behaviour: with only the test file changed, on the code as it was before your change, every check still passes: ${files.join(", ")}.`,
-    "Either a line you changed must expect the new result exactly, so the old code fails it, or, if it did not need to change (for example the same value written another way), leave it exactly as it was. The lines as they were:",
+    "Either a line you changed must expect the new result exactly, so the old code fails it, or, if it did not need to change (for example the same value written another way), leave it exactly as it was. If the approved plan takes an old expectation out and another test of yours checks the new result, leave the lines as they are and finish again: the reviewer and the person approving the change are told. The lines as they were:",
     ...lines.filter((line) => files.includes(line.file)).map((line) => `- ${line.file} line ${line.line}: ${line.text.trim()}`),
   ].join("\n");
+
+/** For the reviewer: a doubt to judge, not a verdict. In all 9 runs where this had fired, the edits were harmless (read 2027-01-02). */
+export const describeUnprovenTestsForReviewer = (verification: unknown) => {
+  const { unprovenTests = [] } = (verification ?? {}) as { unprovenTests?: string[] };
+  return unprovenTests.length
+    ? `- Changed lines in these existing test files were not seen to fail on the old code: ${unprovenTests.join(", ")}. Compare each with the line it replaces. It is an issue when the new result is now checked less exactly, by that line and by the tests the diff adds; it is none when the same value is written another way, or when the approved plan takes the old expectation out and another test checks the new result.`
+    : "";
+};
 
 /** A "not changed" answer to a finding whose code the final diff edits goes to the person: run_command edits pass answer_finding's check (row 101). */
 const contradictedAnswers = async (executionId: string) => {
@@ -1364,7 +1377,9 @@ const verifyChange = async (state: typeof ExecutionGraphState.State) => {
     Boolean(execution.parentExecutionId),
   );
   if (tests.rejected.length) {
-    const retry = canRetry(state);
+    // Once, and with the change kept: starting over repeated the same edit in 6 of 9 runs, and dropped a working
+    // change whose approved plan left no other edit (b7a971ec).
+    const retry = canRetry(state) && !state.testChangesSentBack;
     await graphEvent(state.executionId, "GRAPH_TEST_CHANGE_UNPROVEN", {
       attemptId: state.attemptId,
       attemptNumber: state.attemptNumber,
@@ -1377,9 +1392,9 @@ const verifyChange = async (state: typeof ExecutionGraphState.State) => {
         where: { id: state.attemptId },
         data: { status: "FAILED", error: lastFailure, completedAt: new Date() },
       });
-      return { lastFailure, verification: { ...verification, passed: false }, route: "retry" as GraphRoute };
+      return { lastFailure, verification: { ...verification, passed: false }, keepChanges: true, testChangesSentBack: true, route: "retry" as GraphRoute };
     }
-    // Out of attempts: the person decides, told so. Blocking lost a correct change over one line that
+    // Sent back before, or out of attempts: the reviewer and the person decide, told so. Blocking lost a correct change over one line that
     // did not need editing (x3 2026-12-13, python-db/02: Decimal("15") rewritten as Decimal("15.00")).
     tests.unproven.push(...tests.rejected);
   }
@@ -1636,7 +1651,7 @@ const reviewDiff = async (state: typeof ExecutionGraphState.State) => {
     ({ prompt, review } = await reviewWithTools(state, {
       ...reviewInput,
       ...taskTypeVariables(state.taskType),
-      verification: [describeChecksRun(state.verification, state.toolchain?.checks), ...(state.dependencies ? [describeForReviewer(state.dependencies)] : []), ...(state.dependencies?.old ? [describeComparisonsForReviewer(comparisonsOf(state.verification), state.comparisons?.notNeeded)] : [])].join("\n"),
+      verification: [describeChecksRun(state.verification, state.toolchain?.checks), ...[describeUnprovenTestsForReviewer(state.verification)].filter(Boolean), ...(state.dependencies ? [describeForReviewer(state.dependencies)] : []), ...(state.dependencies?.old ? [describeComparisonsForReviewer(comparisonsOf(state.verification), state.comparisons?.notNeeded)] : [])].join("\n"),
       instructions: state.repoContext?.instructions ?? "None are configured for this repository.",
     }, files));
   } else {

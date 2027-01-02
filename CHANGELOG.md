@@ -32,6 +32,8 @@ Prompt files keep their own versions (`src/prompts/execution/*.vN.md`).
 
 ### Fixed
 
+- **A working change is no longer thrown away over a doubt about an edited test.** When an approved edit to an existing test does not fail on the old code, the agent gets one chance to correct it on top of its own change. If the doubt stays, the reviewer and you are told and decide. Before, each try started again from nothing.
+- **On a large ticket the agent no longer reads the same files over and over.** When it asks again for something that was removed from its view, more stays in view from then on. An attempt that still only repeats itself is ended early instead of using up its steps, and what it had written is kept.
 - **A page opened in a background tab is ready when you get to it.** It read nothing until you looked at it, so a run could say "Reading…" for up to 5 seconds, and other pages for longer.
 
 ## [0.5.0] - 2027-01-01

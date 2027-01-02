@@ -373,6 +373,15 @@ const scriptedReply = (body) => {
     ];
     if (steps[done]) return steps[done]();
   }
+  if (tools.includes("finish") && !followUp && !checkRound && /changes the previous attempt made are kept in the repository/.test(user)) {
+    // The loosened line is made exact again on the kept change; the harmless edit stays and goes to the reviewer and the person.
+    const steps = [
+      () => call("edit_file", { path: "test/old.test.js", oldText: "assert.ok(add(2, 3))", newText: "assert.equal(add(2, 3), 5)" }),
+      () => call("run_check", { check: "test" }),
+      () => call("finish", { status: "done", summary: "add() returns the sum; test/sum.test.js shows it.", cases: [{ case: 1, test: "two plus three is five", file: "test/sum.test.js" }] }),
+    ];
+    if (steps[done]) return steps[done]();
+  }
   if (tools.includes("finish") && !followUp && !checkRound) {
     const steps = [
       () => call("edit_file", { path: "test/sum.test.js", oldText: "", newText: NEW_TEST }),
@@ -385,9 +394,9 @@ const scriptedReply = (body) => {
         weakened = true;
         return call("edit_file", { path: "test/old.test.js", oldText: OLD_LINE, newText: `test("two and three", () => ${line});\ntest("four and three", () => assert.equal(add(4, 3), 7));` });
       },
-      // A harmless edit, three times: refused twice, then handed to the person instead of blocking.
+      // A harmless edit: sent back once, then handed to the reviewer and the person.
       () =>
-        needlessEdits++ < 3
+        needlessEdits++ < 1
           ? call("edit_file", { path: "test/same.test.js", oldText: "add(0, 0), 0)", newText: "add(0, 0), 0.0)" })
           : call("read_file", { path: "test/same.test.js" }),
       () => call("run_check", { check: "test" }),
@@ -652,7 +661,7 @@ test("a ticket goes from the tracker to a completed draft PR through every stage
   await approve(execution, "PLAN");
   execution = await waitFor(["AWAITING_PUBLISH_APPROVAL"], 10);
   const starts = await prisma.executionEvent.findMany({ where: { executionId: execution.id, type: "GRAPH_ATTEMPT_STARTED" }, orderBy: { sequence: "asc" } });
-  assert.deepEqual(starts.map((event) => event.payload.attemptNumber), [1, 2, 3, 1], "the second run starts fresh, not from the first run's checkpoint");
+  assert.deepEqual(starts.map((event) => event.payload.attemptNumber), [1, 2, 1], "the second run starts fresh, not from the first run's checkpoint");
   assert.equal(published.length, 0, "the rejected change was never published");
   // Row 99: another PR merged while the change waited for approval; it is still published, from the commit it was verified on.
   fs.writeFileSync(path.join(sourceRepo, "NOTES.md"), "Merged meanwhile.\n");
@@ -693,16 +702,17 @@ test("a ticket goes from the tracker to a completed draft PR through every stage
   // twice from the plan on, since the first change was rejected with feedback (row 79).
   const events = (await prisma.executionEvent.findMany({ where: { executionId: execution.id }, orderBy: { sequence: "asc" } })).map((event) => event.type);
   const run = ["PLAN_WRITTEN", "GRAPH_BASELINE_CHECKED", "GRAPH_AGENT_FINISHED", "GRAPH_POLICY_PASSED", "GRAPH_VERIFICATION_PASSED", "GRAPH_DIFF_REVIEW_PASSED", "GRAPH_DIFF_ARTIFACT_CREATED"];
-  // The first plan was written again for the person's answer. The loosened test was refused, then the harmless edit; the third attempt goes to the person, told.
+  // The first plan was written again for the person's answer. The loosened test and the harmless edit were sent back once; the second attempt goes to the person, told of the harmless one.
   const attempt = [...run.slice(2, 4), "GRAPH_TEST_CHANGE_UNPROVEN"];
-  const refused = ["PLAN_WRITTEN", ...run.slice(0, 2), ...attempt, ...attempt, ...attempt, ...run.slice(4)];
+  const refused = ["PLAN_WRITTEN", ...run.slice(0, 2), ...attempt, ...attempt, ...run.slice(4)];
+  assert.ok(model.prompts.some((prompt) => /not seen to fail on the old code: test\/same\.test\.js\./.test(prompt)), "the reviewer is told, and only of the harmless one");
   assert.match(ticketComments.join("\n"), /Not shown to test the new behaviour:\*\* test\/same\.test\.js\./);
   assert.match(ticketComments.join("\n"), /Check before approving:\*\*\n- This repository's settings do not name its dependency files/);
   const stages = ["GRAPH_TICKET_TRIAGED", ...refused, "CHANGE_REVISION_REQUESTED", ...run];
   assert.deepEqual(events.filter((type) => stages.includes(type)), stages, `events: ${events.join(", ")}`);
   // The new test failed before the fix and passed after it, in the sandbox.
   const checks = await prisma.toolCall.findMany({ where: { attempt: { planTask: { plan: { executionId: execution.id } } }, name: "run_check" }, orderBy: { createdAt: "asc" } });
-  assert.deepEqual(checks.map((call) => /test check: (passed|failed)/i.exec(JSON.stringify(call.output))?.[1]?.toLowerCase()), Array(4).fill(["failed", "passed"]).flat(), "each attempt starts from the unchanged code");
+  assert.deepEqual(checks.map((call) => /test check: (passed|failed)/i.exec(JSON.stringify(call.output))?.[1]?.toLowerCase()), ["failed", "passed", "passed", "failed", "passed"], "the second attempt continues from the kept change");
 
   // A follow-up round: a listed reviewer asks for changes on the open PR; someone not listed tries to plant instructions.
   const root = execution;

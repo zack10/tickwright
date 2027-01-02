@@ -29,6 +29,7 @@ export type AgentStopReason =
   | "max_steps"
   | "max_tokens"
   | "timeout"
+  | "stuck"
   | "no_finish";
 
 export interface AgentStep {
@@ -90,6 +91,19 @@ const REPEAT_WARNING_CALLS = 3;
 const repeatWarning = (count: number) =>
   `[You have made this exact call ${count} times with the same result. Repeating it will not show anything new: use what you already have, or try a different approach.]`;
 
+// An agent that asks again for results that were removed is working on more files than fit: from then on results
+// go by their total size instead (b7a971ec: 401 of 401 repeated reads were of removed results). Other attempts keep
+// the rule above, since keeping more for all of them cost real tickets 18-25% more (replay, 2027-01-02).
+const WIDEN_AFTER_REREADS = 5;
+const WIDE_MAX_CHARS = 200_000;
+const WIDE_KEEP_CHARS = 100_000;
+
+// Calls in a row that showed nothing the attempt had not seen: b7a971ec made 414 calls and no edit. No completed
+// attempt of 5,708 made more than 10.
+const IDLE_WARNING_CALLS = 10;
+const IDLE_STOP_CALLS = 20;
+const idleWarning = `[Your last ${IDLE_WARNING_CALLS} calls showed nothing you had not already seen. Make the edits you have worked out, or call finish; after ${IDLE_STOP_CALLS} such calls in a row this attempt ends.]`;
+
 const callKey = (call: ToolCall) => {
   const sorted = Object.keys(call.arguments).sort().map((key) => [key, call.arguments[key]]);
   return `${call.name}:${JSON.stringify(sorted)}`;
@@ -107,6 +121,20 @@ interface SeenResult {
 const shortenedResults = (total: number, keepRecent: number) =>
   total < 2 * keepRecent ? 0 : Math.floor((total - keepRecent) / keepRecent) * keepRecent;
 
+/**
+ * How many of the oldest tool results go once those after the first `from` pass WIDE_MAX_CHARS: enough to get back
+ * to WIDE_KEEP_CHARS, so the start of the conversation stays the same for many steps.
+ */
+const shortenedBySize = (sizes: number[], from: number) => {
+  let shortened = from;
+  let shown = 0;
+  for (let index = from; index < sizes.length; index++) {
+    shown += sizes[index];
+    if (shown > WIDE_MAX_CHARS) while (shown > WIDE_KEEP_CHARS && shortened < index) shown -= sizes[shortened++];
+  }
+  return shortened;
+};
+
 /** Position of each tool result among the tool results, by message index. */
 const toolPositions = (messages: ChatMessage[]) => {
   const positions = new Map<number, number>();
@@ -117,16 +145,6 @@ const toolPositions = (messages: ChatMessage[]) => {
 };
 
 /**
- * Whether the tool result at `index` will still be shown in full once one
- * more tool result is added (see compactMessages).
- */
-const stillShownInFull = (messages: ChatMessage[], index: number, keepRecent = KEEP_RECENT_RESULTS) => {
-  if (messages[index].content.length <= STUB_THRESHOLD_CHARS) return true;
-  const positions = toolPositions(messages);
-  return (positions.get(index) ?? 0) >= shortenedResults(positions.size + 1, keepRecent);
-};
-
-/**
  * Shortens old tool results so long runs fit the context window. Messages
  * are never removed: every tool call keeps its result, which all providers
  * require, and assistant turns keep their raw content for replay.
@@ -134,9 +152,9 @@ const stillShownInFull = (messages: ChatMessage[], index: number, keepRecent = K
 export const compactMessages = (
   messages: ChatMessage[],
   keepRecent = KEEP_RECENT_RESULTS,
+  shortened = shortenedResults(toolPositions(messages).size, keepRecent),
 ): ChatMessage[] => {
   const positions = toolPositions(messages);
-  const shortened = shortenedResults(positions.size, keepRecent);
   // One step can make more calls than are kept: its results have not been read yet.
   const lastTurn = messages.map((message) => message.role).lastIndexOf("assistant");
   return messages.map((message, index) => {
@@ -230,6 +248,21 @@ export const runAgentLoop = async (
   let nudges = 0;
   let warned = false;
   const seen = new Map<string, SeenResult>();
+  const results = new Set<string>();
+  let idleCalls = 0;
+  let rereads = 0;
+  // The oldest results already shortened. It never goes down, so the start of the conversation stays the same.
+  let shortened = 0;
+  /** What is shortened once `next`, a result not in the conversation yet, is added. Never more than by count alone. */
+  const shortenedWith = (next?: string) => {
+    const sizes = messages.filter((message) => message.role === "tool").map((message) => message.content.length);
+    if (next !== undefined) sizes.push(next.length);
+    const byCount = shortenedResults(sizes.length, keepRecent);
+    return Math.max(shortened, rereads < WIDEN_AFTER_REREADS ? byCount : Math.min(byCount, shortenedBySize(sizes, shortened)));
+  };
+  // Whether the result at `index` will still be shown in full once `next` is added.
+  const stillShownInFull = (index: number, next: string) =>
+    messages[index].content.length <= STUB_THRESHOLD_CHARS || (toolPositions(messages).get(index) ?? 0) >= shortenedWith(next);
   // A result identical to one the model can still see in full is replaced
   // by a short note (a file it reads again unchanged, a check that fails
   // the same way). Once the earlier copy would be shortened, the full
@@ -244,11 +277,13 @@ export const runAgentLoop = async (
     }
     previous.count++;
     const warning = previous.count >= REPEAT_WARNING_CALLS ? `\n${repeatWarning(previous.count)}` : "";
-    if (stillShownInFull(messages, previous.messageIndex, keepRecent))
+    if (stillShownInFull(previous.messageIndex, output))
       return `[Same result as your identical ${call.name} call at step ${previous.step}, which is shown above; nothing has changed since.]${warning}`;
+    rereads++;
     previous.messageIndex = index;
     previous.step = steps;
-    return warning ? `${output}\n\n${warning.trimStart()}` : output;
+    // Not "use what you already have": that copy was removed.
+    return warning ? `${output}\n\n[This result was removed to save context and is shown again. It has not changed.]` : output;
   };
   const result = (stopReason: AgentStopReason, summary: string): AgentLoopResult => ({
     stopReason,
@@ -319,9 +354,10 @@ export const runAgentLoop = async (
       used >= budget.maxTokens * BUDGET_WARNING_SHARE ||
       used + 2 * lastStepTokens > budget.maxTokens;
     const finalOnly = lastCall ? input.finalTools : undefined;
+    shortened = shortenedWith();
     const turn = await deps.generate({
       system: input.system,
-      messages: compactMessages(messages, keepRecent),
+      messages: compactMessages(messages, keepRecent, shortened),
       tools: finalOnly ?? input.tools,
     });
     usage.inputTokens += turn.usage?.inputTokens ?? 0;
@@ -360,9 +396,16 @@ export const runAgentLoop = async (
         content: repeatAware(call, outcome.output),
         isError: outcome.status !== "COMPLETED",
       });
+      const shown = `${callKey(call)}\n${outcome.output}`;
+      idleCalls = results.has(shown) ? idleCalls + 1 : 0;
+      results.add(shown);
+      // A planner or reviewer ends with an answer at its last step instead.
+      if (idleCalls === IDLE_WARNING_CALLS && !input.finalTools) messages[messages.length - 1].content += `\n\n${idleWarning}`;
     }
     await deps.onStep?.({ step: steps, text: turn.text, toolCalls: ran, usage: stepUsage });
     if (finish) return { ...result(finish.status, finish.summary), notMet: finish.notMet };
+    if (idleCalls >= IDLE_STOP_CALLS && !input.finalTools)
+      return result("stuck", `Stopped after ${idleCalls} calls in a row that showed nothing new.`);
     finishRefused = ran[ran.length - 1]?.call.name === "finish";
     // The refusal or the "not run" note is the last tool result, so the retry can read it.
     if (finalOnly && !finalRetry) finalRetry = "pending";

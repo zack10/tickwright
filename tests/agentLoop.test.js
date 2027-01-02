@@ -514,3 +514,69 @@ test("keepRecentResults keeps more tool results in full", async () => {
   assert.equal(last.length, 12);
   assert.ok(last.every((message) => message.content === long), "nothing shortened");
 });
+
+const BIG = "x".repeat(4000);
+/** Runs a loop that makes these calls, one list per step; a read's result depends only on its path. */
+const loopOver = async (steps, options = {}) => {
+  const model = scriptedModel([...steps.map((calls) => ({ calls })), { calls: [["finish", { status: "done", summary: "s" }]] }]);
+  const result = await runAgentLoop(input({ budget: budget({ maxSteps: 200, maxTokens: 1e9 }), ...options }), {
+    ...model,
+    runTool: async (call) =>
+      call.name === "finish"
+        ? { status: "COMPLETED", output: "", finish: call.arguments }
+        : { status: "COMPLETED", output: `${JSON.stringify(call.arguments)}\n${BIG}` },
+  });
+  return { result, requests: model.requests };
+};
+const readsOf = (names) => names.map((path) => ["read_file", { path }]);
+const shownIn = (request) => request.messages.filter((message) => message.role === "tool" && !/output removed to save context/.test(message.content)).length;
+
+test("an attempt that asks again for removed results keeps more of them, and every other attempt is shown what it was before", async () => {
+  const files = Array.from({ length: 12 }, (_, i) => `f${i}`);
+  const round = [readsOf(files.slice(0, 4)), readsOf(files.slice(4, 8)), readsOf(files.slice(8))];
+  // Each round edits too, so this is work on many files and not going in circles.
+  const work = (n) => [...round, [["edit_file", { path: "a", n }]]];
+  const { result, requests } = await loopOver([1, 2, 3, 4].flatMap(work));
+  assert.equal(result.stopReason, "done");
+  const last = requests.at(-1).messages.filter((message) => message.role === "tool").map((message) => message.content);
+  const full = new Set(last.filter((text) => text.length > 4000).map((text) => text.split("\n", 1)[0]));
+  for (const file of files) assert.ok(full.has(JSON.stringify({ path: file })), `${file} is in view`);
+  assert.match(last.at(-2), /^\[Same result as your identical read_file call/, "a repeated read is answered with a note, since its copy is still there");
+
+  const distinct = await loopOver(Array.from({ length: 40 }, (_, i) => readsOf([`g${i}`])));
+  for (const request of distinct.requests) {
+    const all = request.messages.map((message) => message);
+    assert.ok(shownIn(request) <= 15 + 1, "without rereads the count decides");
+    assert.ok(all.length);
+  }
+});
+
+test("results kept by size are removed in large batches, and the earlier conversation stays the same between them", async () => {
+  const files = Array.from({ length: 90 }, (_, i) => `h${i}`);
+  const again = Array.from({ length: 20 }, (_, i) => `h${i % 10}`);
+  const { requests } = await loopOver([...again.slice(0, 10), ...files.slice(10, 20), ...again.slice(10), ...files.slice(20)].map((name) => readsOf([name])));
+  const size = (request) => request.messages.filter((message) => message.role === "tool").reduce((sum, message) => sum + message.content.length, 0);
+  assert.ok(Math.max(...requests.map(size)) < 250_000, "the conversation stays bounded");
+  let rewrites = 0;
+  for (let i = 1; i < requests.length; i++) {
+    const before = requests[i - 1].messages;
+    if (before.some((message, index) => message.content !== requests[i].messages[index].content)) rewrites++;
+    assert.ok(shownIn(requests[i]) >= Math.min(8, i), "never fewer than the most recent eight");
+  }
+  assert.ok(rewrites <= 5, `${rewrites} steps changed the earlier conversation`);
+});
+
+test("an attempt whose calls keep showing nothing new is warned and then ended; new results start the count again", async () => {
+  const same = Array.from({ length: 60 }, (_, i) => readsOf([`k${i % 2}`]));
+  const { result, requests } = await loopOver(same);
+  assert.equal(result.stopReason, "stuck");
+  assert.equal(result.steps, 22, "two new results, then twenty that were not");
+  assert.equal(requests.at(-1).messages.filter((message) => /Your last 10 calls showed nothing/.test(message.content)).length, 1);
+
+  const working = Array.from({ length: 60 }, (_, i) => readsOf([i % 9 ? `k${i % 2}` : `new${i}`]));
+  assert.equal((await loopOver(working)).result.stopReason, "done");
+
+  // A planner or reviewer must reach its last step, where only its answer is offered.
+  const reader = await loopOver(same.slice(0, 40), { finalTools: [{ name: "finish", description: "", parameters: {} }] });
+  assert.equal(reader.result.stopReason, "done");
+});
